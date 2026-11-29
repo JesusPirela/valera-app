@@ -1993,7 +1993,15 @@ export default function ProspectadorPropiedades() {
               {/* Racha siempre a la vista (y celebración al llegar a un hito) */}
               {/* 'Mi día' y la racha son cosas nuestras (gamificación): a una
                   cuenta aliada no se le pintan. */}
-              {!esAliado(queryData?.rol) && (
+              {esAliado(queryData?.rol) ? (
+                <TouchableOpacity
+                  style={styles.miDiaBtn}
+                  onPress={() => router.push('/(aliado)/nueva-propiedad' as any)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.miDiaBtnTxt}>＋ Publicar</Text>
+                </TouchableOpacity>
+              ) : (
                 <>
                   <TouchableOpacity
                     style={styles.miDiaBtn}
