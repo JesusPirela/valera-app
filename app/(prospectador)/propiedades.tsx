@@ -1496,7 +1496,7 @@ export default function ProspectadorPropiedades() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     propiedades, busqueda, idsPorDescripcion, filtroPublicadas, publicaciones, pubData, filtroNueva,
-    filtroExclusiva, filtroDestacada, filtroDirecta, filtroOperacion, filtroTipo, filtroRecamaras, filtroAmueblada, precioMinNum, precioMaxNum,
+    filtroExclusiva, filtroDestacada, filtroDirecta, filtroMias, queryData, filtroOperacion, filtroTipo, filtroRecamaras, filtroAmueblada, precioMinNum, precioMaxNum,
     filtroFechaPreset, fechaDesdeCustom, fechaHastaCustom, ordenPrecio, esAdmin, puedeVerDirectas,
     viewsData, userId, filtroEstado, filtroOrden, saturadasMap,
   ])
