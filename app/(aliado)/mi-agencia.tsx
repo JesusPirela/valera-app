@@ -4,6 +4,11 @@
 // de Valera — la base lo exige con un trigger, no esta pantalla, así que
 // aunque alguien se saltara esto no lograría nada.
 //
+// NOTA: esta pantalla y todo el grupo (aliado)/ quedan en pausa desde que
+// se decidió que la experiencia real para una cuenta aliada vive dentro
+// de (prospectador) (ver nueva-propiedad-aliado.tsx y
+// estadisticas-aliado.tsx, hermanas de esta). No se borra por ahora.
+//
 // Ya NO se invita gente nueva desde aquí (se quitó a propósito): un
 // titular puede renombrar o dar de baja a quien YA tiene cuenta, pero
 // crear una cuenta aliada nueva es cosa de un admin de Valera, desde

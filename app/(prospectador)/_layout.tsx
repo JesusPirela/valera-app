@@ -466,6 +466,8 @@ export default function ProspectadorLayout() {
       />
       {/* Pantallas de detalle — ocultas del tab bar */}
       <Tabs.Screen name="detalle-propiedad"  options={{ href: null, title: 'Detalle', headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
+      <Tabs.Screen name="nueva-propiedad-aliado" options={{ href: null, title: 'Nueva propiedad', headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
+      <Tabs.Screen name="estadisticas-aliado"    options={{ href: null, title: 'Estadísticas',    headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
       <Tabs.Screen name="constructoras"          options={{ href: null, title: 'Constructoras',    headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
       <Tabs.Screen name="zonas"                 options={{ href: null, title: 'Zonas',            headerLeft: () => <HeaderBack to="/(prospectador)/constructoras" /> }} />
       <Tabs.Screen name="tabla-equipo"          options={{ href: null, title: 'Tabla equipo',     headerLeft: () => <HeaderBack to="/(prospectador)/constructoras" /> }} />

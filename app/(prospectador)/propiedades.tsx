@@ -1996,7 +1996,7 @@ export default function ProspectadorPropiedades() {
               {esAliado(queryData?.rol) ? (
                 <TouchableOpacity
                   style={styles.miDiaBtn}
-                  onPress={() => router.push('/(aliado)/nueva-propiedad' as any)}
+                  onPress={() => router.push('/(prospectador)/nueva-propiedad-aliado' as any)}
                   activeOpacity={0.8}
                 >
                   <Text style={styles.miDiaBtnTxt}>＋ Publicar</Text>
