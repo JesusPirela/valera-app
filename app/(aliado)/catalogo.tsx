@@ -35,14 +35,29 @@ type Prop = {
   propiedad_imagenes: { url: string; thumb_url: string | null; orden: number | null }[] | null
 }
 
+type FiltroOperacion = 'venta' | 'renta' | null
+type FiltroTipo = 'casa' | 'departamento' | 'local' | 'terreno' | null
+
 const money = (n: number | null) =>
   n ? '$' + Math.round(n).toLocaleString('es-MX') : 'Sin precio'
+
+function FiltroChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={[fs.chip, active && fs.chipOn]} onPress={onPress}>
+      <Text style={[fs.chipTxt, active && fs.chipTxtOn]}>{label}</Text>
+    </TouchableOpacity>
+  )
+}
 
 export default function AliadoCatalogo() {
   const c = useColors()
   const [lista, setLista] = useState<Prop[]>([])
   const [busca, setBusca] = useState('')
   const [cargando, setCargando] = useState(true)
+  const [filtroOperacion, setFiltroOperacion] = useState<FiltroOperacion>(null)
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>(null)
+  const [filtroRecamaras, setFiltroRecamaras] = useState<number | null>(null)
+  const [ordenPrecio, setOrdenPrecio] = useState<'asc' | 'desc' | null>(null)
   const { width: screenWidth } = useWindowDimensions()
   const isWeb = Platform.OS === 'web'
   const numCols = isWeb ? 4 : 1
@@ -66,12 +81,20 @@ export default function AliadoCatalogo() {
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
 
   const q = normalizar(busca)
-  const vistas = q
-    ? lista.filter(p =>
-        normalizar(p.titulo).includes(q) ||
-        normalizar(p.direccion).includes(q) ||
-        normalizar(p.codigo).includes(q))
-    : lista
+  let vistas = lista.filter(p => {
+    if (filtroOperacion && p.operacion !== filtroOperacion) return false
+    if (filtroTipo && p.tipo !== filtroTipo) return false
+    if (filtroRecamaras && (p.recamaras ?? 0) < filtroRecamaras) return false
+    if (q && !normalizar(p.titulo).includes(q) && !normalizar(p.direccion).includes(q) && !normalizar(p.codigo).includes(q)) return false
+    return true
+  })
+  if (ordenPrecio) {
+    vistas = [...vistas].sort((a, b) => {
+      const pa = a.precio ?? (ordenPrecio === 'asc' ? Infinity : -Infinity)
+      const pb = b.precio ?? (ordenPrecio === 'asc' ? Infinity : -Infinity)
+      return ordenPrecio === 'asc' ? pa - pb : pb - pa
+    })
+  }
 
   if (cargando) {
     return <View style={s.centro}><ActivityIndicator size="large" color={c.text} /></View>
@@ -137,10 +160,18 @@ export default function AliadoCatalogo() {
 
   const encabezado = (
     <View style={{ paddingHorizontal: isWeb ? 0 : 16, paddingTop: isWeb ? 0 : 14 }}>
-      <Text style={[s.titulo, { color: c.text }]}>Catálogo compartido</Text>
-      <Text style={[s.sub, { color: c.textSub }]}>
-        Lo último publicado por todas las inmobiliarias. ¿Te interesa alguna? Escríbenos.
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.titulo, { color: c.text }]}>Catálogo compartido</Text>
+          <Text style={[s.sub, { color: c.textSub }]}>
+            Lo último publicado por todas las inmobiliarias. ¿Te interesa alguna? Escríbenos.
+          </Text>
+        </View>
+        <TouchableOpacity style={s.btnConstructoras} onPress={() => router.push('/(aliado)/constructoras')}>
+          <Text style={{ fontSize: 14 }}>🏗️</Text>
+          <Text style={s.btnConstructorasTxt}>Constructoras</Text>
+        </TouchableOpacity>
+      </View>
       <View style={[s.busca, { borderColor: c.border, backgroundColor: c.card }]}>
         <Ionicons name="search-outline" size={16} color={c.textSub} />
         <TextInput
@@ -151,6 +182,26 @@ export default function AliadoCatalogo() {
           placeholderTextColor={c.placeholder}
         />
       </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fs.row}>
+        <FiltroChip label="Venta" active={filtroOperacion === 'venta'} onPress={() => setFiltroOperacion(filtroOperacion === 'venta' ? null : 'venta')} />
+        <FiltroChip label="Renta" active={filtroOperacion === 'renta'} onPress={() => setFiltroOperacion(filtroOperacion === 'renta' ? null : 'renta')} />
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fs.row}>
+        <FiltroChip label="Casa" active={filtroTipo === 'casa'} onPress={() => setFiltroTipo(filtroTipo === 'casa' ? null : 'casa')} />
+        <FiltroChip label="Depa" active={filtroTipo === 'departamento'} onPress={() => setFiltroTipo(filtroTipo === 'departamento' ? null : 'departamento')} />
+        <FiltroChip label="Local" active={filtroTipo === 'local'} onPress={() => setFiltroTipo(filtroTipo === 'local' ? null : 'local')} />
+        <FiltroChip label="Terreno" active={filtroTipo === 'terreno'} onPress={() => setFiltroTipo(filtroTipo === 'terreno' ? null : 'terreno')} />
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fs.row}>
+        {[1, 2, 3, 4].map(n => (
+          <FiltroChip key={n} label={`${n}+ rec.`} active={filtroRecamaras === n} onPress={() => setFiltroRecamaras(filtroRecamaras === n ? null : n)} />
+        ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[fs.row, { marginBottom: 10 }]}>
+        <FiltroChip label="Menor precio" active={ordenPrecio === 'asc'} onPress={() => setOrdenPrecio(ordenPrecio === 'asc' ? null : 'asc')} />
+        <FiltroChip label="Mayor precio" active={ordenPrecio === 'desc'} onPress={() => setOrdenPrecio(ordenPrecio === 'desc' ? null : 'desc')} />
+      </ScrollView>
     </View>
   )
 
@@ -222,4 +273,18 @@ const s = StyleSheet.create({
   contactoBadge: { fontSize: 12, marginBottom: 8 },
   metaRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   metaItem: { fontSize: 12, color: '#1a6470', backgroundColor: '#e8f4f4', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
+
+  btnConstructoras: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderColor: '#5e35b1',
+    borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6, marginTop: 2,
+  },
+  btnConstructorasTxt: { color: '#5e35b1', fontWeight: '700', fontSize: 12 },
+})
+
+const fs = StyleSheet.create({
+  row: { gap: 8, paddingBottom: 8 },
+  chip: { borderWidth: 1, borderColor: '#ddd', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#fff' },
+  chipOn: { backgroundColor: '#5e35b1', borderColor: '#5e35b1' },
+  chipTxt: { fontSize: 12.5, color: '#555', fontWeight: '600' },
+  chipTxtOn: { color: '#fff', fontWeight: '700' },
 })

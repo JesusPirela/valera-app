@@ -1,12 +1,17 @@
-// Solo para el TITULAR (aliado_admin). Dos cosas que un agente no puede
-// hacer: tocar el logo/sitio de su agencia, e invitar a su propia gente.
-// Todo lo demás de `inmobiliarias` (nombre, teléfono, correo) sigue siendo
-// solo de un admin de Valera — la base lo exige con un trigger, no esta
-// pantalla, así que aunque alguien se saltara esto no lograría nada.
+// Solo para el TITULAR (aliado_admin). Lo único que un agente no puede
+// hacer: tocar el logo/sitio de su agencia. Todo lo demás de
+// `inmobiliarias` (nombre, teléfono, correo) sigue siendo solo de un admin
+// de Valera — la base lo exige con un trigger, no esta pantalla, así que
+// aunque alguien se saltara esto no lograría nada.
+//
+// Ya NO se invita gente nueva desde aquí (se quitó a propósito): un
+// titular puede renombrar o dar de baja a quien YA tiene cuenta, pero
+// crear una cuenta aliada nueva es cosa de un admin de Valera, desde
+// Equipo → Usuarios o Usuarios aliados.
 import { useCallback, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity,
-  ActivityIndicator, Platform, Alert, Modal,
+  ActivityIndicator, Platform, Alert,
 } from 'react-native'
 import { useFocusEffect, router } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
@@ -17,21 +22,6 @@ import CrmMetricasPanel from '../../components/CrmMetricasPanel'
 
 type Miembro = { id: string; nombre: string | null; role: string; created_at: string }
 type Estadisticas = { disponibles: number; vendidas: number; rentadas: number; publicaciones: number; vistas: number }
-
-function generarPassword(): string {
-  const mayus = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-  const minus = 'abcdefghjkmnpqrstuvwxyz'
-  const nums  = '23456789'
-  const esp   = '!@#%'
-  const todos = mayus + minus + nums + esp
-  let pwd =
-    mayus[Math.floor(Math.random() * mayus.length)] +
-    minus[Math.floor(Math.random() * minus.length)] +
-    nums[Math.floor(Math.random() * nums.length)] +
-    esp[Math.floor(Math.random() * esp.length)]
-  for (let i = 4; i < 12; i++) pwd += todos[Math.floor(Math.random() * todos.length)]
-  return pwd.split('').sort(() => Math.random() - 0.5).join('')
-}
 
 function alerta(msg: string) {
   if (Platform.OS === 'web') window.alert(msg)
@@ -47,18 +37,10 @@ export default function MiAgencia() {
   const [cargando, setCargando] = useState(true)
 
   const [equipo, setEquipo] = useState<Miembro[]>([])
-  const [limite, setLimite] = useState(3)
   const [renombrando, setRenombrando] = useState<{ id: string; nombre: string } | null>(null)
   const [eliminandoId, setEliminandoId] = useState<string | null>(null)
   const [stats, setStats] = useState<Estadisticas | null>(null)
   const [crm, setCrm] = useState<CrmMetricas | null>(null)
-
-  const [modalInvitar, setModalInvitar] = useState(false)
-  const [nombre, setNombre] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [invitando, setInvitando] = useState(false)
-  const [credenciales, setCredenciales] = useState<{ email: string; password: string } | null>(null)
 
   const cargar = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession()
@@ -77,7 +59,6 @@ export default function MiAgencia() {
     setLogoUrl(inm?.logo_url ?? '')
     setSitioWeb(inm?.sitio_web ?? '')
     setEquipo((eq?.equipo ?? []) as Miembro[])
-    setLimite(eq?.limite ?? 3)
     setStats((est ?? null) as Estadisticas | null)
     // RLS (clientes_select_aliado_titular) acota esto a los clientes de
     // responsables de SU inmobiliaria — nunca a los nuestros.
@@ -125,36 +106,9 @@ export default function MiAgencia() {
     else Alert.alert('Eliminar', msg, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Eliminar', style: 'destructive', onPress: confirmar }])
   }
 
-  function abrirInvitar() {
-    setNombre('')
-    setEmail('')
-    setPassword(generarPassword())
-    setCredenciales(null)
-    setModalInvitar(true)
-  }
-
-  async function invitar() {
-    if (!nombre.trim() || !email.trim()) { alerta('Falta el nombre o el correo.'); return }
-    setInvitando(true)
-    try {
-      const { data, error } = await supabase.functions.invoke('crear-aliado-agente', {
-        body: { email: email.trim(), password, nombre: nombre.trim() },
-      })
-      if (error || data?.error) throw new Error(data?.error ?? error?.message ?? 'No se pudo invitar.')
-      setCredenciales({ email: email.trim(), password })
-      cargar()
-    } catch (e: any) {
-      alerta('Error: ' + (e?.message ?? 'No se pudo invitar.'))
-    } finally {
-      setInvitando(false)
-    }
-  }
-
   if (cargando) {
     return <View style={s.centro}><ActivityIndicator size="large" color={c.text} /></View>
   }
-
-  const cupoLleno = equipo.length >= limite
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, gap: 10 }}>
@@ -212,25 +166,8 @@ export default function MiAgencia() {
       </View>
 
       <View style={[s.card, { backgroundColor: c.card, borderColor: c.border }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{ flex: 1 }}>
-            <Text style={[s.cardTitulo, { color: c.text }]}>Tu equipo</Text>
-            <Text style={[s.cardSub, { color: c.textSub }]}>{equipo.length} de {limite} cuentas</Text>
-          </View>
-          <TouchableOpacity
-            style={[s.btnChico, cupoLleno && { opacity: 0.4 }]}
-            onPress={abrirInvitar}
-            disabled={cupoLleno}
-          >
-            <Ionicons name="person-add-outline" size={14} color="#fff" />
-            <Text style={s.btnChicoTxt}>Invitar</Text>
-          </TouchableOpacity>
-        </View>
-        {cupoLleno && (
-          <Text style={[s.cardSub, { color: '#c0392b', marginTop: 2 }]}>
-            Alcanzaste el límite de tu plan. Pide a Valera que lo amplíe.
-          </Text>
-        )}
+        <Text style={[s.cardTitulo, { color: c.text }]}>Tu equipo</Text>
+        <Text style={[s.cardSub, { color: c.textSub }]}>{equipo.length} cuenta{equipo.length === 1 ? '' : 's'}</Text>
         {equipo.map(m => (
           <View key={m.id} style={[s.fila, { borderColor: c.border }]}>
             {renombrando?.id === m.id ? (
@@ -266,51 +203,6 @@ export default function MiAgencia() {
           </View>
         ))}
       </View>
-
-      <Modal visible={modalInvitar} transparent animationType="fade" onRequestClose={() => setModalInvitar(false)}>
-        <View style={s.overlay}>
-          <View style={[s.modal, { backgroundColor: c.card }]}>
-            {credenciales ? (
-              <>
-                <Text style={[s.modalTitulo, { color: c.text }]}>✓ Cuenta creada</Text>
-                <Text style={[s.cardSub, { color: c.textSub, marginBottom: 10 }]}>
-                  Dale estos datos a tu agente — no se vuelven a mostrar.
-                </Text>
-                <Text style={[s.credLinea, { color: c.text }]}>📧 {credenciales.email}</Text>
-                <Text style={[s.credLinea, { color: c.text }]}>🔑 {credenciales.password}</Text>
-                <TouchableOpacity style={s.btn} onPress={() => setModalInvitar(false)}>
-                  <Text style={s.btnTxt}>Listo</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
-              <>
-                <Text style={[s.modalTitulo, { color: c.text }]}>Invitar agente</Text>
-                <TextInput
-                  style={[s.input, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText }]}
-                  value={nombre} onChangeText={setNombre} placeholder="Nombre" placeholderTextColor={c.placeholder}
-                />
-                <TextInput
-                  style={[s.input, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText }]}
-                  value={email} onChangeText={setEmail} placeholder="Correo" placeholderTextColor={c.placeholder}
-                  autoCapitalize="none" keyboardType="email-address"
-                />
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={[s.credLinea, { color: c.textSub, flex: 1 }]}>🔑 {password}</Text>
-                  <TouchableOpacity onPress={() => setPassword(generarPassword())}>
-                    <Ionicons name="refresh" size={18} color={c.textSub} />
-                  </TouchableOpacity>
-                </View>
-                <TouchableOpacity style={[s.btn, invitando && { opacity: 0.6 }]} onPress={invitar} disabled={invitando}>
-                  {invitando ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.btnTxt}>Crear cuenta</Text>}
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setModalInvitar(false)}>
-                  <Text style={[s.cancelar, { color: c.textSub }]}>Cancelar</Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
-        </View>
-      </Modal>
     </ScrollView>
   )
 }
@@ -330,11 +222,6 @@ const s = StyleSheet.create({
   input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
   btn: { backgroundColor: '#5e35b1', borderRadius: 9, paddingVertical: 11, alignItems: 'center', marginTop: 6 },
   btnTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
-  btnChico: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    backgroundColor: '#5e35b1', borderRadius: 8, paddingHorizontal: 11, paddingVertical: 7,
-  },
-  btnChicoTxt: { color: '#fff', fontWeight: '700', fontSize: 12.5 },
   fila: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1 },
   filaNombre: { fontSize: 13.5, fontWeight: '700', flex: 1 },
   filaRol: { fontSize: 12 },
@@ -343,9 +230,4 @@ const s = StyleSheet.create({
     flex: 1, fontSize: 13.5, fontWeight: '700', borderWidth: 1, borderRadius: 7,
     paddingHorizontal: 8, paddingVertical: 4,
   },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 24 },
-  modal: { width: '100%', maxWidth: 380, borderRadius: 16, padding: 20, gap: 8 },
-  modalTitulo: { fontSize: 16, fontWeight: '800', marginBottom: 4 },
-  credLinea: { fontSize: 14, fontWeight: '700', paddingVertical: 4 },
-  cancelar: { textAlign: 'center', fontSize: 13, paddingVertical: 6 },
 })

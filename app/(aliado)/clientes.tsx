@@ -19,6 +19,7 @@ import { useColors } from '../../lib/ThemeContext'
 // a un aliado si se navegara a ella).
 import { ESTADOS, ORDEN_ESTADOS } from '../(prospectador)/crm'
 import PillSelector from '../../components/ui/PillSelector'
+import { normalizar } from '../../lib/texto'
 
 type Cliente = {
   id: string; nombre: string | null; telefono: string | null
@@ -65,6 +66,12 @@ export default function AliadoClientes() {
   const [guardando, setGuardando] = useState(false)
 
   const [editandoEstado, setEditandoEstado] = useState<Cliente | null>(null)
+
+  // Filtros — mismo mecanismo que (prospectador)/crm.tsx: búsqueda, pestañas
+  // de operación y el embudo de etapas con su leyenda tocable.
+  const [busqueda, setBusqueda] = useState('')
+  const [opFiltro, setOpFiltro] = useState<'venta' | 'renta' | 'captacion' | null>(null)
+  const [estadoFiltro, setEstadoFiltro] = useState<string | null>(null)
 
   function alerta(msg: string) {
     if (Platform.OS === 'web') window.alert(msg)
@@ -125,12 +132,36 @@ export default function AliadoClientes() {
     return <View style={s.centro}><ActivityIndicator size="large" color={c.text} /></View>
   }
 
+  // Pestañas de operación (sobre TODA la lista, para que el contador de cada
+  // pestaña no cambie según la que ya esté activa).
+  const porOperacion = opFiltro ? lista.filter(x => x.tipo_operacion === opFiltro) : lista
+
+  // Conteos por etapa para el embudo — se calculan sobre `porOperacion`:
+  // así "Venta" con 6 leads reparte sus propios 6 entre las etapas, en vez
+  // de seguir mostrando los conteos de los 7 totales.
+  const conteos: Record<string, number> = {}
+  for (const e of ORDEN_ESTADOS) conteos[e] = 0
+  for (const x of porOperacion) conteos[x.estado] = (conteos[x.estado] ?? 0) + 1
+  const cerrados = conteos['compro'] ?? 0
+
+  const q = normalizar(busqueda)
+  const visibles = porOperacion.filter(x => {
+    if (estadoFiltro === '__cerrados__' && x.estado !== 'compro') return false
+    if (estadoFiltro && estadoFiltro !== '__cerrados__' && x.estado !== estadoFiltro) return false
+    if (q && !normalizar(x.nombre).includes(q) && !normalizar(x.telefono).includes(q)) return false
+    return true
+  })
+
+  const hayFiltros = !!busqueda || !!opFiltro || !!estadoFiltro
+
   const encabezado = (
     <View style={s.cabecera}>
       <View style={{ flex: 1 }}>
         <Text style={[s.titulo, { color: c.text }]}>Mis clientes</Text>
         <Text style={[s.sub, { color: c.textSub }]}>
-          {lista.length === 0 ? 'Todavía no hay ninguno.' : `${lista.length} en total`}
+          {lista.length === 0 ? 'Todavía no hay ninguno.'
+            : hayFiltros ? `${visibles.length} de ${lista.length}`
+            : `${lista.length} en total`}
         </Text>
       </View>
       <TouchableOpacity style={s.btnAgregar} onPress={() => setModalNuevo(true)}>
@@ -138,6 +169,70 @@ export default function AliadoClientes() {
         <Text style={s.btnAgregarTxt}>Agregar</Text>
       </TouchableOpacity>
     </View>
+  )
+
+  const buscadorYFiltros = lista.length > 0 && (
+    <>
+      <View style={[s.buscaRow, { borderColor: c.border, backgroundColor: c.card }]}>
+        <Ionicons name="search-outline" size={15} color={c.textSub} />
+        <TextInput
+          style={[s.buscaInput, { color: c.text }]}
+          value={busqueda} onChangeText={setBusqueda}
+          placeholder="Buscar por nombre o teléfono…" placeholderTextColor={c.placeholder}
+        />
+      </View>
+
+      <View style={s.opRow}>
+        {([null, 'venta', 'renta', 'captacion'] as const).map(op => {
+          const label = op === null ? 'Todos' : op === 'venta' ? '🏠 Venta' : op === 'renta' ? '🔑 Renta' : '📥 Captación'
+          const cnt = op === null ? lista.length : lista.filter(x => x.tipo_operacion === op).length
+          const activo = opFiltro === op
+          return (
+            <TouchableOpacity
+              key={String(op)}
+              style={[s.opTab, activo && { borderBottomColor: '#5e35b1', borderBottomWidth: 2 }]}
+              onPress={() => setOpFiltro(op)}
+            >
+              <Text style={[s.opTabTxt, { color: activo ? '#5e35b1' : c.textSub, fontWeight: activo ? '800' : '600' }]} numberOfLines={1}>
+                {label} ({cnt})
+              </Text>
+            </TouchableOpacity>
+          )
+        })}
+      </View>
+
+      {porOperacion.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.funnelLegend}>
+          {ORDEN_ESTADOS.filter(e => e !== 'compro' && e !== 'compro_externo' && conteos[e] > 0).map(e => {
+            const info = ESTADOS[e]
+            const activo = estadoFiltro === e
+            return (
+              <TouchableOpacity
+                key={e}
+                style={[s.legendItem, activo && { backgroundColor: info.color + '22' }]}
+                onPress={() => setEstadoFiltro(activo ? null : e)}
+              >
+                <View style={[s.legendDot, { backgroundColor: info.color }]} />
+                <Text style={[s.legendTxt, { color: activo ? info.color : c.textSub, fontWeight: activo ? '700' : '500' }]}>
+                  {info.label} ({conteos[e]})
+                </Text>
+              </TouchableOpacity>
+            )
+          })}
+          {cerrados > 0 && (
+            <TouchableOpacity
+              style={[s.legendItem, estadoFiltro === '__cerrados__' && { backgroundColor: '#1a5e3222' }]}
+              onPress={() => setEstadoFiltro(estadoFiltro === '__cerrados__' ? null : '__cerrados__')}
+            >
+              <View style={[s.legendDot, { backgroundColor: '#1a5e32' }]} />
+              <Text style={[s.legendTxt, { color: estadoFiltro === '__cerrados__' ? '#1a5e32' : c.textSub, fontWeight: estadoFiltro === '__cerrados__' ? '700' : '500' }]}>
+                Cerrados ({cerrados})
+              </Text>
+            </TouchableOpacity>
+          )}
+        </ScrollView>
+      )}
+    </>
   )
 
   function Fila({ item }: { item: Cliente }) {
@@ -234,7 +329,7 @@ export default function AliadoClientes() {
     <View style={s.vacio}>
       <Ionicons name="people-outline" size={30} color={c.textMute} />
       <Text style={[s.vacioTxt, { color: c.textSub }]}>
-        Aquí llevas a tus clientes: a quién le estás buscando qué, y cómo vas con cada uno.
+        {hayFiltros ? 'Sin resultados para ese filtro.' : 'Aquí llevas a tus clientes: a quién le estás buscando qué, y cómo vas con cada uno.'}
       </Text>
     </View>
   )
@@ -244,7 +339,8 @@ export default function AliadoClientes() {
       {isWeb ? (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
           {encabezado}
-          {lista.length === 0 ? vacio : (
+          {buscadorYFiltros}
+          {visibles.length === 0 ? vacio : (
             <View style={[s.table, { borderColor: c.border }]}>
               <View style={[s.trow, s.thead, { borderColor: c.border, backgroundColor: c.card }]}>
                 <Text style={[s.th, s.colNombre, { color: c.textSub }]}>Nombre</Text>
@@ -258,16 +354,16 @@ export default function AliadoClientes() {
                 <Text style={[s.th, s.colNotas, { color: c.textSub }]}>Notas</Text>
                 <View style={[s.colAccion]} />
               </View>
-              {lista.map(item => <Fila key={item.id} item={item} />)}
+              {visibles.map(item => <Fila key={item.id} item={item} />)}
             </View>
           )}
         </ScrollView>
       ) : (
         <FlatList
-          data={lista}
+          data={visibles}
           keyExtractor={x => x.id}
           contentContainerStyle={{ padding: 14, paddingBottom: 30, gap: 9 }}
-          ListHeaderComponent={<View style={{ marginBottom: 4 }}>{encabezado}</View>}
+          ListHeaderComponent={<View style={{ marginBottom: 4, gap: 9 }}>{encabezado}{buscadorYFiltros}</View>}
           ListEmptyComponent={vacio}
           renderItem={({ item }) => <TarjetaMovil item={item} />}
         />
@@ -344,6 +440,20 @@ const s = StyleSheet.create({
     backgroundColor: '#5e35b1', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9,
   },
   btnAgregarTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
+
+  // Búsqueda y filtros
+  buscaRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 10,
+    paddingHorizontal: 11, paddingVertical: 9, marginTop: 10,
+  },
+  buscaInput: { flex: 1, fontSize: 13.5, padding: 0 },
+  opRow: { flexDirection: 'row', gap: 4, marginTop: 10 },
+  opTab: { paddingVertical: 8, paddingHorizontal: 6, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  opTabTxt: { fontSize: 12.5 },
+  funnelLegend: { flexDirection: 'row', gap: 10, paddingVertical: 8 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 12, paddingHorizontal: 7, paddingVertical: 4 },
+  legendDot: { width: 7, height: 7, borderRadius: 3.5 },
+  legendTxt: { fontSize: 11.5 },
 
   // Tabla (web)
   table: { marginTop: 14, borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
