@@ -68,12 +68,20 @@ export default function AliadoCatalogo() {
   const [precioMin, setPrecioMin] = useState('')
   const [precioMax, setPrecioMax] = useState('')
   const [mostrarFiltros, setMostrarFiltros] = useState(false)
+  const [miInmobiliariaId, setMiInmobiliariaId] = useState<string | null>(null)
+  const [verCompartido, setVerCompartido] = useState(false)
   const { width: screenWidth } = useWindowDimensions()
   const isWeb = Platform.OS === 'web'
   const numCols = isWeb ? 4 : 1
   const cardWidth = isWeb ? (screenWidth - 32 - 16 * (numCols - 1)) / numCols : undefined
 
   const cargar = useCallback(async () => {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session) {
+      const { data: perfil } = await supabase
+        .from('profiles').select('inmobiliaria_id').eq('id', session.user.id).single()
+      setMiInmobiliariaId(perfil?.inmobiliaria_id ?? null)
+    }
     const { data } = await supabase
       .from('propiedades')
       .select('id, codigo, titulo, precio, direccion, operacion, tipo, estado, destacada, destacada_mensaje, destacada_hasta, directa, amueblada, recamaras, banos, medios_banos, m2, m2_terreno, estacionamientos, inmobiliaria_id, inmobiliarias(nombre), propiedad_imagenes(url, thumb_url, orden)')
@@ -95,6 +103,7 @@ export default function AliadoCatalogo() {
 
   const q = normalizar(busca)
   let vistas = lista.filter(p => {
+    if (!verCompartido && miInmobiliariaId && p.inmobiliaria_id !== miInmobiliariaId) return false
     if (filtroOperacion && p.operacion !== filtroOperacion) return false
     if (filtroTipo && p.tipo !== filtroTipo) return false
     if (filtroRecamaras && (p.recamaras ?? 0) < filtroRecamaras) return false
@@ -181,9 +190,11 @@ export default function AliadoCatalogo() {
     <View style={{ paddingHorizontal: isWeb ? 0 : 16, paddingTop: isWeb ? 0 : 14 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
         <View style={{ flex: 1 }}>
-          <Text style={[s.titulo, { color: c.text }]}>Catálogo compartido</Text>
+          <Text style={[s.titulo, { color: c.text }]}>{verCompartido ? 'Catálogo compartido' : 'Tu catálogo'}</Text>
           <Text style={[s.sub, { color: c.textSub }]}>
-            Lo último publicado por todas las inmobiliarias. ¿Te interesa alguna? Escríbenos.
+            {verCompartido
+              ? 'Lo último publicado por todas las inmobiliarias. ¿Te interesa alguna? Escríbenos.'
+              : 'Las propiedades publicadas por tu inmobiliaria.'}
           </Text>
         </View>
         <TouchableOpacity style={s.btnConstructoras} onPress={() => router.push('/(aliado)/constructoras')}>
@@ -191,6 +202,16 @@ export default function AliadoCatalogo() {
           <Text style={s.btnConstructorasTxt}>Constructoras</Text>
         </TouchableOpacity>
       </View>
+
+      <TouchableOpacity
+        style={[fs.compartidoBtn, { borderColor: '#5e35b1', backgroundColor: verCompartido ? '#5e35b1' : 'transparent' }]}
+        onPress={() => setVerCompartido(v => !v)}
+      >
+        <Text style={{ fontSize: 13 }}>{verCompartido ? '🏢' : '🌐'}</Text>
+        <Text style={[fs.compartidoBtnTxt, { color: verCompartido ? '#fff' : '#5e35b1' }]}>
+          {verCompartido ? 'Ver solo el mío' : 'Ver catálogo compartido'}
+        </Text>
+      </TouchableOpacity>
       <View style={[s.busca, { borderColor: c.border, backgroundColor: c.card }]}>
         <Ionicons name="search-outline" size={16} color={c.textSub} />
         <TextInput
@@ -376,6 +397,12 @@ const s = StyleSheet.create({
 })
 
 const fs = StyleSheet.create({
+  compartidoBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    borderWidth: 1.5, borderRadius: 8, paddingVertical: 8, marginTop: 10,
+  },
+  compartidoBtnTxt: { fontSize: 12.5, fontWeight: '700' },
+
   quickRow: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 2 },
   quickBtn: { flex: 1, alignItems: 'center', borderWidth: 1.5, borderRadius: 8, paddingVertical: 8 },
   quickTxt: { fontSize: 12.5, fontWeight: '700' },
