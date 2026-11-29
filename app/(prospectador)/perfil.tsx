@@ -63,6 +63,10 @@ function mostrarAlerta(msg: string) {
 }
 
 type AvatarGridProps = {
+  // Los aliados no tienen monedas: para ellos no hay nada que comprar y todo
+  // está disponible. Es un candado de pantalla, no de datos: el avatar se
+  // guarda en `profiles.avatar_url`, que ya pueden escribir.
+  todoLibre: boolean
   avatarsDesbloqueados: string[]
   avatarEmoji: string
   avatarMostrado: string | null
@@ -73,13 +77,13 @@ type AvatarGridProps = {
   onGifError: (e: string) => void
 }
 const AvatarGrid = memo(function AvatarGrid({
-  avatarsDesbloqueados, avatarEmoji, avatarMostrado, comprando,
+  todoLibre, avatarsDesbloqueados, avatarEmoji, avatarMostrado, comprando,
   gifsFallidos, seleccionarEmoji, comprarItem, onGifError,
 }: AvatarGridProps) {
   return (
     <View style={s.emojiGrid}>
       {AVATARES_PREMIUM.map(({ emoji: e, gif, nombre }) => {
-        const desbloqueado = avatarsDesbloqueados.includes(e)
+        const desbloqueado = todoLibre || avatarsDesbloqueados.includes(e)
         const seleccionado = avatarEmoji === e && !avatarMostrado
         const enCompra = comprando === e
         return (
@@ -146,6 +150,9 @@ export default function Perfil() {
   // asesor/gerente no tienen Universidad ni Misiones en la barra; se ofrecen en Perfil.
   const rolEf = vistaComo ?? role
   const esAsesorOGerente = rolEf === 'asesor' || rolEf === 'gerente'
+  // Una inmobiliaria aliada paga por la herramienta; no juega. Nada de niveles,
+  // XP ni Valera Coins en SU personalización: lo que hay, lo tiene.
+  const soyAliado = esAliado(rolEf)
   const [nombre, setNombre] = useState('')
   const [stats, setStats] = useState<UserStats | null>(null)
   const [presupuestoActivo, setPresupuestoActivo] = useState(0)
@@ -366,12 +373,17 @@ export default function Perfil() {
 
   // Marco por nivel: solo cambia el borde del avatar (misma estructura de antes).
   const nivelActual = stats ? calcularNivel(stats.xp) : 1
-  const marco = marcoPorNivel(nivelActual)
+  // El marco anuncia un nivel. Un aliado no tiene nivel, así que el borde usa su
+  // propio color de acento: sigue siendo decoración, pero no promete un premio.
+  const marco = soyAliado
+    ? { ...marcoPorNivel(1), nombre: '', color: colorBase }
+    : marcoPorNivel(nivelActual)
 
   // Un patrón está disponible si: (recompensa) llegaste a su nivel o te lo
   // concedieron manualmente; (tienda) lo compraste.
   const patronDisponible = (p: (typeof PATRONES_ANIMADOS)[number]) =>
-    p.nivel != null
+    soyAliado ? true
+    : p.nivel != null
       ? (nivelActual >= p.nivel || coloresDesbloqueados.includes(p.id))
       : coloresDesbloqueados.includes(p.id)
 
@@ -415,7 +427,7 @@ export default function Perfil() {
   // Swatch de una FIGURA por nivel. Se previsualiza sobre el fondo actual, para
   // que se vea la combinación real; solo la seleccionada se anima.
   const renderFigura = (f: (typeof FIGURAS_NIVEL)[number]) => {
-    const desbloqueada = nivelActual >= f.nivel || coloresDesbloqueados.includes(f.id)
+    const desbloqueada = soyAliado || nivelActual >= f.nivel || coloresDesbloqueados.includes(f.id)
     const seleccionada = figuraAcentoLocal === f.id
     return (
       <View key={f.id} style={s.patronItem}>
@@ -470,7 +482,9 @@ export default function Perfil() {
             </AccentBackground>
           )}
         </View>
-        <Text style={[s.marcoNombre, { color: marco.color }]}>🎖 Marco {marco.nombre}</Text>
+        {!soyAliado && (
+          <Text style={[s.marcoNombre, { color: marco.color }]}>🎖 Marco {marco.nombre}</Text>
+        )}
         <Text style={s.emailText}>{email}</Text>
       </AccentBackground>
 
@@ -569,9 +583,10 @@ export default function Perfil() {
 
         <View style={s.premiumHeader}>
           <Text style={s.premiumLabel}>✨ Avatares animados</Text>
-          <Text style={s.premiumTag}>300 💰 c/u</Text>
+          {!soyAliado && <Text style={s.premiumTag}>300 💰 c/u</Text>}
         </View>
         <AvatarGrid
+          todoLibre={soyAliado}
           avatarsDesbloqueados={avatarsDesbloqueados}
           avatarEmoji={avatarEmoji}
           avatarMostrado={avatarMostrado}
@@ -736,8 +751,8 @@ export default function Perfil() {
 
         {/* Patrones de tienda: solo color animado de fondo. Se compran. */}
         <View style={s.premiumHeader}>
-          <Text style={s.premiumLabel}>✨ Fondos de tienda</Text>
-          <Text style={s.premiumTag}>300 💰 c/u</Text>
+          <Text style={s.premiumLabel}>{soyAliado ? '✨ Fondos animados' : '✨ Fondos de tienda'}</Text>
+          {!soyAliado && <Text style={s.premiumTag}>300 💰 c/u</Text>}
         </View>
         <View style={s.coloresGrid}>
           {PATRONES_ANIMADOS.map(renderSwatch)}
@@ -746,10 +761,14 @@ export default function Perfil() {
         {/* Figuras cayendo: CAPA aparte que va encima del fondo elegido. Se
             desbloquean por nivel. */}
         <View style={s.premiumHeader}>
-          <Text style={s.premiumLabel}>🏆 Figuras por nivel</Text>
-          <Text style={s.premiumTag}>Nivel {nivelActual}</Text>
+          <Text style={s.premiumLabel}>{soyAliado ? '✨ Figuras de fondo' : '🏆 Figuras por nivel'}</Text>
+          {!soyAliado && <Text style={s.premiumTag}>Nivel {nivelActual}</Text>}
         </View>
-        <Text style={s.label}>Caen encima del fondo que elijas. Cada una se desbloquea a su nivel.</Text>
+        <Text style={s.label}>
+          {soyAliado
+            ? 'Caen encima del fondo que elijas.'
+            : 'Caen encima del fondo que elijas. Cada una se desbloquea a su nivel.'}
+        </Text>
         <View style={s.coloresGrid}>
           {/* "Ninguna" */}
           <View style={s.patronItem}>
@@ -809,13 +828,16 @@ export default function Perfil() {
           <Text style={s.btnActividadText}>📊 Mi actividad — gráficas de conexión</Text>
         </TouchableOpacity>
 
-        {/* Mi Historial */}
-        <TouchableOpacity
-          style={[s.btnActividad, { marginTop: 10, backgroundColor: '#1a1500', borderColor: '#c9a84c' }]}
-          onPress={() => router.push('/(prospectador)/mi-historial' as any)}
-        >
-          <Text style={[s.btnActividadText, { color: '#c9a84c' }]}>🏆 Mi historial — estadísticas de toda la vida</Text>
-        </TouchableOpacity>
+        {/* Mi Historial. Es XP, monedas y nivel de punta a punta: fuera para los
+            aliados, que no tienen ninguna de las tres cosas. */}
+        {!soyAliado && (
+          <TouchableOpacity
+            style={[s.btnActividad, { marginTop: 10, backgroundColor: '#1a1500', borderColor: '#c9a84c' }]}
+            onPress={() => router.push('/(prospectador)/mi-historial' as any)}
+          >
+            <Text style={[s.btnActividadText, { color: '#c9a84c' }]}>🏆 Mi historial — estadísticas de toda la vida</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Configurar la alarma. Se dibuja sola solo a quien tiene campana. */}
         <ConfigAlarma />

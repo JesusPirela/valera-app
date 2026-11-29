@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { Image, View, Platform, StyleSheet, TouchableOpacity, Alert } from 'react-native'
+import { Image, Text, View, Platform, StyleSheet, TouchableOpacity, Alert } from 'react-native'
 import { Tabs, usePathname, router } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -54,6 +54,9 @@ function HoverTabIcon({ name, nameFocused, focused, color }: {
 export default function ProspectadorLayout() {
   const [noLeidas, setNoLeidas] = useState(0)
   const [role, setRole] = useState<string | null>(null)
+  // Marca de la inmobiliaria aliada: va en la barra de arriba en lugar de
+  // NUESTRO logo. Sin logo propio se pone su nombre; nunca el nuestro.
+  const [marcaAliado, setMarcaAliado] = useState<{ nombre: string; logo_url: string | null } | null>(null)
   const [ascensoRol, setAscensoRol] = useState<'prospectador' | 'prospectador_plus' | null>(null)
   const { vistaComo } = useVistaComo()
   const { primaryColor: colorAcento, acentoId, figuraAcento, darkMode } = useTheme()
@@ -72,13 +75,22 @@ export default function ProspectadorLayout() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session?.user?.id) return
-      supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle().then(({ data }) => {
+      supabase.from('profiles').select('role, inmobiliaria_id').eq('id', session.user.id).maybeSingle().then(async ({ data }) => {
         // Las cuentas de inmobiliaria aliada SÍ viven aquí, y es a propósito:
         // así heredan el feed de verdad, el CRM completo, la ficha, las
         // colecciones y el detalle de propiedad en vez de una copia pobre.
         // Lo que cambia es el ENVOLTORIO: abajo se les ocultan las pestañas
         // que son nuestras (misiones, universidad, citas de asesor…).
         if (mountedRef.current) setRole(data?.role ?? null)
+        const rolAliado = data?.role === 'aliado_admin' || data?.role === 'aliado_agente'
+        if (rolAliado && data?.inmobiliaria_id) {
+          const { data: inmo } = await supabase
+            .from('inmobiliarias')
+            .select('nombre, logo_url')
+            .eq('id', data.inmobiliaria_id)
+            .maybeSingle()
+          if (mountedRef.current && inmo) setMarcaAliado(inmo as any)
+        }
       })
     })
   }, [])
@@ -167,8 +179,13 @@ export default function ProspectadorLayout() {
 
   useEffect(() => {
     // Tracking de login diario y streak
-    getUsuarioActual().then(({ data: { user } }) => {
-      if (user) trackLoginDiario(user.id).catch(() => {})
+    getUsuarioActual().then(async ({ data: { user } }) => {
+      if (!user) return
+      // El acceso diario regala 20 XP y 5 monedas. Un aliado no tiene ninguna
+      // de las dos cosas, así que ni se le acumulan en silencio.
+      const { data: p } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
+      if (p?.role === 'aliado_admin' || p?.role === 'aliado_agente') return
+      trackLoginDiario(user.id).catch(() => {})
     })
 
     // Programar alarmas de recordatorios (móvil) y pedir permiso de avisos (web)
@@ -294,10 +311,14 @@ export default function ProspectadorLayout() {
   return (
     <>
     <VistaComoBanner />
-    <AscensoRolModal rol={ascensoRol} onClose={() => setAscensoRol(null)} />
-    <PopupLeadsCampania />
+    {/* Lo que SOLO es nuestro no se le aparece a un aliado: los ascensos de rol
+        (no tiene), los leads de nuestras campañas y —sobre todo— los anuncios
+        internos, que es un admin hablándole al equipo. Lo de su CRM sí: las
+        citas por responder y el popup de después de una llamada son suyos. */}
+    {!esAliado && <AscensoRolModal rol={ascensoRol} onClose={() => setAscensoRol(null)} />}
+    {!esAliado && <PopupLeadsCampania />}
     <RetroPendientesPopup enabled />
-    <AnunciosPopup />
+    {!esAliado && <AnunciosPopup />}
     <PopupTrasLlamada />
     <Tabs
       // "atrás" vuelve a la pantalla ANTERIOR de verdad, no al inicio.
@@ -354,11 +375,24 @@ export default function ProspectadorLayout() {
             accessibilityLabel="Ir al inicio"
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Image
-              source={LOGO}
-              style={{ width: 82, height: 54 }}
-              resizeMode="contain"
-            />
+            {esAliado ? (
+              // Su marca o nada. Nuestro logo estaba saliendo en TODAS las
+              // pantallas internas (detalle, CRM, colecciones…) porque esta
+              // cabecera es la de todo el grupo.
+              marcaAliado?.logo_url ? (
+                <Image source={{ uri: marcaAliado.logo_url }} style={{ width: 82, height: 54 }} resizeMode="contain" />
+              ) : (
+                <Text style={{ color: '#c9a84c', fontWeight: '800', fontSize: 15 }} numberOfLines={1}>
+                  {marcaAliado?.nombre ?? ''}
+                </Text>
+              )
+            ) : (
+              <Image
+                source={LOGO}
+                style={{ width: 82, height: 54 }}
+                resizeMode="contain"
+              />
+            )}
           </TouchableOpacity>
         ),
         headerLeft: () => <HeaderBack />,
