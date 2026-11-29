@@ -728,10 +728,18 @@ export default function ProspectadorPropiedades() {
           .limit(1, { referencedTable: 'propiedad_imagenes' })
           .range(from, from + size - 1)
         if (error) throw error
-        // TEMPORAL mientras se prueban las cuentas aliadas: sus propiedades no
-        // deben salir en el feed del equipo de Valera. Quitar este filter
-        // cuando el catálogo compartido esté listo para activarse.
-        const pagina = (data ?? []).filter((p: any) => !(Array.isArray(p.inmobiliarias) ? p.inmobiliarias[0] : p.inmobiliarias)?.es_aliada)
+        // TEMPORAL mientras se prueban las cuentas aliadas: las propiedades
+        // de OTRAS inmobiliarias aliadas no deben salir en el feed del
+        // equipo de Valera ni en el de otra agencia aliada (catálogo
+        // compartido aún no se activa). Pero una cuenta aliada SÍ debe ver
+        // las SUYAS — si no, "Nuestras" siempre sale vacío aunque acaben
+        // de publicar. Quitar este filtro por completo cuando el catálogo
+        // compartido esté listo para activarse.
+        const pagina = (data ?? []).filter((p: any) => {
+          const esAliada = (Array.isArray(p.inmobiliarias) ? p.inmobiliarias[0] : p.inmobiliarias)?.es_aliada
+          if (!esAliada) return true
+          return miInmob != null && p.inmobiliaria_id === miInmob
+        })
         propsData = propsData.concat(pagina)
         from += size
         // Publicar la primera tanda ya (solo si aún faltan más; si todo cupo en
