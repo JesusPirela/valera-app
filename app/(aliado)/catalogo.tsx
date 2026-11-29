@@ -27,7 +27,7 @@ type Prop = {
   id: string; codigo: string | null; titulo: string | null; precio: number | null
   direccion: string | null; operacion: string | null; tipo: string | null
   estado: string | null; destacada: boolean | null; destacada_mensaje: string | null
-  destacada_hasta: string | null; directa: boolean | null
+  destacada_hasta: string | null; directa: boolean | null; amueblada: boolean | null
   recamaras: number | null; banos: number | null; medios_banos: number | null
   m2: number | null; m2_terreno: number | null; estacionamientos: number | null
   inmobiliaria_id: string | null
@@ -40,6 +40,12 @@ type FiltroTipo = 'casa' | 'departamento' | 'local' | 'terreno' | null
 
 const money = (n: number | null) =>
   n ? '$' + Math.round(n).toLocaleString('es-MX') : 'Sin precio'
+
+function formatearInputPrecio(texto: string): string {
+  const digitos = texto.replace(/\D/g, '')
+  if (!digitos) return ''
+  return parseInt(digitos, 10).toLocaleString('es-MX')
+}
 
 function FiltroChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
@@ -57,7 +63,11 @@ export default function AliadoCatalogo() {
   const [filtroOperacion, setFiltroOperacion] = useState<FiltroOperacion>(null)
   const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>(null)
   const [filtroRecamaras, setFiltroRecamaras] = useState<number | null>(null)
+  const [filtroAmueblada, setFiltroAmueblada] = useState<boolean | null>(null)
   const [ordenPrecio, setOrdenPrecio] = useState<'asc' | 'desc' | null>(null)
+  const [precioMin, setPrecioMin] = useState('')
+  const [precioMax, setPrecioMax] = useState('')
+  const [mostrarFiltros, setMostrarFiltros] = useState(false)
   const { width: screenWidth } = useWindowDimensions()
   const isWeb = Platform.OS === 'web'
   const numCols = isWeb ? 4 : 1
@@ -66,7 +76,7 @@ export default function AliadoCatalogo() {
   const cargar = useCallback(async () => {
     const { data } = await supabase
       .from('propiedades')
-      .select('id, codigo, titulo, precio, direccion, operacion, tipo, estado, destacada, destacada_mensaje, destacada_hasta, directa, recamaras, banos, medios_banos, m2, m2_terreno, estacionamientos, inmobiliaria_id, inmobiliarias(nombre), propiedad_imagenes(url, thumb_url, orden)')
+      .select('id, codigo, titulo, precio, direccion, operacion, tipo, estado, destacada, destacada_mensaje, destacada_hasta, directa, amueblada, recamaras, banos, medios_banos, m2, m2_terreno, estacionamientos, inmobiliaria_id, inmobiliarias(nombre), propiedad_imagenes(url, thumb_url, orden)')
       .eq('es_inventario', false)
       .eq('estado', 'disponible')
       .order('created_at', { ascending: false })
@@ -80,11 +90,17 @@ export default function AliadoCatalogo() {
 
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
 
+  const precioMinNum = precioMin ? parseInt(precioMin.replace(/\D/g, ''), 10) : null
+  const precioMaxNum = precioMax ? parseInt(precioMax.replace(/\D/g, ''), 10) : null
+
   const q = normalizar(busca)
   let vistas = lista.filter(p => {
     if (filtroOperacion && p.operacion !== filtroOperacion) return false
     if (filtroTipo && p.tipo !== filtroTipo) return false
     if (filtroRecamaras && (p.recamaras ?? 0) < filtroRecamaras) return false
+    if (filtroAmueblada !== null && p.amueblada !== filtroAmueblada) return false
+    if (precioMinNum && (p.precio ?? 0) < precioMinNum) return false
+    if (precioMaxNum && (p.precio ?? 0) > precioMaxNum) return false
     if (q && !normalizar(p.titulo).includes(q) && !normalizar(p.direccion).includes(q) && !normalizar(p.codigo).includes(q)) return false
     return true
   })
@@ -95,6 +111,9 @@ export default function AliadoCatalogo() {
       return ordenPrecio === 'asc' ? pa - pb : pb - pa
     })
   }
+
+  const filtrosActivos = [filtroTipo, filtroRecamaras, filtroAmueblada, ordenPrecio, precioMinNum, precioMaxNum]
+    .filter(v => v !== null).length
 
   if (cargando) {
     return <View style={s.centro}><ActivityIndicator size="large" color={c.text} /></View>
@@ -183,25 +202,100 @@ export default function AliadoCatalogo() {
         />
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fs.row}>
-        <FiltroChip label="Venta" active={filtroOperacion === 'venta'} onPress={() => setFiltroOperacion(filtroOperacion === 'venta' ? null : 'venta')} />
-        <FiltroChip label="Renta" active={filtroOperacion === 'renta'} onPress={() => setFiltroOperacion(filtroOperacion === 'renta' ? null : 'renta')} />
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fs.row}>
-        <FiltroChip label="Casa" active={filtroTipo === 'casa'} onPress={() => setFiltroTipo(filtroTipo === 'casa' ? null : 'casa')} />
-        <FiltroChip label="Depa" active={filtroTipo === 'departamento'} onPress={() => setFiltroTipo(filtroTipo === 'departamento' ? null : 'departamento')} />
-        <FiltroChip label="Local" active={filtroTipo === 'local'} onPress={() => setFiltroTipo(filtroTipo === 'local' ? null : 'local')} />
-        <FiltroChip label="Terreno" active={filtroTipo === 'terreno'} onPress={() => setFiltroTipo(filtroTipo === 'terreno' ? null : 'terreno')} />
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fs.row}>
-        {[1, 2, 3, 4].map(n => (
-          <FiltroChip key={n} label={`${n}+ rec.`} active={filtroRecamaras === n} onPress={() => setFiltroRecamaras(filtroRecamaras === n ? null : n)} />
+      {/* Fila rápida — igual que (prospectador)/propiedades.tsx: operación
+          siempre visible, el resto de los filtros vive en el desplegable. */}
+      <View style={fs.quickRow}>
+        {([
+          { key: 'venta', label: 'Venta', activo: filtroOperacion === 'venta', onPress: () => setFiltroOperacion(filtroOperacion === 'venta' ? null : 'venta') },
+          { key: 'renta', label: 'Renta', activo: filtroOperacion === 'renta', onPress: () => setFiltroOperacion(filtroOperacion === 'renta' ? null : 'renta') },
+        ]).map(btn => (
+          <TouchableOpacity
+            key={btn.key}
+            style={[fs.quickBtn, { backgroundColor: btn.activo ? '#5e35b1' : c.card, borderColor: '#5e35b1' }]}
+            onPress={btn.onPress}
+          >
+            <Text style={[fs.quickTxt, { color: btn.activo ? '#fff' : '#5e35b1' }]}>{btn.label}</Text>
+          </TouchableOpacity>
         ))}
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[fs.row, { marginBottom: 10 }]}>
-        <FiltroChip label="Menor precio" active={ordenPrecio === 'asc'} onPress={() => setOrdenPrecio(ordenPrecio === 'asc' ? null : 'asc')} />
-        <FiltroChip label="Mayor precio" active={ordenPrecio === 'desc'} onPress={() => setOrdenPrecio(ordenPrecio === 'desc' ? null : 'desc')} />
-      </ScrollView>
+      </View>
+
+      <TouchableOpacity style={fs.filtrosToggle} onPress={() => setMostrarFiltros(v => !v)}>
+        <Text style={fs.filtrosToggleTxt}>
+          {filtrosActivos > 0 ? `Filtros (${filtrosActivos})` : 'Filtros'} {mostrarFiltros ? '▲' : '▼'}
+        </Text>
+      </TouchableOpacity>
+
+      {mostrarFiltros && (
+        <View style={[fs.panel, { backgroundColor: c.card, borderColor: c.border }]}>
+          <Text style={[fs.label, { color: c.textSub }]}>Tipo</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={fs.row}>
+            <FiltroChip label="Todos" active={filtroTipo === null} onPress={() => setFiltroTipo(null)} />
+            <FiltroChip label="Casa" active={filtroTipo === 'casa'} onPress={() => setFiltroTipo(filtroTipo === 'casa' ? null : 'casa')} />
+            <FiltroChip label="Departamento" active={filtroTipo === 'departamento'} onPress={() => setFiltroTipo(filtroTipo === 'departamento' ? null : 'departamento')} />
+            <FiltroChip label="Local" active={filtroTipo === 'local'} onPress={() => setFiltroTipo(filtroTipo === 'local' ? null : 'local')} />
+            <FiltroChip label="Terreno" active={filtroTipo === 'terreno'} onPress={() => setFiltroTipo(filtroTipo === 'terreno' ? null : 'terreno')} />
+          </ScrollView>
+
+          <Text style={[fs.label, { color: c.textSub }]}>Recámaras (mínimo)</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={fs.row}>
+            <FiltroChip label="Todas" active={filtroRecamaras === null} onPress={() => setFiltroRecamaras(null)} />
+            {[1, 2, 3, 4].map(n => (
+              <FiltroChip key={n} label={`${n}+`} active={filtroRecamaras === n} onPress={() => setFiltroRecamaras(filtroRecamaras === n ? null : n)} />
+            ))}
+          </ScrollView>
+
+          <Text style={[fs.label, { color: c.textSub }]}>Amueblada (solo renta)</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={fs.row}>
+            <FiltroChip label="Todas" active={filtroAmueblada === null} onPress={() => setFiltroAmueblada(null)} />
+            <FiltroChip
+              label="🛋️ Amueblada" active={filtroAmueblada === true}
+              onPress={() => {
+                const nuevo = filtroAmueblada === true ? null : true
+                setFiltroAmueblada(nuevo)
+                if (nuevo != null) setFiltroOperacion('renta')
+              }}
+            />
+            <FiltroChip
+              label="Sin amueblar" active={filtroAmueblada === false}
+              onPress={() => {
+                const nuevo = filtroAmueblada === false ? null : false
+                setFiltroAmueblada(nuevo)
+                if (nuevo != null) setFiltroOperacion('renta')
+              }}
+            />
+          </ScrollView>
+
+          <Text style={[fs.label, { color: c.textSub }]}>Precio — ordenar</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={fs.row}>
+            <FiltroChip label="Sin orden" active={ordenPrecio === null} onPress={() => setOrdenPrecio(null)} />
+            <FiltroChip label="Menor precio" active={ordenPrecio === 'asc'} onPress={() => setOrdenPrecio(ordenPrecio === 'asc' ? null : 'asc')} />
+            <FiltroChip label="Mayor precio" active={ordenPrecio === 'desc'} onPress={() => setOrdenPrecio(ordenPrecio === 'desc' ? null : 'desc')} />
+          </ScrollView>
+
+          <Text style={[fs.label, { color: c.textSub }]}>Rango de precio (MXN)</Text>
+          <View style={fs.precioRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[fs.precioLabel, { color: c.textMute }]}>Mínimo</Text>
+              <TextInput
+                style={[fs.precioInput, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText }]}
+                placeholder="Ej. 500,000" placeholderTextColor={c.placeholder}
+                value={precioMin} onChangeText={t => setPrecioMin(formatearInputPrecio(t))}
+                keyboardType="numeric" maxLength={12}
+              />
+            </View>
+            <Text style={[fs.precioSep, { color: c.textMute }]}>—</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[fs.precioLabel, { color: c.textMute }]}>Máximo</Text>
+              <TextInput
+                style={[fs.precioInput, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText }]}
+                placeholder="Ej. 3,000,000" placeholderTextColor={c.placeholder}
+                value={precioMax} onChangeText={t => setPrecioMax(formatearInputPrecio(t))}
+                keyboardType="numeric" maxLength={12}
+              />
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   )
 
@@ -282,9 +376,23 @@ const s = StyleSheet.create({
 })
 
 const fs = StyleSheet.create({
-  row: { gap: 8, paddingBottom: 8 },
-  chip: { borderWidth: 1, borderColor: '#ddd', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#fff' },
+  quickRow: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 2 },
+  quickBtn: { flex: 1, alignItems: 'center', borderWidth: 1.5, borderRadius: 8, paddingVertical: 8 },
+  quickTxt: { fontSize: 12.5, fontWeight: '700' },
+
+  filtrosToggle: { paddingVertical: 8 },
+  filtrosToggleTxt: { fontSize: 14, fontWeight: '700', color: '#5e35b1' },
+
+  panel: { borderRadius: 12, borderWidth: 1, padding: 14, marginBottom: 10 },
+  label: { fontSize: 12, fontWeight: '700', marginBottom: 6, marginTop: 8 },
+  row: { flexDirection: 'row', marginBottom: 2 },
+  chip: { borderWidth: 1, borderColor: '#ddd', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, marginRight: 8, backgroundColor: '#fff' },
   chipOn: { backgroundColor: '#5e35b1', borderColor: '#5e35b1' },
   chipTxt: { fontSize: 12.5, color: '#555', fontWeight: '600' },
   chipTxtOn: { color: '#fff', fontWeight: '700' },
+
+  precioRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  precioLabel: { fontSize: 11, marginBottom: 4 },
+  precioSep: { fontSize: 16, marginTop: 16 },
+  precioInput: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 9, fontSize: 13 },
 })
