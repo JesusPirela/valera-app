@@ -24,7 +24,7 @@ import { useFocusEffect, router } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { legibleSobre, mezclar as mezclarColor } from '../../lib/color'
-import { esPlusOMejor } from '../../lib/permisos'
+import { esPlusOMejor, esAliado } from '../../lib/permisos'
 import { listarCuentas } from '../../lib/cuentas'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
@@ -112,6 +112,10 @@ let _scrollOffset = 0
 
 type PropiedadesData = {
   rol: string | null
+  /** La inmobiliaria de quien mira (vacío = equipo Valera). */
+  inmobiliariaId: string | null
+  /** Su marca, para pintarla en vez de la nuestra. Null = equipo Valera. */
+  marcaAliado: { nombre: string; logo_url: string | null } | null
   nombreUsuario: string | null
   userId: string
   telefono: string | null
@@ -593,6 +597,10 @@ export default function ProspectadorPropiedades() {
   const recienPublicadosRef = useRef<Set<string>>(new Set())
   const [filtroNueva, setFiltroNueva] = useState<FiltroNueva>(null)
   const [filtroExclusiva, setFiltroExclusiva] = useState(false)
+  // Solo para cuentas de inmobiliaria aliada: su apartado propio, las
+  // propiedades que subieron ellos. No es una pantalla aparte porque es
+  // el MISMO catálogo con un filtro; así heredan buscador, mapa y fichas.
+  const [filtroMias, setFiltroMias] = useState(false)
   const [filtroOrden, setFiltroOrden] = useState<FiltroOrden>('normal')
   // Filtro por estado: arranca en Querétaro (el mercado principal) para que por
   // defecto NO se mezclen foráneas. Se recuerda la última elección de cada quien.
@@ -646,8 +654,18 @@ export default function ProspectadorPropiedades() {
       if (!userId) throw new Error('No user')
 
       const [profileRes] = await Promise.all([
-        supabase.from('profiles').select('role, nombre, telefono').eq('id', userId).single(),
+        supabase.from('profiles').select('role, nombre, telefono, inmobiliaria_id').eq('id', userId).single(),
       ])
+
+      // La marca de la inmobiliaria aliada, para la cabecera y la ficha.
+      const miInmob = (profileRes.data as any)?.inmobiliaria_id ?? null
+      const rolCrudo = profileRes.data?.role ?? null
+      let marcaAliado: { nombre: string; logo_url: string | null } | null = null
+      if (miInmob && (rolCrudo === 'aliado_admin' || rolCrudo === 'aliado_agente')) {
+        const { data: ag } = await supabase
+          .from('inmobiliarias').select('nombre, logo_url').eq('id', miInmob).maybeSingle()
+        if (ag) marcaAliado = { nombre: ag.nombre, logo_url: ag.logo_url ?? null }
+      }
 
       // Rol efectivo: si un admin está "viendo como" otro rol, se usa ese.
       const rol = vistaComo ?? profileRes.data?.role ?? null
@@ -663,12 +681,17 @@ export default function ProspectadorPropiedades() {
           descripcion: p.descripcion_corta ?? null,
           inmobiliarias: Array.isArray(p.inmobiliarias) ? p.inmobiliarias[0] ?? null : p.inmobiliarias,
         })) as unknown as Propiedad[]
-        if (!esPlusOMejor(rol)) {
+        // Las exclusivas se le esconden a quien todavía no es Plus. Una
+        // cuenta aliada SÍ las ve: se pidió que vieran todo el catálogo
+        // (lo único que no ven es a quién llamar, y eso lo tapa la base).
+        if (!esPlusOMejor(rol) && !esAliado(rol)) {
           propiedades = propiedades.filter(p => !esExclusiva(p))
         }
         propiedades = mezclar(propiedades)
         return {
           rol,
+          inmobiliariaId: (profileRes.data as any)?.inmobiliaria_id ?? null,
+          marcaAliado,
           nombreUsuario: profileRes.data?.nombre ?? null,
           userId,
           telefono: profileRes.data?.telefono ?? null,
@@ -955,6 +978,8 @@ export default function ProspectadorPropiedades() {
   // "directa" que no pasa por lib/permisos, así que se arma aquí.
   // El asesor ya veía el badge "🎯 Directa" en la tarjeta; ahora también ve el
   // filtro, que es lo que hacía falta para poder buscar solo directas.
+  // La marca que se pinta arriba: la suya si es cuenta aliada, la nuestra si no.
+  const marcaAliado = queryData?.marcaAliado ?? null
   const puedeVerDirectas = esAdmin || ['gerente', 'asesor'].includes(queryData?.rol ?? '')
   // Mismo criterio para el badge de la tarjeta: si puedes filtrarlas, lo ves.
   const puedeVerBadgeDirecta = puedeVerDirectas
@@ -1287,6 +1312,10 @@ export default function ProspectadorPropiedades() {
   }
   if (filtroExclusiva) {
     propiedadesFiltradas = propiedadesFiltradas.filter(p => esExclusiva(p))
+  }
+  if (filtroMias && queryData?.inmobiliariaId) {
+    propiedadesFiltradas = propiedadesFiltradas.filter(
+      p => (p as any).inmobiliaria_id === queryData.inmobiliariaId)
   }
   if (puedeVerDirectas && filtroDirecta) {
     propiedadesFiltradas = propiedadesFiltradas.filter(p => p.directa === true)
@@ -1648,6 +1677,11 @@ export default function ProspectadorPropiedades() {
           // Acceso rápido a "Sin publicar" (antes solo estaba escondido en el
           // panel de filtros avanzados, bajo "Mis propiedades").
           { key: 'sin_publicar', label: 'Sin publicar', icon: 'cloud-upload-outline' as const, activo: filtroPublicadas === 'sin_publicar', onPress: () => setFiltroPublicadas(filtroPublicadas === 'sin_publicar' ? null : 'sin_publicar') },
+          // El apartado propio de una inmobiliaria aliada. Va PRIMERO entre
+          // los suyos porque es lo que vienen a ver.
+          ...(esAliado(queryData?.rol) && queryData?.inmobiliariaId ? [
+            { key: 'mias', label: 'Nuestras', icon: 'business-outline' as const, activo: filtroMias, onPress: () => setFiltroMias(v => !v) },
+          ] : []),
           ...(puedeVerDirectas ? [
             { key: 'directas', label: 'Directas', icon: 'person-outline' as const, activo: filtroDirecta, onPress: () => setFiltroDirecta(v => !v) },
           ] : []),
@@ -1936,24 +1970,41 @@ export default function ProspectadorPropiedades() {
           <View style={isWeb ? styles.webHeaderInner : { flex: 1 }}>
             {/* Logo + saludo en la misma fila */}
             <View style={[styles.headerTopRow, { marginBottom: 8 }]}>
-              <Image source={LOGO} style={styles.headerLogo} resizeMode="contain" />
+              {/* LA MARCA DE QUIEN MIRA.
+                  Para el equipo, la nuestra. Para una cuenta de inmobiliaria
+                  aliada, la SUYA — y si no han subido logo, ninguna: se pidió
+                  que no se sientan dentro de otra empresa, y colarles el
+                  nuestro es justo eso. */}
+              {esAliado(queryData?.rol)
+                ? (marcaAliado?.logo_url
+                    ? <Image source={{ uri: marcaAliado.logo_url }} style={styles.headerLogo} resizeMode="contain" />
+                    : null)
+                : <Image source={LOGO} style={styles.headerLogo} resizeMode="contain" />}
               <View style={{ flex: 1, marginLeft: 14, justifyContent: 'flex-end' }}>
                 <Text style={styles.headerSaludo} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                   {nombreCorto ? `Hola, ${nombreCorto} 👋` : 'Bienvenido 👋'}
                 </Text>
                 <Text style={styles.headerSubtitulo} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                  {propiedades.length > 0 ? `${propiedades.length} propiedades disponibles` : 'Cargando...'}
+                  {esAliado(queryData?.rol) && marcaAliado?.nombre
+                    ? marcaAliado.nombre
+                    : (propiedades.length > 0 ? `${propiedades.length} propiedades disponibles` : 'Cargando...')}
                 </Text>
               </View>
               {/* Racha siempre a la vista (y celebración al llegar a un hito) */}
-              <TouchableOpacity
-                style={styles.miDiaBtn}
-                onPress={() => router.push('/(prospectador)/mi-dia')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.miDiaBtnTxt}>☀️ Mi día</Text>
-              </TouchableOpacity>
-              <RachaHeader />
+              {/* 'Mi día' y la racha son cosas nuestras (gamificación): a una
+                  cuenta aliada no se le pintan. */}
+              {!esAliado(queryData?.rol) && (
+                <>
+                  <TouchableOpacity
+                    style={styles.miDiaBtn}
+                    onPress={() => router.push('/(prospectador)/mi-dia')}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.miDiaBtnTxt}>☀️ Mi día</Text>
+                  </TouchableOpacity>
+                  <RachaHeader />
+                </>
+              )}
             </View>
             <View style={[styles.searchWrapper, { backgroundColor: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.95)' }]}>
               <Text style={styles.searchIcon}>🔍</Text>

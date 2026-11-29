@@ -36,7 +36,7 @@ export default function Index() {
       }
 
       if (role === 'aliado_admin' || role === 'aliado_agente') {
-        router.replace('/(aliado)/mis-propiedades')
+        router.replace('/(prospectador)/propiedades')
       } else if (role === 'admin') {
         let vistaComo: string | null = null
         try { vistaComo = await AsyncStorage.getItem(VISTA_COMO_KEY) } catch {}

@@ -311,7 +311,7 @@ export default function AdminColaboradores() {
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [filtros, setFiltros] = useState<string[]>([])
-  const [orden, setOrden] = useState<Orden>('relevancia')
+  const [orden, setOrden] = useState<Orden>('nuevos')
   const [hojaOrden, setHojaOrden] = useState(false)
   const [vista, setVista] = useState<'lista' | 'tabla'>('lista')
   const [modal, setModal] = useState(false)
@@ -361,9 +361,10 @@ export default function AdminColaboradores() {
   }, [lista, busqueda])
 
   const listaFiltrada = useMemo(() => {
-    // Por relevancia de entrada: la lista existe para saber a quién pedirle
-    // opciones primero, y con 59 registros el alfabético esconde a los 5 clave
-    // entre los demás.
+    // De entrada, LO RECIÉN AGREGADO arriba (pedido el 29/nov/2026). Antes
+    // abría por relevancia, que servía para decidir a quién pedirle opciones
+    // primero; en la práctica lo que se busca al entrar es lo último que se
+    // dio de alta. Las otras cuatro formas siguen en la hoja de orden.
     return [...aplicarFiltros(listaBuscada, filtros)].sort(COMPARA[orden])
   }, [listaBuscada, filtros, orden])
 

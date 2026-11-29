@@ -73,13 +73,11 @@ export default function ProspectadorLayout() {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session?.user?.id) return
       supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle().then(({ data }) => {
-        // Las cuentas de inmobiliaria aliada no viven aquí: esta app lleva
-        // nuestras misiones, nuestra racha y nuestra tienda. Su casa es
-        // (aliado), y se les devuelve ahí aunque escriban la URL a mano.
-        if (data?.role === 'aliado_admin' || data?.role === 'aliado_agente') {
-          router.replace('/(aliado)/mis-propiedades')
-          return
-        }
+        // Las cuentas de inmobiliaria aliada SÍ viven aquí, y es a propósito:
+        // así heredan el feed de verdad, el CRM completo, la ficha, las
+        // colecciones y el detalle de propiedad en vez de una copia pobre.
+        // Lo que cambia es el ENVOLTORIO: abajo se les ocultan las pestañas
+        // que son nuestras (misiones, universidad, citas de asesor…).
         if (mountedRef.current) setRole(data?.role ?? null)
       })
     })
@@ -289,6 +287,9 @@ export default function ProspectadorLayout() {
   // proyectos, tabla de precios). Comparte la pestaña "Asesor" (renombrada
   // "Gerencia") y, como el asesor, no usa Misiones.
   const esGerente = rolEf === 'gerente'
+  // Cuentas de una inmobiliaria aliada: no son del equipo. Ven propiedades y
+  // clientes, nada de lo nuestro.
+  const esAliado = rolEf === 'aliado_admin' || rolEf === 'aliado_agente'
 
   return (
     <>
@@ -388,8 +389,9 @@ export default function ProspectadorLayout() {
         options={{
           title: 'Misiones',
           tabBarIcon: tabIcon('flash-outline', 'flash'),
-          // Asesores y gerentes no usan Misiones: se les oculta la pestaña.
-          href: (esAsesor || esGerente) ? null : undefined,
+          // Asesores y gerentes no usan Misiones; las cuentas aliadas tampoco
+          // tienen gamificación (se pidió apagada), así que se les oculta.
+          href: (esAsesor || esGerente || esAliado) ? null : undefined,
         }}
       />
       <Tabs.Screen
@@ -398,7 +400,7 @@ export default function ProspectadorLayout() {
           // Para asesor y gerente, "Citas" va en la barra de abajo.
           title: 'Citas',
           tabBarIcon: tabIcon('calendar-outline', 'calendar'),
-          href: (esAsesor || esGerente) ? undefined : null,
+          href: (esAsesor || esGerente) && !esAliado ? undefined : null,
         }}
       />
       <Tabs.Screen
@@ -407,7 +409,9 @@ export default function ProspectadorLayout() {
           title: 'Universidad',
           tabBarIcon: tabIcon('school-outline', 'school'),
           // Asesor y gerente la tienen en su Perfil, no en la barra de abajo.
-          href: (esAsesor || esGerente) ? null : undefined,
+          // Las cuentas aliadas no la tienen: la Universidad es formación
+          // interna nuestra.
+          href: (esAsesor || esGerente || esAliado) ? null : undefined,
         }}
       />
       <Tabs.Screen
@@ -415,7 +419,7 @@ export default function ProspectadorLayout() {
         options={{
           title: 'Supervisión',
           tabBarIcon: tabIcon('shield-checkmark-outline', 'shield-checkmark'),
-          href: esSupervisor ? undefined : null,
+          href: esSupervisor && !esAliado ? undefined : null,
         }}
       />
       <Tabs.Screen
@@ -427,7 +431,7 @@ export default function ProspectadorLayout() {
             esGerente ? 'business-outline' : 'briefcase-outline',
             esGerente ? 'business' : 'briefcase',
           ),
-          href: (esAsesor || esGerente || rolEf === 'admin') ? undefined : null,
+          href: (esAsesor || esGerente || rolEf === 'admin') && !esAliado ? undefined : null,
         }}
       />
       <Tabs.Screen

@@ -42,3 +42,20 @@ export function rolLabel(role?: string | null): string {
   }
   return m[role ?? ''] ?? (role ?? 'sin rol')
 }
+
+/**
+ * Cuentas de una inmobiliaria ALIADA (no son del equipo Valera).
+ *
+ * Viven en las mismas pantallas que un prospectador —el feed de verdad, el
+ * CRM completo, la ficha— pero sin lo nuestro: sin misiones, sin universidad,
+ * sin tienda, y con su marca en vez de la nuestra. Lo que pueden TOCAR lo
+ * decide la base (ver supabase/migrations/20261127_aliados_*).
+ */
+export function esAliado(role?: string | null): boolean {
+  return role === 'aliado_admin' || role === 'aliado_agente'
+}
+
+/** El titular de la cuenta aliada: el dueño de la agencia, no sus agentes. */
+export function esAliadoTitular(role?: string | null): boolean {
+  return role === 'aliado_admin'
+}

@@ -211,11 +211,21 @@ export default function DetallePropiedad() {
 
       let nombreUsuario: string | null = null
       let rol: string | null = null
+      // La marca de quien genera la ficha. Para el equipo es la nuestra; para
+      // una inmobiliaria aliada es la SUYA, y si no han subido logo no va
+      // ninguno: antes que colarles el nuestro, mejor sin logo.
+      let marca: { nombre: string; logo_url: string | null } | null = null
       if (userId) {
         const { data: miPerfil } = await supabase
-          .from('profiles').select('nombre, role').eq('id', userId).maybeSingle()
+          .from('profiles').select('nombre, role, inmobiliaria_id').eq('id', userId).maybeSingle()
         nombreUsuario = miPerfil?.nombre ?? null
         rol = miPerfil?.role ?? null
+        const miInmob = (miPerfil as any)?.inmobiliaria_id
+        if (miInmob && (rol === 'aliado_admin' || rol === 'aliado_agente')) {
+          const { data: ag } = await supabase
+            .from('inmobiliarias').select('nombre, logo_url').eq('id', miInmob).maybeSingle()
+          if (ag) marca = { nombre: ag.nombre, logo_url: ag.logo_url ?? null }
+        }
       }
       rol = vistaComo ?? rol  // rol efectivo (admin "viendo como")
 
@@ -242,14 +252,14 @@ export default function DetallePropiedad() {
       if (!esPlusOMejor(rol)) {
         const propiedadAny = dataNormalizada as unknown as Propiedad
         if (propiedadAny.exclusiva || propiedadAny.inmobiliarias?.exclusiva) {
-          return { propiedad: null, subidoPor: null, nombreUsuario, rol, sinAcceso: true as const }
+          return { propiedad: null, subidoPor: null, nombreUsuario, rol, marca, sinAcceso: true as const }
         }
       }
 
       // Las propiedades en borrador (sin precio todavía) no se publican: nadie
       // fuera del staff debe poder verlas aunque entren con el link directo.
       if (dataNormalizada.estado === 'borrador' && !esStaffSupervision(rol)) {
-        return { propiedad: null, subidoPor: null, nombreUsuario, rol, sinAcceso: true as const }
+        return { propiedad: null, subidoPor: null, nombreUsuario, rol, marca, sinAcceso: true as const }
       }
 
       let subidoPor: SubidoPor | null = null
@@ -272,7 +282,7 @@ export default function DetallePropiedad() {
         }
       }
 
-      return { propiedad: dataNormalizada as unknown as Propiedad, subidoPor, nombreUsuario, rol, sinAcceso: false as const }
+      return { propiedad: dataNormalizada as unknown as Propiedad, subidoPor, nombreUsuario, rol, marca, sinAcceso: false as const }
     },
     enabled: !!id,
     networkMode: 'offlineFirst',
@@ -304,6 +314,9 @@ export default function DetallePropiedad() {
   const propiedad = detalle?.propiedad ?? null
   const subidoPor = detalle?.subidoPor ?? null
   const nombreUsuario = detalle?.nombreUsuario ?? null
+  // La marca que va en la ficha: la de SU inmobiliaria si es una cuenta
+  // aliada, la nuestra si es del equipo. Null = equipo Valera.
+  const marcaAliado = detalle?.marca ?? null
   const rol = detalle?.rol ?? null
   const { refreshControl } = usePullRefresh(refetch)
   const esStaff = esStaffSupervision(rol)
@@ -1225,7 +1238,12 @@ export default function DetallePropiedad() {
               return { ...img, src }
             }))
           : descargarEnLotes(batch, tamLote),
-        getLogoBase64(),
+        // El logo de la cabecera. Para una cuenta aliada es el SUYO; si no
+        // subieron ninguno va vacío y la ficha sale sin logo, que la
+        // plantilla ya contempla. Nunca el nuestro en una ficha suya.
+        marcaAliado
+          ? (marcaAliado.logo_url ? imagenABase64(marcaAliado.logo_url).then(x => x ?? '') : Promise.resolve(''))
+          : getLogoBase64(),
         propiedad.inmobiliarias?.logo_url ? imagenABase64(propiedad.inmobiliarias.logo_url) : Promise.resolve(null),
       ])
 
@@ -1435,9 +1453,9 @@ export default function DetallePropiedad() {
         ${mapaHTML}
       </div>
       <div class="footer">
-        <div class="footer-marca">VALERA REAL ESTATE</div>
-        <div class="footer-linea">${en ? 'Follow us on Instagram: ' : 'Síguenos en Instagram: '}<span class="footer-handle">@valerarealestate</span></div>
-        <div class="footer-linea">valerarealstate.com</div>
+        <div class="footer-marca">${esc(marcaAliado ? marcaAliado.nombre : 'VALERA REAL ESTATE')}</div>
+        ${marcaAliado ? '' : `<div class="footer-linea">${en ? 'Follow us on Instagram: ' : 'Síguenos en Instagram: '}<span class="footer-handle">@valerarealestate</span></div>
+        <div class="footer-linea">valerarealstate.com</div>`}
         <div class="footer-eslogan">${en ? 'The real estate solution that will transform your life' : 'La solución inmobiliaria que transformará tu vida'}</div>
       </div>
       </body></html>`

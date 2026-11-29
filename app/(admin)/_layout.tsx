@@ -76,7 +76,7 @@ export default function AdminLayout() {
           // Sin esto, escribir una URL nuestra los dejaba en nuestro feed,
           // con nuestras misiones y nuestra tienda.
           if (data.role === 'aliado_admin' || data.role === 'aliado_agente') {
-            router.replace('/(aliado)/mis-propiedades')
+            router.replace('/(prospectador)/propiedades')
             return
           }
           const ruta = (pathname || '').replace(/^\/+/, '')

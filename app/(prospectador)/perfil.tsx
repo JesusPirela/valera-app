@@ -10,6 +10,7 @@ import Constants from 'expo-constants'
 import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
 import { cerrarSesionUsuario } from '../../lib/cuentas'
+import { esAliado } from '../../lib/permisos'
 import { useTheme, useColors } from '../../lib/ThemeContext'
 import { useVistaComo } from '../../lib/VistaComo'
 import {
@@ -473,8 +474,11 @@ export default function Perfil() {
         <Text style={s.emailText}>{email}</Text>
       </AccentBackground>
 
-      {/* Gamification stats */}
-      {stats && (() => {
+      {/* Gamification stats.
+          Una cuenta de inmobiliaria aliada no los ve: el XP, las monedas, la
+          racha y los marcos son de NUESTRO equipo, y se pidió la
+          gamificación apagada para ellas. */}
+      {stats && !esAliado(rolEf) && (() => {
         const nivel = calcularNivel(stats.xp)
         const info = infoNivel(stats.xp)
         const titulo = tituloPorNivel(nivel)

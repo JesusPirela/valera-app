@@ -90,7 +90,7 @@ export default function LoginScreen() {
       // Las cuentas de inmobiliaria aliada tienen su propia app: su marca,
       // sus propiedades y el catálogo compartido. Nada de lo nuestro.
       if (role === 'aliado_admin' || role === 'aliado_agente') {
-        router.replace('/(aliado)/mis-propiedades')
+        router.replace('/(prospectador)/propiedades')
       } else if (role === 'admin' || role === 'supervisor') {
         router.replace('/(admin)/propiedades')
       } else {
