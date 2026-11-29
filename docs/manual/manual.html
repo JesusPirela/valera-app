@@ -1,0 +1,1215 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Valera App — Manual completo</title>
+<style>
+  @page { size: A4; margin: 17mm 15mm 20mm 15mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #16222c; font-size: 10.5pt; line-height: 1.55; margin: 0;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  h1, h2, h3, h4 { color: #0f3b47; line-height: 1.25; margin: 0 0 .4em; }
+  h1 { font-size: 23pt; letter-spacing: -.01em; }
+  h2 {
+    font-size: 16pt; margin-top: 0; padding: 0 0 6px;
+    border-bottom: 2.5px solid #c9a84c;
+  }
+  h3 { font-size: 12.5pt; margin-top: 1.5em; color: #14596a; }
+  h4 { font-size: 10.8pt; margin-top: 1.2em; color: #1a6470; }
+  p { margin: 0 0 .7em; }
+  ul, ol { margin: 0 0 .8em; padding-left: 1.15em; }
+  li { margin-bottom: .25em; }
+  strong { color: #0f3b47; }
+  code {
+    font-family: Consolas, "Courier New", monospace; font-size: 9pt;
+    background: #eef3f5; padding: 1px 4px; border-radius: 3px; color: #0f3b47;
+  }
+
+  section.cap { break-before: page; }
+
+  figure { margin: 14px 0 18px; break-inside: avoid; }
+  figure img {
+    width: 100%; display: block; border: 1px solid #ccd7dc; border-radius: 6px;
+  }
+  figcaption {
+    font-size: 8.6pt; color: #5a7480; margin-top: 5px; line-height: 1.4;
+  }
+  figcaption b { color: #0f3b47; }
+
+  .nota, .ojo {
+    border-left: 4px solid #1a6470; background: #f1f6f8; padding: 9px 12px;
+    margin: 12px 0; font-size: 9.8pt; break-inside: avoid;
+  }
+  .ojo { border-left-color: #c9742c; background: #fdf5ec; }
+
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: 9.3pt; }
+  th, td { border: 1px solid #d3dee2; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #e9f0f2; color: #0f3b47; font-weight: 700; }
+  tr:nth-child(even) td { background: #f7fafb; }
+
+  .portada {
+    height: 258mm; display: flex; flex-direction: column; justify-content: center;
+    text-align: center; break-after: page;
+  }
+  .portada .marca { font-size: 12pt; letter-spacing: .32em; color: #c9a84c; font-weight: 700; }
+  .portada h1 { font-size: 40pt; margin: 14px 0 6px; }
+  .portada .sub { font-size: 14pt; color: #4a6b78; margin-bottom: 36px; }
+  .portada .cifras {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px;
+    margin: 0 auto; max-width: 150mm;
+  }
+  .portada .cifra {
+    border: 1px solid #d3dee2; border-radius: 8px; padding: 9px 14px; min-width: 38mm;
+    background: #f7fafb;
+  }
+  .portada .cifra b { display: block; font-size: 16pt; color: #0f3b47; }
+  .portada .cifra span { font-size: 8.6pt; color: #5a7480; }
+  .portada .pie { margin-top: 40px; font-size: 9.5pt; color: #5a7480; }
+
+  .indice { break-after: page; }
+  .indice ol { font-size: 11pt; padding-left: 1.4em; }
+  .indice ol li { margin-bottom: .45em; }
+  .indice ol li span { color: #5a7480; font-size: 9.3pt; display: block; }
+</style>
+</head>
+<body>
+
+<div class="portada">
+  <div class="marca">VALERA REAL ESTATE</div>
+  <h1>Valera App</h1>
+  <div class="sub">Qué hace, cómo se usa y quién puede hacer qué</div>
+  <div class="cifras">
+    <div class="cifra"><b>2,787</b><span>propiedades en el catálogo</span></div>
+    <div class="cifra"><b>41,155</b><span>fotos guardadas</span></div>
+    <div class="cifra"><b>4,060</b><span>clientes en el CRM</span></div>
+    <div class="cifra"><b>130</b><span>cuentas creadas</span></div>
+    <div class="cifra"><b>1,043</b><span>citas de venta registradas</span></div>
+    <div class="cifra"><b>26,960</b><span>veces que han abierto una ficha</span></div>
+  </div>
+  <div class="pie">
+    Manual completo · 29 de noviembre de 2026<br>
+    Las cifras y las capturas son del sistema real, tomadas el día que se escribió este documento.
+  </div>
+</div>
+
+<div class="indice">
+  <h2>Lo que vas a encontrar</h2>
+  <ol>
+    <li>Qué es Valera App <span>De qué se trata y qué problema resuelve</span></li>
+    <li>Cómo se entra <span>Cuentas, contraseñas, celular y computadora</span></li>
+    <li>Los roles, uno por uno <span>Nueve roles: qué ve cada quien y qué puede tocar</span></li>
+    <li>Propiedades <span>Catálogo, ficha, subir, importar, publicar, repetidas</span></li>
+    <li>Clientes y CRM <span>Etapas, seguimiento, chats, colecciones, hoja de ruta</span></li>
+    <li>De dónde salen los clientes <span>Chatbot, campañas de Facebook, pool, sitio web</span></li>
+    <li>Citas y cierres <span>Coordinación, asesores, accountability, comisión</span></li>
+    <li>Puntos, monedas y premios <span>XP, niveles, misiones, tienda, cofres, ranking</span></li>
+    <li>Valera University <span>Cursos, lecciones, tareas y certificados</span></li>
+    <li>Equipo y administración <span>Usuarios, bloques, 1 a 1, reportes, monitoreo</span></li>
+    <li>Los directorios <span>Colaboradores, asesores externos, inmobiliarias, constructoras</span></li>
+    <li>Inmobiliarias aliadas <span>El rol nuevo: otra agencia dentro de la app</span></li>
+    <li>Avisos, alarmas y correos <span>Qué te avisa la app y cuándo</span></li>
+    <li>Cómo está hecha por dentro <span>Para quien tenga que darle mantenimiento</span></li>
+  </ol>
+</div>
+
+<section class="cap">
+<h2>1 · Qué es Valera App</h2>
+
+<p>Valera App es la herramienta de trabajo diaria de la inmobiliaria. En un solo lugar
+están <strong>las propiedades</strong> que se pueden vender, <strong>los clientes</strong> a quienes
+vendérselas y <strong>el seguimiento</strong> de todo lo que pasa entre una cosa y la otra.</p>
+
+<p>No es un catálogo ni un CRM por separado: es la misma app. Alguien ve una propiedad,
+la comparte con un cliente que ya está en su cartera, agenda la cita, el asesor la atiende,
+se registra cómo quedó y, si se cierra, queda anotada la comisión. Todo con la misma cuenta
+y sin salir a otro sistema.</p>
+
+<h3>Lo que resuelve</h3>
+<ul>
+  <li><strong>Que nadie busque propiedades a mano.</strong> Hay 2,787 propiedades con fotos,
+      precio, metros, ubicación y descripción, buscables por precio, zona, tipo y recámaras.</li>
+  <li><strong>Que no se pierda un cliente.</strong> Cada cliente tiene dueño, etapa,
+      recordatorios y un historial de todo lo que se habló con él.</li>
+  <li><strong>Que se sepa en qué quedó cada cita.</strong> Después de cada visita se registra
+      cómo estuvo y qué sigue; eso es lo que alimenta los cierres.</li>
+  <li><strong>Que compartir sea un link.</strong> Cada propiedad tiene una ficha pública y
+      un PDF con la marca; se pueden armar colecciones y mandar una sola liga.</li>
+  <li><strong>Que se vea quién trabaja.</strong> Publicaciones, clientes nuevos, seguimientos
+      y tiempo conectado, por persona y por equipo.</li>
+</ul>
+
+<h3>Dónde se usa</h3>
+<p>La app corre en tres lados, con la misma cuenta y los mismos datos:</p>
+<ul>
+  <li><strong>iPhone y Android</strong> — la aplicación instalada, con avisos y alarmas.</li>
+  <li><strong>Navegador</strong> — <code>valeraapp.valerarealestate.com</code>, para trabajar desde
+      la computadora.</li>
+  <li><strong>Links públicos</strong> — fichas, colecciones y formularios que se abren sin cuenta,
+      pensados para mandárselos a un cliente.</li>
+</ul>
+
+<div class="ojo">
+  <strong>Ojo con el dominio.</strong> La app vive en <code>valeraapp.valerarealestate.com</code>.
+  El dominio <code>valerarealestate.com</code> es el sitio de marketing y no sirve para abrir
+  fichas: si se comparte una liga con ese dominio, el cliente ve un error.
+</div>
+
+<figure>
+  <img src="caps-jpg/publico-login.jpg">
+  <figcaption><b>La entrada.</b> La misma pantalla en celular y en computadora. Cada quien usa su
+  correo y su contraseña; el rol de la cuenta decide todo lo demás.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>2 · Cómo se entra</h2>
+
+<h3>La cuenta</h3>
+<p>Una cuenta es un correo y una contraseña. Las cuentas <strong>no se crean solas</strong>: las
+da de alta un administrador desde <em>Equipo → Usuarios</em>, y ahí mismo se les pone el rol.
+Una persona que se registra por su cuenta queda con el rol <code>nuevo</code>, que es el
+más limitado, hasta que alguien decide subirla.</p>
+
+<h3>Varias cuentas en el mismo teléfono</h3>
+<p>En el perfil está <strong>Cambiar de cuenta</strong>. Sirve cuando alguien usa la app con
+dos cuentas (por ejemplo, su cuenta de prospectador y una de prueba). La app guarda las
+cuentas que ya entraron y cambia entre ellas sin volver a escribir todo.</p>
+
+<div class="nota">
+  <strong>La app no te saca sola.</strong> Si se pierde la señal o el servidor tarda, la app
+  reintenta y recupera la sesión; solo se va al login cuando la persona toca <em>Cerrar sesión</em>.
+  Esto se cambió a propósito porque antes había deslogueos aleatorios a media jornada.
+</div>
+
+<h3>Qué pasa si alguien deja de entrar</h3>
+<p>Todos los días a las 10 de la mañana el sistema revisa quién lleva mucho sin conectarse y
+marca esas cuentas como inhabilitadas. No se borran: dejan de contar en los tableros y de
+recibir avisos, y un administrador las puede volver a habilitar.</p>
+</section>
+
+<section class="cap">
+<h2>3 · Los roles, uno por uno</h2>
+
+<p>El rol es lo que decide <strong>qué pantallas ves</strong> y <strong>qué puedes tocar</strong>.
+Hay nueve. Siete son del equipo de Valera y dos son de inmobiliarias aliadas, que son gente
+de fuera.</p>
+
+<table>
+  <tr>
+    <th style="width:22%">Rol</th><th style="width:10%">Cuántos</th><th>Para quién es</th>
+  </tr>
+  <tr><td><strong>nuevo</strong></td><td>58</td>
+      <td>El que acaba de entrar. Ve el catálogo y puede armar su CRM, pero no ve exclusivas.</td></tr>
+  <tr><td><strong>prospectador</strong></td><td>23</td>
+      <td>Quien publica propiedades y levanta clientes. Es el rol base de trabajo.</td></tr>
+  <tr><td><strong>prospectador_plus</strong></td><td>33</td>
+      <td>Prospectador con antigüedad: además ve las propiedades <em>exclusivas</em>.</td></tr>
+  <tr><td><strong>asesor</strong></td><td>3</td>
+      <td>Quien atiende las citas y cierra. Cambia Misiones y Universidad por Citas y su panel.</td></tr>
+  <tr><td><strong>supervisor</strong></td><td>3</td>
+      <td>Ve el CRM de todo el equipo, la actividad y las estadísticas de los prospectadores.</td></tr>
+  <tr><td><strong>gerente</strong></td><td>1</td>
+      <td>Perfil de asesor más un bloque de administración: bloques, cierres, proyectos, precios.</td></tr>
+  <tr><td><strong>admin</strong></td><td>6</td>
+      <td>Todo. Es el único que ve el teléfono del dueño de una propiedad y el que reparte roles.</td></tr>
+  <tr><td><strong>aliado_admin</strong></td><td>2</td>
+      <td>El titular de otra inmobiliaria aliada (capítulo 12).</td></tr>
+  <tr><td><strong>aliado_agente</strong></td><td>1</td>
+      <td>Un agente de esa inmobiliaria aliada.</td></tr>
+</table>
+
+<h3>Qué ve cada rol abajo, en las pestañas</h3>
+<table>
+  <tr><th>Rol</th><th>Pestañas</th></tr>
+  <tr><td>nuevo / prospectador / plus</td>
+      <td>Propiedades · Clientes · Misiones · Universidad · Avisos · Perfil</td></tr>
+  <tr><td>supervisor</td>
+      <td>Las mismas + <strong>Supervisión</strong></td></tr>
+  <tr><td>asesor / gerente</td>
+      <td>Propiedades · Clientes · <strong>Citas</strong> · <strong>Asesor</strong> (o Gerencia) · Avisos · Perfil</td></tr>
+  <tr><td>admin</td>
+      <td>Menú lateral completo, con secciones: Inicio, Inventario, Ventas, Equipo, Crecimiento, Gestión y Sistema</td></tr>
+  <tr><td>aliados</td>
+      <td>Propiedades · Clientes · Avisos · Perfil</td></tr>
+</table>
+
+<h3>El rol no es una pantalla escondida: es una regla del servidor</h3>
+<p>Esto es importante y es la razón por la que se puede confiar en los roles. Lo que cada quien
+puede ver y escribir <strong>no se decide en la app</strong>, se decide en la base de datos. Aunque
+alguien escriba a mano la dirección de una pantalla de administrador, el servidor le responde
+<em>“No autorizado”</em> y no le entrega nada. La app solo esconde los botones; quien dice que no
+es el servidor.</p>
+
+<div class="ojo">
+  <strong>Un hallazgo que vale la pena contar.</strong> Al revisar esto a fondo se encontró que
+  cualquiera de las 130 cuentas podía ascenderse a administrador sola, porque la base dejaba
+  escribir la columna del rol. Ya está cerrado: hoy una persona solo puede cambiar 14 datos
+  suyos (nombre, teléfono, foto, color…) y el rol lo cambia únicamente un administrador, por
+  un camino aparte. En la misma revisión se cerró que cualquiera pudiera regalarse monedas,
+  meter fotos en propiedades ajenas o borrar las de todo el inventario.
+</div>
+
+<h3>Ver como otro rol</h3>
+<p>Un administrador puede ponerse en los zapatos de otro rol sin cambiar su cuenta, desde
+<em>Sistema → Cuenta</em>. Aparece una banda arriba que dice <em>“Viendo como…”</em> y la app se
+comporta como ese rol. Sirve para revisar qué ve realmente la gente antes de explicarle algo.</p>
+
+<figure>
+  <img src="caps-jpg/pros-propiedades.jpg">
+  <figcaption><b>La app como la ve un prospectador.</b> Arriba la banda de “Viendo como Usuario”,
+  que solo aparece cuando un admin está simulando. Abajo, sus seis pestañas.</figcaption>
+</figure>
+
+<h3>Se asciende solo</h3>
+<p>Todos los días a mediodía el sistema mide constancia —días activos, clientes y citas— y
+sube de <code>nuevo</code> a <code>prospectador</code>, y de ahí a <code>prospectador_plus</code>,
+a quien cumple. Queda anotado en una bitácora y a la persona le aparece un aviso de
+<em>“¡Ascendiste!”</em> al entrar. Si alguien ya le cambió el rol a mano, el ascenso automático
+no lo pisa.</p>
+
+<figure>
+  <img src="caps-jpg/admin-prospectadores.jpg">
+  <figcaption><b>Equipo → Usuarios.</b> Cada cuenta con su rol, su última conexión, el sistema
+  operativo y la versión de la app que trae. Desde aquí se cambia el rol, se abre su CRM, su
+  historial y sus publicaciones, y se inhabilita o elimina una cuenta.</figcaption>
+</figure>
+</section>
+<section class="cap">
+<h2>4 · Propiedades</h2>
+
+<p>Es el corazón de la app: 2,787 propiedades, de las cuales 2,185 están disponibles,
+con 41,155 fotos. De cada una se guarda título, dirección, operación (venta o renta),
+tipo, zona, recámaras, baños, medios baños, metros de construcción y de terreno,
+estacionamientos, precio, descripción, fotos y video.</p>
+
+<h3>El catálogo</h3>
+<p>Al entrar, lo primero es el catálogo. Arriba la búsqueda, que entiende tanto texto
+(“Zibatá”, “Capital Sur”) como precio escrito corto: escribir <code>2,5</code> busca alrededor
+de dos millones y medio.</p>
+<p>Debajo, los filtros rápidos:</p>
+<ul>
+  <li><strong>Venta / Renta</strong> — por operación.</li>
+  <li><strong>Nuevas</strong> — lo que no habías visto.</li>
+  <li><strong>Exclusivas</strong> — solo para prospectador plus en adelante.</li>
+  <li><strong>Destacadas</strong> — las que un administrador marcó como oportunidad.</li>
+  <li><strong>Sin publicar</strong> — las que todavía nadie ha subido a portales.</li>
+  <li><strong>Directas</strong> — propiedades del dueño, sin intermediario (desde asesor).</li>
+  <li><strong>Querétaro / Otros estados / Todas</strong> — por ubicación.</li>
+</ul>
+<p>Y el botón <strong>Filtros</strong>, que abre lo fino: precio mínimo y máximo, recámaras,
+baños, metros, tipo. Al lado hay accesos a <strong>Constructoras de Querétaro</strong>,
+<strong>Nacionales</strong>, <strong>Mapa</strong>, <strong>Videos</strong> y <strong>Zonas</strong>.</p>
+
+<div class="nota">
+  <strong>Los topes de los desplegables.</strong> En recámaras y baños el máximo existe para
+  filtrar lo imposible, no para recortar lo que hay: si una propiedad tiene más recámaras que
+  el tope, el filtro no la desaparece.
+</div>
+
+<figure>
+  <img src="caps-jpg/pros-propiedades.jpg">
+  <figcaption><b>El catálogo.</b> Cada tarjeta trae código (VR-####), tipo, operación, zona,
+  los datos duros, el precio y el botón para copiar la ficha. La cinta roja arriba marca las
+  destacadas y la etiqueta “Nueva para ti” lo que no habías visto.</figcaption>
+</figure>
+
+<h3>La ficha de una propiedad</h3>
+<p>Al tocar una tarjeta se abre el detalle: galería de fotos, características, descripción
+completa, ubicación, y los botones de acción. Desde aquí se hace casi todo:</p>
+<ul>
+  <li><strong>Compartir el link</strong> de la ficha pública.</li>
+  <li><strong>Generar la ficha en PDF</strong>, con la marca y los colores de la casa.</li>
+  <li><strong>Copiar la descripción</strong> para pegarla en un anuncio.</li>
+  <li><strong>WhatsApp o llamada</strong> al contacto (solo quien tiene permiso de verlo).</li>
+  <li><strong>Opciones similares</strong> — propiedades parecidas, por si esta no gusta.</li>
+  <li><strong>Avísame cuando se libere</strong> — si está en pausa por el tope de publicación.</li>
+</ul>
+
+<figure>
+  <img src="caps-jpg/admin-detalle-prop.jpg">
+  <figcaption><b>El detalle.</b> 24 fotos, el código VR-2785, quién la tiene y los datos duros.
+  Abajo sigue la descripción completa, la ubicación y las opciones similares.</figcaption>
+</figure>
+
+<h3>La ficha pública: lo que ve el cliente</h3>
+<p>Cada propiedad tiene una dirección pública del tipo <code>…/ficha/VR-2786</code> que se abre
+<strong>sin cuenta</strong>. Es lo que se manda por WhatsApp. Trae la galería, los datos, el
+mapa y un botón para contactar. Además está en <strong>español e inglés</strong>: el botón ES/EN
+traduce la ficha al vuelo.</p>
+<p>Cada vez que alguien la abre queda registrado. Van 26,960 aperturas.</p>
+
+<figure>
+  <img src="caps-jpg/publico-ficha.jpg">
+  <figcaption><b>La ficha pública.</b> Sin cuenta, sin app. Arriba a la izquierda el botón de
+  compartir y el cambio de idioma.</figcaption>
+</figure>
+
+<h3>Subir una propiedad</h3>
+<p>Hay tres caminos, y los tres llegan a la misma pantalla:</p>
+<ol>
+  <li><strong>A mano.</strong> Se llenan los campos y se arrastran las fotos. Se puede pegar
+      con Ctrl+V directo del portapapeles.</li>
+  <li><strong>Importar desde una liga.</strong> Se pega la dirección de un anuncio de
+      EasyBroker, Lamudi, Inmuebles24 o casi cualquier portal y la app lee el anuncio y llena
+      todo solo: título, precio, características, descripción y <strong>todas las fotos</strong>.</li>
+  <li><strong>Importar pegando la ficha.</strong> Si la liga no jala, se pega el texto del
+      anuncio y la app detecta y rellena los campos.</li>
+</ol>
+
+<div class="nota">
+  <strong>Las fotos al importar.</strong> Antes traía solo 10 (había 391 propiedades con
+  exactamente 10 fotos, que era la huella del problema). Hoy trae todas: el tope se subió a
+  100, y cuando el portal esconde la galería o pone un muro, la app se da cuenta de que faltan
+  fotos y vuelve a intentarlo por un camino más lento que sí las ve.
+</div>
+
+<figure>
+  <img src="caps-jpg/admin-nueva-prop.jpg">
+  <figcaption><b>Nueva propiedad.</b> Arriba los tres caminos de importación; abajo el
+  formulario completo. El modo “Borrador” permite guardarla sin precio.</figcaption>
+</figure>
+
+<h3>Editar y acomodar las fotos</h3>
+<p>Al editar, las fotos se reordenan arrastrando: la primera es la portada. Cada foto tiene
+botones para ampliarla, recortarla, mejorarla y quitarla. También se puede pegar la liga de
+Google Maps en la ubicación: la app saca el punto exacto del link y se le puede poner el
+nombre a mano.</p>
+
+<figure>
+  <img src="caps-jpg/admin-editar-prop.jpg">
+  <figcaption><b>Editar propiedad.</b> Las 24 fotos numeradas y arrastrables. El orden que se
+  ve aquí es el que sale en la ficha y en el PDF.</figcaption>
+</figure>
+
+<h3>Publicarla en portales</h3>
+<p>Desde editar hay botones para mandarla a <strong>EasyBroker</strong> (que a su vez la replica
+a los portales conectados) y a <strong>Mercado Libre</strong>. El código de Valera queda ligado al
+del portal, para poder rastrearla.</p>
+
+<div class="ojo">
+  <strong>Mercado Libre cobra.</strong> La publicación se crea bien, pero Mercado Libre la deja
+  en espera de pago porque exige un plan de inmuebles contratado. No es un error de la app.
+</div>
+
+<h3>Inventario</h3>
+<p>Aparte del catálogo está el <strong>inventario</strong>: 66 propiedades de terceros en
+seguimiento, agrupadas por sección (lonas de una zona, un coto, un privado). No salen al
+catálogo hasta que un asesor las autoriza. Es la bandeja de lo que se está levantando en calle.</p>
+
+<figure>
+  <img src="caps-jpg/admin-inventario.jpg">
+  <figcaption><b>Inventario.</b> Agrupado por sección, con el contador de cuántas de cada grupo
+  ya están autorizadas.</figcaption>
+</figure>
+
+<h3>Publicaciones repetidas</h3>
+<p>Con 2,787 propiedades y mucha gente subiendo, la misma casa entra dos veces. La pantalla de
+<strong>Repetidas</strong> las junta y las ordena por qué tan segura es la coincidencia:
+<em>casi seguro</em> (148 casos), <em>muy probable</em> (43) y <em>puede ser</em> (134). Dice
+además <strong>por qué</strong> cree que son la misma: la misma foto, la misma dirección y el
+mismo precio, la misma liga de origen. Se comparan lado a lado y se borra la que sobra; si no
+son la misma, se marca y no vuelve a salir.</p>
+
+<figure>
+  <img src="caps-jpg/admin-duplicados.jpg">
+  <figcaption><b>Repetidas.</b> 325 casos. Cada par dice el motivo de la sospecha y cuántas
+  veces se ha publicado cada una.</figcaption>
+</figure>
+
+<h3>El tope de publicación</h3>
+<p>Una propiedad que acaba de publicar alguien queda <strong>en pausa 30 días</strong> para esa
+persona, para que no se sature el mismo anuncio en los portales. La app lleva la cuenta: en
+<em>Publicaciones</em> se ve cuántas veces se ha subido cada una y por quién. Si una propiedad
+está en pausa, aparece el botón <strong>“Avísame cuando se libere”</strong>: cuando de verdad se
+pueda volver a publicar llega el aviso, y nunca antes de las 8 de la mañana ni después de las 9
+de la noche.</p>
+
+<h3>Destacadas y exclusivas</h3>
+<ul>
+  <li><strong>Destacada</strong> — un administrador la marca como oportunidad y le escribe el
+      motivo. Sale con cinta roja arriba y avisa al equipo. Se puede poner con fecha de
+      caducidad; cada 10 minutos el sistema quita las vencidas.</li>
+  <li><strong>Exclusiva</strong> — propiedad que solo trabaja Valera. La ven de
+      <code>prospectador_plus</code> para arriba.</li>
+</ul>
+
+<h3>Constructoras, zonas y mapa</h3>
+<p>279 constructoras, organizadas por empresa matriz → desarrollo → modelos. También hay vista
+de <strong>mapa</strong>, de <strong>zonas</strong> y de <strong>videos de marketing</strong>
+(16 reels listos para que un prospectador los use).</p>
+
+<figure>
+  <img src="caps-jpg/admin-constructoras.jpg">
+  <figcaption><b>Constructoras de Querétaro.</b> Grupo CAISA con 7 desarrollos y 26 modelos,
+  Urbana México con 6 y 26, y así. Hay otra pantalla igual para las nacionales.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>5 · Clientes y CRM</h2>
+
+<p>4,060 clientes. Cada uno tiene dueño, etapa, teléfono, origen, zona de interés, presupuesto,
+notas y un historial. El CRM es la segunda pestaña y es donde se trabaja todos los días.</p>
+
+<h3>Las etapas</h3>
+<p>Un cliente avanza por etapas. Así están repartidos hoy:</p>
+<table>
+  <tr><th>Etapa</th><th>Cuántos</th><th>Qué significa</th></tr>
+  <tr><td>Por perfilar</td><td>2,036</td><td>Entró pero todavía no se sabe qué busca ni con cuánto.</td></tr>
+  <tr><td>Primer contacto</td><td>317</td><td>Ya se le habló.</td></tr>
+  <tr><td>No contesta</td><td>426</td><td>Se le buscó y no respondió.</td></tr>
+  <tr><td>Cita por agendar</td><td>270</td><td>Quiere ver, falta cuadrar día.</td></tr>
+  <tr><td>Cita agendada</td><td>275</td><td>Ya tiene día y hora.</td></tr>
+  <tr><td>Cita a futuro</td><td>171</td><td>Quiere, pero más adelante.</td></tr>
+  <tr><td>Seguimiento de cierre</td><td>131</td><td>Ya vio y se está cerrando.</td></tr>
+  <tr><td>Compró / Apartó</td><td>57</td><td>Cerró con nosotros.</td></tr>
+  <tr><td>Compró con externo</td><td>39</td><td>Cerró, pero no con nosotros.</td></tr>
+  <tr><td>Descartado</td><td>336</td><td>Ya no va.</td></tr>
+</table>
+
+<figure>
+  <img src="caps-jpg/pros-crm.jpg">
+  <figcaption><b>El CRM de una persona.</b> Arriba los seguimientos vencidos y el presupuesto
+  activo sumado. Luego las etapas con sus conteos, y el aviso de clientes con número repetido
+  para limpiar.</figcaption>
+</figure>
+
+<h3>La ficha del cliente</h3>
+<p>Al abrir un cliente está todo lo suyo en una pantalla: datos y notas editables tocando el
+lápiz, su etapa, el asesor asignado, el estado del cierre, los recordatorios y el historial de
+actividad. Arriba, los botones de <strong>WhatsApp</strong>, <strong>Llamar</strong> y
+<strong>Hoja de ruta del recorrido</strong>.</p>
+
+<p>Y una sección que ahorra mucho trabajo: <strong>Opciones para este cliente</strong>. Cruza su
+presupuesto y su zona contra el catálogo y propone propiedades que le quedan, sin buscarlas.</p>
+
+<div class="ojo">
+  <strong>Un detalle de los datos.</strong> El campo <em>zona</em> de una propiedad guarda el
+  estado (Querétaro, Monterrey…), no la colonia. La colonia vive en el título y la dirección, y
+  por ahí es por donde se busca.
+</div>
+
+<figure>
+  <img src="caps-jpg/admin-detalle-cliente.jpg">
+  <figcaption><b>Ficha de cliente.</b> Datos, etapa, asesor, cierre, “Opciones para este
+  cliente”, recordatorios e historial. El origen dice de dónde vino: aquí, “Campaña FB”.</figcaption>
+</figure>
+
+<h3>Seguimientos y recordatorios</h3>
+<p>A cada cliente se le pone fecha del próximo contacto. Lo que ya se pasó aparece arriba como
+<strong>seguimientos vencidos</strong>, y en la pantalla de <em>Mi día</em> salen los
+recordatorios de hoy y los clientes sin contacto. Cada media hora el sistema revisa y manda
+los avisos que tocan.</p>
+
+<figure>
+  <img src="caps-jpg/pros-mi-dia.jpg">
+  <figcaption><b>Mi día.</b> Lo que hay que hacer hoy: recordatorios, clientes sin contacto,
+  publicaciones y misiones pendientes. Junto a cada cliente dice si hay propiedades que le
+  hagan match.</figcaption>
+</figure>
+
+<h3>Chats de WhatsApp</h3>
+<p>Dentro del CRM hay una sección de <strong>chats</strong>: la conversación con el cliente
+queda ligada a su ficha, no suelta en el teléfono de quien lo atendió.</p>
+
+<h3>Colecciones: mandar varias propiedades en un solo link</h3>
+<p>Una colección es un conjunto de propiedades con una sola liga para el cliente. Se arma desde
+el CRM, se manda, y después se ve <strong>cuáles abrió y cuáles marcó como favoritas</strong>.
+Cuando el cliente pone un corazón, a quien se la mandó le llega el aviso. Hay 75 colecciones
+creadas.</p>
+
+<figure>
+  <img src="caps-jpg/publico-coleccion.jpg">
+  <figcaption><b>Una colección, como la ve el cliente.</b> Sin cuenta. “Toca el corazón para
+  marcar tus favoritas”: eso es lo que regresa como señal.</figcaption>
+</figure>
+
+<h3>Hoja de ruta del recorrido</h3>
+<p>Cuando se va a sacar a un cliente a ver varias propiedades, la app arma la
+<strong>hoja de ruta</strong>: el orden de las paradas con direcciones, en un documento con liga
+propia para llevarlo en el teléfono el día del recorrido.</p>
+
+<figure>
+  <img src="caps-jpg/publico-ruta.jpg">
+  <figcaption><b>Hoja de ruta.</b> Marcada como documento interno, con el cliente y las paradas
+  del día.</figcaption>
+</figure>
+
+<h3>Donar un cliente</h3>
+<p>Si alguien ya no puede atender a un cliente, lo <strong>dona al pool</strong> y otro lo toma.
+Si ese cliente después compra, al que lo donó le toca su parte. Van 152 donaciones; el que más
+ha donado lleva 86.</p>
+
+<figure>
+  <img src="caps-jpg/admin-donaciones.jpg">
+  <figcaption><b>Historial de donaciones.</b> Con su podio de quién dona más.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>6 · De dónde salen los clientes</h2>
+
+<p>No todos los clientes se levantan a mano. Hay cuatro fuentes automáticas que caen solas en
+el CRM.</p>
+
+<h3>Campañas de Facebook</h3>
+<p>Los formularios de Facebook e Instagram entran solos: <strong>cada 5 minutos</strong> el
+sistema se sincroniza y mete los leads nuevos. Hay 476 leads de campaña. Cada campaña se le
+asigna a un asesor y, desde ese momento, los leads de esa campaña caen directo en su CRM.
+Si hace falta, se reasigna a otro.</p>
+
+<figure>
+  <img src="caps-jpg/admin-leads-campanias.jpg">
+  <figcaption><b>Leads de campañas.</b> Cada campaña con su estado (activa o pausada), cuántos
+  leads trajo y a quién le caen.</figcaption>
+</figure>
+
+<h3>El chatbot</h3>
+<p>280 leads vienen del chatbot. Cuando uno califica como caliente, llega un aviso de
+prioridad —<em>“Un lead está listo, esperando ser atendido”</em>— que aparece hasta arriba de la
+lista de avisos y dispara alarma en el teléfono.</p>
+
+<h3>El pool de leads</h3>
+<p>Leads sin dueño, en espera. Hay 74 disponibles y 118 ya asignados. De aquí salen los que se
+compran con monedas en la tienda, y aquí caen los clientes donados. Todos los días a las 6:20
+de la mañana, los leads que nadie contactó en una semana se reciclan y vuelven al pool.</p>
+
+<figure>
+  <img src="caps-jpg/admin-leads-pool.jpg">
+  <figcaption><b>Pool de leads.</b> Disponibles e historial, con el botón para asignar las
+  compras que quedaron pendientes.</figcaption>
+</figure>
+
+<h3>El sitio web</h3>
+<p>Los formularios del sitio llegan a <strong>Solicitudes del sitio web</strong>, separados en dos
+pestañas: interés en una propiedad o contacto general, y aparte las de reclutamiento. Cada una
+se marca como nueva, contactada o descartada.</p>
+
+<figure>
+  <img src="caps-jpg/admin-solicitudes-web.jpg">
+  <figcaption><b>Solicitudes del sitio web.</b> Con el teléfono, la zona y el presupuesto que
+  dejó la persona.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>7 · Citas y cierres</h2>
+
+<p>Entre un cliente interesado y una venta hay una visita. Esa parte tiene pantallas propias
+porque es donde más se cae el negocio.</p>
+
+<h3>Coordinación de citas</h3>
+<p>Un tablero tipo kanban con columnas por estado: <em>Lo estamos contactando</em>,
+<em>Buscando opciones</em>, <em>En coordinación</em>, <em>Coordinada</em>,
+<em>Reagendada/cancelada</em>, <em>No responde el cliente</em>, <em>Realizada</em>,
+<em>Apartó / Trato cerrado</em> y <em>Descartados</em>. Se arrastra la tarjeta de una columna a
+otra. Arriba están las métricas del periodo: activas, realizadas hoy, conversión y canceladas
+del mes. Se filtra por quién coordina y por venta o renta.</p>
+
+<figure>
+  <img src="caps-jpg/admin-coordinacion.jpg">
+  <figcaption><b>Coordinación de citas.</b> 727 citas repartidas entre quienes las coordinan.
+  Las pestañas de arriba llevan a Asesores, Repasadas y Hoja de ruta.</figcaption>
+</figure>
+
+<h3>Citas de venta</h3>
+<p>El registro largo: 1,043 citas, en tabla tipo hoja de cálculo. Por cada cita se guarda el
+cliente, el teléfono, la forma de pago, la propiedad que vieron, la zona, el día y la hora,
+quién prospectó, quién coordinó, quién atendió, y después la <strong>retro</strong>: cómo estuvo
+la cita, información extra del cliente, plan de acción, estado del seguimiento, fecha de
+apartado y próximo seguimiento. Se exporta a CSV, se importa, y se arman lotes.</p>
+
+<div class="nota">
+  <strong>La retro es el cuello de botella.</strong> De 1,043 citas, 164 tienen retro y 879 no.
+  La app lo muestra en un filtro para poder perseguirlo.
+</div>
+
+<figure>
+  <img src="caps-jpg/admin-citas-venta.jpg">
+  <figcaption><b>Citas de venta.</b> Todas las columnas del registro. Es la pantalla con más
+  datos de la app y es exclusiva de admin y supervisor.</figcaption>
+</figure>
+
+<h3>Accountability: en qué quedó cada cita</h3>
+<p>Esta pantalla responde una sola pregunta: después de la visita, <strong>¿en qué quedó</strong>?
+Cada tarjeta va partida en dos: a la izquierda cómo quedó la cita, a la derecha en qué quedó el
+cliente. Y abajo la acción pendiente, del tipo <em>“Hay que mandar opciones”</em> o
+<em>“Ya le escribimos”</em>.</p>
+
+<p>Dice quién coordinó y quién atendió. Si en el sistema hay dos personas con el mismo nombre
+—por ejemplo dos Fátimas—, la app <strong>avisa</strong> en vez de elegir una al azar, para que
+no se le atribuya el trabajo a quien no fue.</p>
+
+<figure>
+  <img src="caps-jpg/admin-accountability.jpg">
+  <figcaption><b>Accountability de citas.</b> 245 citas desde septiembre, cada una con su estado
+  y lo que sigue. La pestaña de Gráficas lo resume.</figcaption>
+</figure>
+
+<h3>Citas del asesor</h3>
+<p>El asesor tiene su propia pestaña de citas, con cuatro vistas de lo mismo: calendario, lista,
+tablero y tabla. Y una pantalla de <em>“Cuéntanos cómo te fue”</em> que le va cobrando las retros
+pendientes.</p>
+
+<figure>
+  <img src="caps-jpg/asesor-panel.jpg">
+  <figcaption><b>El panel del asesor.</b> Retros pendientes, su CRM, su calendario, sus
+  estadísticas, las del equipo y la tabla de precios.</figcaption>
+</figure>
+
+<h3>Calendario</h3>
+<p>Un calendario que junta <strong>tres cosas</strong>: las citas (verde), los seguimientos
+(naranja) y los eventos propios. Tiene vistas de mes, semana, día y agenda; los eventos se
+arrastran para cambiarlos de día y se pueden poner repetidos. Los recordatorios se disparan
+desde el servidor cada 5 minutos, así que llegan aunque la app esté cerrada.</p>
+
+<figure>
+  <img src="caps-jpg/admin-calendario.jpg">
+  <figcaption><b>Calendario.</b> Las citas del día con su estado, y el botón para agregar un
+  evento propio.</figcaption>
+</figure>
+
+<h3>Cierres</h3>
+<p>Donde termina todo: 72 cierres, 48 de venta y 21 de renta. Cada uno con el cliente, la
+operación, la propiedad, en qué va (<em>apartado</em> 40, <em>trámite</em> 24,
+<em>escriturado</em> 7, <em>caído</em> 1), la escrituración, la <strong>comisión a ganar</strong>
+y las tres personas que participaron: quién prospectó, quién agendó y quién atendió. Eso último
+es lo que permite repartir.</p>
+
+<figure>
+  <img src="caps-jpg/admin-cierres.jpg">
+  <figcaption><b>Cierres.</b> Con el reparto por persona y el estado de escrituración.</figcaption>
+</figure>
+</section>
+<section class="cap">
+<h2>8 · Puntos, monedas y premios</h2>
+
+<p>La app tiene un sistema de juego encima del trabajo. No es adorno: es la forma de premiar
+lo que queremos que pase todos los días. Se gana <strong>XP</strong> (que sube de nivel) y
+<strong>Valera Coins</strong> (que se gastan en la tienda).</p>
+
+<h3>Qué da puntos</h3>
+<table>
+  <tr><th>Acción</th><th>XP</th><th>Monedas</th></tr>
+  <tr><td>Publicar una propiedad</td><td>10</td><td>2</td></tr>
+  <tr><td>Agregar un cliente al CRM</td><td>25</td><td>5</td></tr>
+  <tr><td>Completar un seguimiento</td><td>15</td><td>3</td></tr>
+  <tr><td>Registrar una interacción</td><td>10</td><td>2</td></tr>
+  <tr><td>Agendar una cita</td><td>50</td><td>10</td></tr>
+  <tr><td><strong>Cerrar una venta</strong></td><td><strong>200</strong></td><td><strong>50</strong></td></tr>
+  <tr><td>Ver una lección</td><td>30</td><td>10</td></tr>
+  <tr><td>Terminar un curso</td><td>100</td><td>20</td></tr>
+  <tr><td>Entrar un día (bono diario)</td><td>20</td><td>5</td></tr>
+  <tr><td>Descargar una propiedad</td><td>3</td><td>0</td></tr>
+</table>
+<p>Las acciones más fáciles de repetir, como descargar, tienen tope diario para que no se
+inflen los números.</p>
+
+<h3>Niveles</h3>
+<p>El nivel sale del XP acumulado. El primer nivel pide 500 XP y cada nivel pide 30 más que el
+anterior, así que subir cuesta cada vez un poco más. Cada tramo tiene su título:</p>
+<table>
+  <tr><th>Nivel</th><th>Título</th><th>Nivel</th><th>Título</th></tr>
+  <tr><td>1–2</td><td>Nuevo ingreso</td><td>12–15</td><td>Top Closer</td></tr>
+  <tr><td>3–4</td><td>Prospectador activo</td><td>16–19</td><td>CRM Master</td></tr>
+  <tr><td>5–7</td><td>Agente inmobiliario</td><td>20–24</td><td>Rey de publicaciones</td></tr>
+  <tr><td>8–11</td><td>Prospectador Elite</td><td>25–29</td><td>Leyenda inmobiliaria</td></tr>
+  <tr><td colspan="2"></td><td>30+</td><td>Maestro Valera ✨</td></tr>
+</table>
+<p>El nivel también desbloquea decoración: el <strong>marco</strong> del avatar (básico, bronce,
+plata, oro, platino, diamante, maestro, legendario, élite) y las <strong>figuras</strong> que
+caen de fondo en la app.</p>
+
+<h3>Misiones</h3>
+<p>29 misiones activas, 5 de ellas diarias, que se reinician a medianoche. Por ejemplo:
+publicar 10 propiedades hoy, agregar un cliente nuevo, dar seguimiento a 10 clientes, ver una
+lección. Cada quien elige su meta diaria: <em>Tranquilo</em> (1 misión), <em>Constante</em> (2)
+o <em>Intenso</em> (3).</p>
+
+<h3>La racha</h3>
+<p>Cumplir la meta diaria enciende la racha. Si se falta un día, se gasta un
+<strong>protector</strong> y la racha sobrevive; los protectores se compran a 100 monedas y se
+reinician el lunes. El récord de racha activa en el equipo anda en 153 días.</p>
+
+<figure>
+  <img src="caps-jpg/pros-misiones.jpg">
+  <figcaption><b>Misiones.</b> Nivel, XP hacia el siguiente, monedas, racha y protectores.
+  Abajo las cinco misiones diarias con su progreso.</figcaption>
+</figure>
+
+<h3>La tienda</h3>
+<p>Las monedas se cambian por cosas que sirven para vender más:</p>
+<table>
+  <tr><th>Artículo</th><th>Precio</th><th>Qué es</th></tr>
+  <tr><td>⭐ Lead Premium</td><td>500 💰</td><td>Un lead calificado, de alta conversión.</td></tr>
+  <tr><td>📱 Lead Meta Ads</td><td>300 💰</td><td>Un lead de las campañas activas de Facebook.</td></tr>
+  <tr><td>📋 Diseño Profesional</td><td>150 💰</td><td>Un diseño hecho por el equipo para tu propiedad.</td></tr>
+  <tr><td>🎨 Color personalizado</td><td>—</td><td>Un color propio para la ficha y el perfil.</td></tr>
+  <tr><td>🎁 Cofre misterioso</td><td>300 💰</td><td>Recompensa sorpresa.</td></tr>
+  <tr><td>💸 Comisión extra temporal</td><td>1,500 💰</td><td>Un empujón a la comisión por un tiempo.</td></tr>
+  <tr><td>📣 Campaña personalizada 7 días</td><td>5,000 💰</td><td>Pauta propia durante una semana.</td></tr>
+</table>
+<p>Hay dos tipos de entrega. Lo digital —colores, avatares, accesos— se entrega
+<strong>solo, al instante</strong>. Lo que requiere que alguien haga algo —un lead, una campaña,
+una comisión— queda <strong>pendiente</strong> y un administrador lo atiende desde
+<em>Tienda → Compras</em>. Hoy hay 17 pendientes.</p>
+
+<figure>
+  <img src="caps-jpg/pros-tienda.jpg">
+  <figcaption><b>La tienda.</b> El saldo arriba y el cofre gratis disponible.</figcaption>
+</figure>
+
+<figure>
+  <img src="caps-jpg/admin-tienda-compras.jpg">
+  <figcaption><b>Compras de tienda (lado admin).</b> Cada compra con quién la hizo, cuánto pagó
+  y los botones de atender o rechazar. Si se rechaza, se le devuelven las monedas.</figcaption>
+</figure>
+
+<h3>Cofres y ruleta</h3>
+<p>Los cofres son premios sorpresa: se ganan al subir de nivel, se compran o se regalan desde
+<em>Crecimiento → Cofres</em>. Dentro puede venir un color, un avatar, monedas o un
+<strong>acceso prioritario</strong>, que es un permiso temporal: quien lo gana se comporta un
+tiempo como un rol más alto. Todos los días a las 6 de la mañana el sistema revisa y quita los
+accesos vencidos.</p>
+
+<h3>Ranking</h3>
+<p>La tabla del equipo, mensual o histórica, ordenable por XP, propiedades, clientes o
+seguimientos. Muestra nivel, título, cierres, citas, propiedades y racha de cada quien.</p>
+
+<figure>
+  <img src="caps-jpg/pros-ranking.jpg">
+  <figcaption><b>Ranking.</b> El primer lugar lleva 112,979 XP y nivel 73; el segundo, 2,468
+  propiedades publicadas.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>9 · Valera University</h2>
+
+<p>La parte de capacitación. 16 cursos publicados, 20 lecciones, 461 certificados entregados y
+28,290 puntos repartidos.</p>
+
+<p>Cada curso tiene nivel (básico, intermedio), categoría (ventas, fundamentos…), duración y
+lecciones. Se avanza lección por lección; al terminar un curso sale el certificado. Hay cursos
+sobre perfilar a un cliente de venta y un recorrido por la propia app.</p>
+
+<p>Del lado del administrador se crean cursos y lecciones, se revisan las
+<strong>tareas entregadas</strong>, se configura el video de bienvenida que ven los nuevos y hay
+una <strong>cola de videos de YouTube</strong> por revisar. Tres veces por semana —lunes,
+miércoles y viernes a las 9— el sistema publica un video de esa cola solo.</p>
+
+<figure>
+  <img src="caps-jpg/pros-university.jpg">
+  <figcaption><b>Universidad, lado alumno.</b> Puntos, cursos disponibles, en progreso,
+  completados y certificados.</figcaption>
+</figure>
+
+<figure>
+  <img src="caps-jpg/admin-university.jpg">
+  <figcaption><b>Universidad, lado admin.</b> El tablero con los totales y el top de alumnos.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>10 · Equipo y administración</h2>
+
+<p>Todo esto lo ve un administrador (y partes un supervisor o un gerente). Es la parte de
+“cómo vamos”.</p>
+
+<h3>El panel</h3>
+<p>Lo primero que abre un admin: citas de hoy, quién está en línea <strong>ahora</strong>,
+clientes nuevos del día, publicaciones, y una lista de <strong>citas estancadas</strong> —las que
+llevan días sin moverse— que es la alarma más útil del tablero.</p>
+
+<figure>
+  <img src="caps-jpg/admin-dashboard.jpg">
+  <figcaption><b>Panel.</b> 20 citas estancadas, con cuántos días lleva cada una parada.</figcaption>
+</figure>
+
+<h3>Panel ejecutivo</h3>
+<p>La versión de una sola pantalla para decidir: el <strong>embudo</strong> del periodo con sus
+porcentajes de conversión (de 660 clientes nuevos, 92 llegaron a cita —14%— y de ahí 4 cerraron
+—4%—), lo que requiere atención y el top de asesores.</p>
+
+<figure>
+  <img src="caps-jpg/admin-cockpit.jpg">
+  <figcaption><b>Panel ejecutivo.</b> El embudo con las caídas marcadas, y las 144 citas
+  estancadas de más de tres días.</figcaption>
+</figure>
+
+<h3>Estadísticas</h3>
+<p>Los números del catálogo y de la operación: cuántas propiedades por tipo (74% casas, 24%
+departamentos), por operación (88% venta, 12% renta), por estado, vistas y descargas del
+periodo.</p>
+
+<figure>
+  <img src="caps-jpg/admin-estadisticas.jpg">
+  <figcaption><b>Estadísticas.</b> Con el aviso de qué cambia con el periodo y qué es total.</figcaption>
+</figure>
+
+<h3>Bloques</h3>
+<p>Los prospectadores se agrupan en <strong>bloques</strong>, cada uno con su responsable. Por
+bloque se ve publicaciones, clientes nuevos, seguimientos y cuántos usuarios tiene. Al entrar a
+uno se ve persona por persona: quién está muy activo, quién a media máquina y quién sin
+actividad, con su tiempo conectado y un <em>top performer</em> por puntos. Cada bloque tiene
+además su calendario de actividad, sus notas y sus reuniones.</p>
+
+<figure>
+  <img src="caps-jpg/admin-bloques.jpg">
+  <figcaption><b>Bloques.</b> El general y los de cada responsable, con sus números del periodo.</figcaption>
+</figure>
+
+<figure>
+  <img src="caps-jpg/admin-bloque-detalle.jpg">
+  <figcaption><b>Dentro de un bloque.</b> Los 22 usuarios ordenados por desempeño, con el
+  semáforo de actividad.</figcaption>
+</figure>
+
+<h3>Uno a uno</h3>
+<p>Para las entrevistas personales. Se preparan los puntos a tratar con alguien, hay un
+cronómetro para la llamada y queda el historial. Es privado de quien lo escribe: nadie más lo ve.</p>
+
+<h3>Tiempo conectado y actividad</h3>
+<p>Cuánto tiempo estuvo cada quien dentro de la app, hoy, en 7 días o en 30. Y una bitácora de
+actividad con lo que fue pasando.</p>
+
+<figure>
+  <img src="caps-jpg/admin-conexion.jpg">
+  <figcaption><b>Tiempo conectado.</b> Por persona, con el detalle de cada sesión abajo.</figcaption>
+</figure>
+
+<h3>Reportes</h3>
+<p>El resumen del equipo en un periodo: usuarios activos, top performer, clientes nuevos,
+seguimientos y el ranking completo. Se exporta a <strong>PDF</strong>, se imprime, se
+<strong>manda por correo</strong> al momento o se <strong>programa</strong> para que llegue solo.
+Cada media hora el sistema revisa los reportes programados y manda los que toquen.</p>
+
+<figure>
+  <img src="caps-jpg/admin-reportes.jpg">
+  <figcaption><b>Reportes.</b> Los cuatro botones de salida arriba y el ranking de las 124
+  cuentas abajo.</figcaption>
+</figure>
+
+<h3>Monitoreo</h3>
+<p>La pantalla de salud: los errores que de verdad le están saliendo a la gente, agrupados, con
+cuántas veces pasó, a cuántos usuarios, en qué pantalla, en qué sistema operativo y con qué
+versión de la app. Es lo que permite enterarse de una falla sin que nadie la reporte.</p>
+
+<figure>
+  <img src="caps-jpg/admin-monitoreo.jpg">
+  <figcaption><b>Monitoreo.</b> Cada error con su conteo, la pantalla donde ocurrió y la versión.</figcaption>
+</figure>
+
+<h3>Anuncios</h3>
+<p>Para hablarle al equipo. Se escribe el aviso y se elige a quién le llega: a todos, a ciertos
+roles o a personas específicas; dice de antemano a cuántas personas va. Hay tres niveles:</p>
+<ul>
+  <li><strong>Normal</strong> — solo aparece en Avisos.</li>
+  <li><strong>Alta</strong> — se abre como ventana al entrar, una vez.</li>
+  <li><strong>Crítica</strong> — insiste hasta que la persona lo ve.</li>
+</ul>
+<p>Si es una reunión, se marca como evento y se le pone día y hora, y puede pedir confirmación
+de asistencia.</p>
+
+<figure>
+  <img src="caps-jpg/admin-anuncios.jpg">
+  <figcaption><b>Anuncios.</b> Prioridad, audiencia y el conteo de a cuántos va a llegar.</figcaption>
+</figure>
+
+<h3>Tareas y proyectos</h3>
+<p><strong>Tareas diarias</strong> con meta y porcentaje de avance (publicar 20 propiedades, por
+ejemplo), y <strong>Proyectos</strong>, que es un tablero de iniciativas con estado, prioridad,
+responsable y avance. Hay 11 proyectos, 5 en progreso.</p>
+
+<figure>
+  <img src="caps-jpg/admin-proyectos.jpg">
+  <figcaption><b>Proyectos.</b> Por estado y prioridad, generales o individuales.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>11 · Los directorios</h2>
+
+<p>Cuatro listas de gente y empresas de fuera con las que se trabaja. Las cuatro tienen
+buscador, filtros y se pueden ver como lista o como tabla tipo Excel.</p>
+
+<h3>Colaboradores</h3>
+<p>76 registros: quienes nos pasan propiedades o con quienes se comparte catálogo. Se agrupan
+por etapa —<em>Por entrar</em>, <em>Clave</em>, <em>Importantes</em>, <em>En la app</em>— y por
+señales útiles: si tienen WhatsApp, si ya se conectaron, si nunca han actualizado su catálogo.
+Abre ordenado por <strong>recién agregados</strong>.</p>
+
+<figure>
+  <img src="caps-jpg/admin-colaboradores.jpg">
+  <figcaption><b>Colaboradores.</b> 60 colaborando y 16 por entrar, con los filtros de trabajo
+  arriba. El color de cada fila es el del contacto, no una calificación.</figcaption>
+</figure>
+
+<h3>Asesores externos</h3>
+<p>27 asesores de otras casas que nos atienden citas por zona. Organizados justamente por zona,
+para saber a quién llamar cuando la cita cae lejos.</p>
+
+<figure>
+  <img src="caps-jpg/admin-asesores-ext.jpg">
+  <figcaption><b>Asesores externos.</b> Por zona de cobertura y con su teléfono.</figcaption>
+</figure>
+
+<h3>Inmobiliarias</h3>
+<p>21 empresas, cada una con cuántas propiedades nuestras están ligadas a ella y su contacto.
+Es la tabla que también sostiene a las aliadas del siguiente capítulo.</p>
+
+<div class="ojo">
+  <strong>El contacto del dueño es solo de admins.</strong> El teléfono, el correo y el asesor
+  de referencia de una inmobiliaria están tapados en la base: nadie fuera de administración los
+  puede leer, ni pidiéndolos a mano.
+</div>
+
+<figure>
+  <img src="caps-jpg/admin-inmobiliarias.jpg">
+  <figcaption><b>Inmobiliarias.</b> Con su número de propiedades, su contacto y la etiqueta de
+  Exclusiva Plus donde aplica.</figcaption>
+</figure>
+
+<h3>Agenda</h3>
+<p>Un directorio plano de 69 asesores de contacto, 65 con teléfono, con la inmobiliaria de cada
+uno. Para buscar rápido a quién marcarle.</p>
+
+<figure>
+  <img src="caps-jpg/admin-agenda.jpg">
+  <figcaption><b>Agenda.</b> Directorio alfabético con empresa y teléfono.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>12 · Inmobiliarias aliadas</h2>
+
+<p>Es lo más nuevo de la app: vender el servicio a <strong>otras inmobiliarias</strong>,
+dándoles su espacio dentro del mismo sistema. Son gente de fuera, así que la regla de fondo es
+una sola: <strong>ven las propiedades y lo suyo, nada de lo nuestro</strong>.</p>
+
+<h3>Los dos roles</h3>
+<ul>
+  <li><strong>Aliado titular</strong> (<code>aliado_admin</code>) — el dueño de la agencia.</li>
+  <li><strong>Aliado agente</strong> (<code>aliado_agente</code>) — sus asesores.</li>
+</ul>
+<p>Los dos pertenecen a una inmobiliaria concreta, y eso es lo que decide qué es “suyo”.</p>
+
+<h3>Qué sí tienen</h3>
+<p>Entran a <strong>las mismas pantallas de verdad</strong>, no a una versión recortada:</p>
+<ul>
+  <li>El catálogo completo con todos sus filtros, el buscador y el mapa. Ven lo nuestro
+      —exclusivas incluidas— y lo suyo, con un filtro <strong>“Nuestras”</strong> para ver
+      solo lo de su agencia.</li>
+  <li>El CRM entero: etapas, chats, colecciones, seguimientos y
+      <em>“Opciones para este cliente”</em>.</li>
+  <li>La ficha PDF <strong>con su marca</strong>: su nombre en el pie y su logo si lo subieron.
+      Si no tienen logo, no va ninguno —antes que colarles el nuestro, ninguno— y la ficha no
+      menciona a Valera, ni nuestro Instagram ni nuestro sitio.</li>
+  <li>Pueden <strong>publicar sus propias propiedades</strong>, que entran al catálogo y las ve
+      todo el mundo, igual que nosotros vemos las suyas.</li>
+  <li>Un botón para <strong>coordinar cita con Valera</strong>: así es como nos contactan.</li>
+</ul>
+
+<h3>Qué no tienen, a propósito</h3>
+<ul>
+  <li><strong>Nuestra marca.</strong> En la barra de arriba va su logo o su nombre, nunca el
+      nuestro, en todas las pantallas.</li>
+  <li><strong>El contacto del dueño</strong> de una propiedad. Eso es siempre de admins.</li>
+  <li><strong>Nuestra gente.</strong> Solo ven los perfiles de su propia agencia. En la prueba,
+      una cuenta aliada veía 1 perfil en vez de 129.</li>
+  <li><strong>Misiones, Universidad, tienda, XP, niveles ni monedas.</strong> Una agencia aliada
+      paga por la herramienta, no juega. Su personalización existe —avatares, colores, fondos—
+      pero sin precios, sin candados por nivel y sin marco.</li>
+  <li><strong>Tocar lo nuestro.</strong> Pueden editar y borrar solo lo de su agencia. En la
+      prueba: publicar lo suyo funcionó, hacerse pasar por otra agencia fue rechazado y
+      editar o borrar una propiedad nuestra no cambió ni una fila.</li>
+</ul>
+
+<h3>Los avisos que les llegan</h3>
+<p>Un aliado solo recibe tres cosas, y el filtro está en el servidor, no en la pantalla:</p>
+<ol>
+  <li>Lo que se mandan <strong>entre ellos</strong>, dentro de su misma agencia.</li>
+  <li>Cuando <strong>nosotros subimos una propiedad</strong> (no cuando la sube otra agencia
+      aliada).</li>
+  <li>Lo de <strong>su propio CRM</strong>: recordatorios, citas, leads sin atender, clientes
+      nuevos, favoritos de sus colecciones.</li>
+</ol>
+<p>Todo lo demás se descarta antes de llegar: los anuncios internos del equipo, los ascensos de
+rol, la tienda, los cofres, las propiedades destacadas por un admin, las bajadas de precio, los
+logins del equipo, los cursos. Un anuncio mandado “a todos” reparte a 60 personas del equipo y
+a <strong>cero</strong> aliados.</p>
+
+<figure>
+  <img src="caps-jpg/aliado-crm.jpg">
+  <figcaption><b>El catálogo visto por una cuenta aliada.</b> Arriba el nombre de su agencia
+  donde iría nuestro logo. Mismos filtros, mismas tarjetas, más el filtro “Nuestras”. Abajo,
+  cuatro pestañas en vez de seis: sin Misiones ni Universidad.</figcaption>
+</figure>
+
+<figure>
+  <img src="caps-jpg/aliado-perfil.jpg">
+  <figcaption><b>Su personalización.</b> Los avatares animados les salen puestos, sin precio en
+  monedas y sin candados. No hay tarjeta de XP, ni nivel, ni racha, ni marco.</figcaption>
+</figure>
+
+<h3>Cómo se crea una cuenta aliada</h3>
+<p>Desde <em>Equipo → Usuarios</em>, con el botón <strong>Usuarios aliados</strong>. Al poner un
+rol aliado, la app <strong>pregunta de qué inmobiliaria</strong> es y no deja seguir sin
+contestar: sin agencia no hay forma de saber qué es “suyo”. Desde esa pantalla también se pasa
+a alguien de titular a agente, se le cambia de agencia o se le regresa al equipo Valera.</p>
+
+<figure>
+  <img src="caps-jpg/admin-usuarios-aliados.jpg">
+  <figcaption><b>Usuarios aliados.</b> Las cuentas agrupadas por agencia, cada una con su
+  nivel y los botones para moverla.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>13 · Avisos, alarmas y correos</h2>
+
+<h3>Los avisos dentro de la app</h3>
+<p>La campana —o la pestaña <em>Avisos</em>— junta todo lo que pasó: propiedades nuevas,
+destacadas, exclusivas, recordatorios, citas, leads calientes, bajadas de precio, anuncios,
+ascensos y premios. Los <strong>leads calientes salen siempre hasta arriba</strong>, aunque sean
+más viejos, porque son los que no pueden esperar. Se deslizan para borrar y hay botón de marcar
+todas como leídas. Cada lunes a las 9 el sistema limpia las viejas solo.</p>
+
+<figure>
+  <img src="caps-jpg/pros-notificaciones.jpg">
+  <figcaption><b>Avisos.</b> El lead caliente arriba del todo, aunque sea de hace un mes.</figcaption>
+</figure>
+
+<h3>Avisos en el teléfono</h3>
+<p>Los avisos también llegan como notificación del celular aunque la app esté cerrada. Cada
+minuto el sistema manda los que estén pendientes.</p>
+
+<h3>La alarma</h3>
+<p>Aparte de los avisos normales hay una <strong>alarma</strong> para lo urgente —un lead sin
+atender—: suena de verdad e insiste. Se configura desde el perfil, en <em>Configurar la
+alarma</em>, y se puede posponer. Cada 5 minutos el sistema revisa si hay algo que amerite
+sonar.</p>
+
+<div class="ojo">
+  <strong>Lo que un iPhone no deja hacer.</strong> Para que una alarma suene con el teléfono en
+  silencio total hace falta un permiso especial de Apple, que está solicitado y en espera. Sin
+  él, iOS respeta el modo silencio, y eso no lo puede saltar ninguna app.
+</div>
+
+<h3>Correos</h3>
+<p>Los reportes se mandan por correo, al momento o programados. Cada media hora el sistema
+revisa qué reportes programados toca enviar.</p>
+
+<h3>Todo lo que corre solo</h3>
+<p>Hay 17 tareas automáticas. Las principales:</p>
+<table>
+  <tr><th>Cada</th><th>Qué hace</th></tr>
+  <tr><td>1 minuto</td><td>Manda los avisos pendientes al teléfono.</td></tr>
+  <tr><td>5 minutos</td><td>Trae los leads nuevos de Facebook.</td></tr>
+  <tr><td>5 minutos</td><td>Revisa si hay que sonar la alarma y dispara recordatorios del calendario.</td></tr>
+  <tr><td>10 minutos</td><td>Quita las propiedades destacadas que ya vencieron.</td></tr>
+  <tr><td>15 minutos</td><td>Avisa de las propiedades que salieron de pausa.</td></tr>
+  <tr><td>30 minutos</td><td>Recordatorios de seguimiento y envío de reportes programados.</td></tr>
+  <tr><td>Diario 6:20 am</td><td>Recicla al pool los leads que nadie contactó.</td></tr>
+  <tr><td>Diario 8:00 am</td><td>Recalcula contadores y cierra rentas baratas.</td></tr>
+  <tr><td>Diario 10:00 am</td><td>Inhabilita cuentas inactivas.</td></tr>
+  <tr><td>Diario 12:10 pm</td><td>Evalúa y aplica los ascensos de rol.</td></tr>
+  <tr><td>Lunes 9:00 am</td><td>Limpia los avisos viejos.</td></tr>
+  <tr><td>Lun/Mié/Vie 9 am</td><td>Publica un video en la Universidad.</td></tr>
+</table>
+</section>
+
+<section class="cap">
+<h2>14 · Cómo está hecha por dentro</h2>
+
+<p>Este capítulo es para quien le vaya a dar mantenimiento. El resto se puede saltar.</p>
+
+<h3>Las piezas</h3>
+<ul>
+  <li><strong>La app</strong> está hecha con Expo y React Native: el mismo código corre en
+      iPhone, en Android y en el navegador.</li>
+  <li><strong>El servidor</strong> es Supabase: base de datos PostgreSQL, almacenamiento de las
+      41 mil fotos y el manejo de cuentas.</li>
+  <li><strong>Las funciones de servidor</strong> (32) hacen lo que no puede hacer el teléfono:
+      importar un anuncio de un portal, publicar en EasyBroker o Mercado Libre, mandar
+      los avisos, traducir una ficha, sincronizar Facebook, mandar correos.</li>
+</ul>
+
+<h3>La seguridad no está en la app</h3>
+<p>Esto es lo que hay que entender antes de tocar nada: <strong>quién ve qué lo decide la base de
+datos</strong>, no la pantalla. Dos reglas que no son obvias:</p>
+<ul>
+  <li><strong>Las políticas deciden renglones; los permisos deciden columnas.</strong> Una regla
+      que dice “solo puedes editar tu propio perfil” no impide que te edites <em>el rol</em>:
+      para eso hay que quitar el permiso sobre esa columna.</li>
+  <li><strong>En PostgreSQL una función nace abierta a todo el mundo.</strong> Cerrarla solo para
+      los usuarios con sesión no sirve de nada; hay que cerrarla también para el público.</li>
+</ul>
+<p>Los filtros importantes —como el de los avisos a las cuentas aliadas— van en
+<strong>triggers</strong> y no en políticas, porque las funciones de servidor escriben con una
+llave que se salta las políticas, pero no los triggers.</p>
+
+<h3>Cómo se sube un cambio</h3>
+<ul>
+  <li><strong>La web</strong> se despliega sola al subir el código.</li>
+  <li><strong>Las apps de celular</strong> se actualizan con una publicación aparte, que manda el
+      cambio a los teléfonos sin pasar por la tienda.</li>
+  <li><strong>La base de datos y las funciones de servidor</strong> van por su propio camino: no
+      viajan con el código.</li>
+</ul>
+
+<h3>Antes de un cambio grande</h3>
+<p>La costumbre de la casa, que ya salvó más de una vez: dejar una marca estable en el código
+antes de empezar, respaldar las tablas que se van a tocar y escribir, junto a cada cambio de
+base de datos, <strong>el SQL para deshacerlo</strong>. Si algo sale mal, se revierte en
+minutos en vez de reconstruirlo.</p>
+
+<div class="nota">
+  <strong>Una advertencia para el futuro.</strong> Los modelos de inteligencia artificial que usa
+  la app se apagan sin avisar: un proveedor retira un modelo y lo que funcionaba deja de
+  responder de un día para otro. Cuando una función de IA falle, lo primero que hay que
+  descartar es eso.
+</div>
+
+<h3>Lo que está en la mesa</h3>
+<p>Cosas decididas pero todavía no terminadas, para que no se pierdan:</p>
+<ul>
+  <li><strong>El link de invitación</strong> para inmobiliarias aliadas: una sola liga, sin
+      cuenta, con las propiedades directas y de constructoras (632 de las 2,219 que se midieron),
+      con contador de visitas y un botón de “quiero probarlo”.</li>
+  <li><strong>Respuesta instantánea a un lead</strong>: contestar al minuto en que entra. La
+      restricción conocida es que el WhatsApp automático solo puede salir del número de Valera,
+      no del número de cada asesor.</li>
+  <li><strong>La pasarela de pago</strong> y los límites del servicio para las agencias aliadas.</li>
+  <li><strong>La diferencia real entre aliado titular y aliado agente</strong>: hoy los dos
+      pueden lo mismo; lo más barato de distinguir es que solo el titular pueda borrar.</li>
+</ul>
+</section>
+
+<section class="cap" style="break-before:page">
+<h2>En resumen</h2>
+<p>Valera App es, en una frase, <strong>el lugar donde vive el inventario, la cartera de clientes
+y la evidencia de lo que se hizo con cada uno</strong>.</p>
+<p>Sobre esa base se montaron cuatro cosas que la hacen distinta a un CRM comprado:</p>
+<ol>
+  <li><strong>El catálogo es compartido y recíproco</strong>: lo que sube una agencia aliada lo
+      ve todo el mundo, y al revés.</li>
+  <li><strong>Lo que se comparte con el cliente es un link</strong>, no un archivo: fichas,
+      colecciones y rutas que además devuelven señal de qué abrió y qué le gustó.</li>
+  <li><strong>El trabajo diario tiene premio</strong>: puntos, monedas, misiones y tienda, y los
+      ascensos se dan solos por constancia medida, no por criterio.</li>
+  <li><strong>Los permisos son del servidor</strong>, así que se puede meter gente de fuera a la
+      misma app sin que vea lo nuestro.</li>
+</ol>
+<p style="margin-top:28px; color:#5a7480; font-size:9.3pt">
+  Documento generado el 29 de noviembre de 2026 a partir del sistema en operación.
+  Las capturas corresponden a las pantallas reales de esa fecha y los números a los datos
+  reales de ese momento.
+</p>
+</section>
+
+</body>
+</html>
