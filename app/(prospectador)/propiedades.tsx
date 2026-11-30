@@ -758,6 +758,19 @@ export default function ProspectadorPropiedades() {
     refetchOnWindowFocus: false,
   })
 
+  // Para una cuenta aliada el feed abre mostrando SU catálogo (no el de
+  // todas las agencias): se activa "Nuestras" por defecto en cuanto se sabe
+  // el rol, una sola vez — si la persona lo apaga después para ver el
+  // catálogo de Valera, no se lo volvemos a prender solos.
+  const yaInicializoMiasRef = useRef(false)
+  useEffect(() => {
+    if (yaInicializoMiasRef.current) return
+    if (esAliado(queryData?.rol) && queryData?.inmobiliariaId) {
+      yaInicializoMiasRef.current = true
+      setFiltroMias(true)
+    }
+  }, [queryData?.rol, queryData?.inmobiliariaId])
+
   useEffect(() => {
     supabase.from('constructoras').select('nombre, empresa_matriz').then(({ data }) => {
       const m = new Map<string, string>()
@@ -1680,8 +1693,12 @@ export default function ProspectadorPropiedades() {
           { key: 'venta',      label: 'Venta',      icon: 'home'      as const, activo: filtroOperacion === 'venta', onPress: () => setFiltroOperacion(filtroOperacion === 'venta' ? null : 'venta') },
           { key: 'renta',      label: 'Renta',      icon: 'key'       as const, activo: filtroOperacion === 'renta', onPress: () => setFiltroOperacion(filtroOperacion === 'renta' ? null : 'renta') },
           { key: 'nuevas', label: filtroNueva != null ? `Nuevas · ${filtroNueva}d` : 'Nuevas', icon: 'sparkles' as const, activo: filtroNueva != null, onPress: () => setFiltroNueva(v => v == null ? 3 : v === 3 ? 7 : v === 7 ? 15 : v === 15 ? 30 : null) },
-          { key: 'exclusivas', label: 'Exclusivas', icon: 'star'      as const, activo: filtroExclusiva,             onPress: () => setFiltroExclusiva(v => !v) },
-          { key: 'destacadas', label: 'Destacadas', icon: 'megaphone-outline' as const, activo: filtroDestacada,    onPress: () => setFiltroDestacada(v => !v) },
+          // Exclusivas/Destacadas son funciones de gestión interna (cobro,
+          // convenios con constructoras) que una cuenta aliada no maneja.
+          ...(esAliado(queryData?.rol) ? [] : [
+            { key: 'exclusivas', label: 'Exclusivas', icon: 'star'      as const, activo: filtroExclusiva,             onPress: () => setFiltroExclusiva(v => !v) },
+            { key: 'destacadas', label: 'Destacadas', icon: 'megaphone-outline' as const, activo: filtroDestacada,    onPress: () => setFiltroDestacada(v => !v) },
+          ]),
           // Acceso rápido a "Sin publicar" (antes solo estaba escondido en el
           // panel de filtros avanzados, bajo "Mis propiedades").
           { key: 'sin_publicar', label: 'Sin publicar', icon: 'cloud-upload-outline' as const, activo: filtroPublicadas === 'sin_publicar', onPress: () => setFiltroPublicadas(filtroPublicadas === 'sin_publicar' ? null : 'sin_publicar') },
@@ -1751,14 +1768,16 @@ export default function ProspectadorPropiedades() {
             <Text style={styles.constructorasIcon}>🏗️</Text>
             <Text style={[styles.constructorasTxt, { color: acento }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>Constructoras QRO</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.constructorasBtn, { borderColor: '#0f4c81' }]}
-            onPress={() => router.push('/(prospectador)/constructoras?scope=nacional')}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.constructorasIcon}>🌎</Text>
-            <Text style={[styles.constructorasTxt, { color: '#0f4c81' }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>Nacionales</Text>
-          </TouchableOpacity>
+          {!esAliado(queryData?.rol) && (
+            <TouchableOpacity
+              style={[styles.constructorasBtn, { borderColor: '#0f4c81' }]}
+              onPress={() => router.push('/(prospectador)/constructoras?scope=nacional')}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.constructorasIcon}>🌎</Text>
+              <Text style={[styles.constructorasTxt, { color: '#0f4c81' }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>Nacionales</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.zonasToggle, { borderColor: acento }, vistaZonas && { backgroundColor: primaryColor }]}
             onPress={() => setVistaZonas(v => !v)}
@@ -1778,14 +1797,16 @@ export default function ProspectadorPropiedades() {
               <Text style={[styles.zonasToggleText, { color: '#22a35e' }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>Mapa lonas</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity
-            style={[styles.zonasToggle, { borderColor: '#C2185B' }]}
-            onPress={() => router.push('/(prospectador)/videos-marketing')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="videocam-outline" size={14} color="#C2185B" />
-            <Text style={[styles.zonasToggleText, { color: '#C2185B' }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>Videos</Text>
-          </TouchableOpacity>
+          {!esAliado(queryData?.rol) && (
+            <TouchableOpacity
+              style={[styles.zonasToggle, { borderColor: '#C2185B' }]}
+              onPress={() => router.push('/(prospectador)/videos-marketing')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="videocam-outline" size={14} color="#C2185B" />
+              <Text style={[styles.zonasToggleText, { color: '#C2185B' }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>Videos</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.zonasToggle, { borderColor: '#7b5ea7', paddingHorizontal: 9 }]}
             onPress={() => router.push('/(prospectador)/historial-publicaciones')}

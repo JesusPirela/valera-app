@@ -22,7 +22,7 @@ import ImportCSVModal, { parsearCSV, type ImportedRow } from '../../components/I
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { enqueueClienteUpdate } from '../../lib/offline-queue'
 import { conTimeout } from '../../lib/redIntentos'
-import { puedeEnviarClienteAChatbot } from '../../lib/permisos'
+import { puedeEnviarClienteAChatbot, esAliado } from '../../lib/permisos'
 import { ZonasInteresField } from '../../components/ZonasInteresField'
 import { Tooltip } from '../../components/Tooltip'
 // Si el CRM lanza un error al renderizar, mostrar pantalla recuperable + log
@@ -1774,7 +1774,10 @@ export default function CRM() {
           Antes eran tres bloques apilados —dos botones de ancho completo y el
           bloque morado de leads—: 126px de botones antes de ver al primer
           cliente. Ahora son un renglón de pastillas que se desliza; se llega a
-          lo mismo con el mismo toque. */}
+          lo mismo con el mismo toque. Nada de esto le toca a una cuenta
+          aliada: Chats y Colecciones son del equipo, y los lotes son leads
+          viejos NUESTROS que se reparten para re-contactar. */}
+      {!esAliado(userRole) && (
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -1807,6 +1810,7 @@ export default function CRM() {
           </TouchableOpacity>
         )}
       </ScrollView>
+      )}
 
       {/* ── Banner de solo lectura (viendo el CRM de otra persona) ── */}
       {soloLectura && (

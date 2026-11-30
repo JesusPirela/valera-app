@@ -85,6 +85,8 @@ export default function CitasAliado() {
   const [modalNueva, setModalNueva] = useState(false)
   const [misClientes, setMisClientes] = useState<ClienteOpcion[]>([])
   const [clienteElegido, setClienteElegido] = useState<ClienteOpcion | null>(null)
+  const [modalCliente, setModalCliente] = useState(false)
+  const [buscaCliente, setBuscaCliente] = useState('')
   const [propQuery, setPropQuery] = useState('')
   const [propElegida, setPropElegida] = useState<PropiedadOpcion | null>(null)
   const [propSugerencias, setPropSugerencias] = useState<PropiedadOpcion[]>([])
@@ -141,6 +143,12 @@ export default function CitasAliado() {
     return citas.filter(ci => `${ci.clientes?.nombre ?? ''} ${ci.propiedad?.titulo ?? ''} ${ci.propiedad_externa ?? ''}`.toLowerCase().includes(q))
   }, [citas, busca])
 
+  const clientesFiltrados = useMemo(() => {
+    const q = buscaCliente.trim().toLowerCase()
+    if (!q) return misClientes
+    return misClientes.filter(cl2 => (cl2.nombre ?? '').toLowerCase().includes(q))
+  }, [misClientes, buscaCliente])
+
   const porEstado = useMemo(() => {
     const m = Object.fromEntries(ORDEN.map(e => [e, [] as Cita[]])) as Record<Estado, Cita[]>
     for (const ci of visibles) m[colDe(ci.estado)].push(ci)
@@ -160,6 +168,7 @@ export default function CitasAliado() {
     const { data } = await supabase.from('clientes').select('id, nombre').eq('responsable_id', miId).order('nombre')
     setMisClientes((data ?? []) as ClienteOpcion[])
     setClienteElegido(null)
+    setBuscaCliente('')
     setPropQuery(''); setPropElegida(null); setPropSugerencias([])
     setFechaCita(null); setNotasNueva('')
     setModalNueva(true)
@@ -391,20 +400,19 @@ export default function CitasAliado() {
             <ScrollView showsVerticalScrollIndicator={false}>
               <Text style={[dm.titulo, { color: c.text }]}>Agendar cita</Text>
               <Text style={[dm.sub, { color: c.textSub }]}>Cliente</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {misClientes.map(cl2 => (
-                  <TouchableOpacity
-                    key={cl2.id}
-                    style={[nv.pill, { borderColor: clienteElegido?.id === cl2.id ? '#5e35b1' : c.border }]}
-                    onPress={() => setClienteElegido(cl2)}
-                  >
-                    <Text style={[nv.pillTxt, { color: clienteElegido?.id === cl2.id ? '#5e35b1' : c.text }]}>{cl2.nombre ?? 'Sin nombre'}</Text>
-                  </TouchableOpacity>
-                ))}
-                {misClientes.length === 0 && (
-                  <Text style={{ color: c.textMute, fontSize: 12.5 }}>No tienes clientes todavía — agrégalos primero en "Clientes".</Text>
-                )}
-              </View>
+              {misClientes.length === 0 ? (
+                <Text style={{ color: c.textMute, fontSize: 12.5 }}>No tienes clientes todavía — agrégalos primero en "Clientes".</Text>
+              ) : (
+                <TouchableOpacity
+                  style={[nv.selector, { backgroundColor: c.input, borderColor: c.inputBorder }]}
+                  onPress={() => setModalCliente(true)}
+                >
+                  <Text style={[nv.selectorTxt, { color: clienteElegido ? c.inputText : c.placeholder }]} numberOfLines={1}>
+                    {clienteElegido ? (clienteElegido.nombre ?? 'Sin nombre') : 'Selecciona un cliente…'}
+                  </Text>
+                  <Text style={[nv.selectorArrow, { color: c.textMute }]}>▾</Text>
+                </TouchableOpacity>
+              )}
               <Text style={[dm.sub, { color: c.textSub }]}>Propiedad (opcional)</Text>
               <TextInput style={[nv.input, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText }]}
                 value={propQuery} onChangeText={buscarPropiedades}
@@ -438,6 +446,42 @@ export default function CitasAliado() {
             </ScrollView>
           </View>
         </View>
+      </Modal>
+
+      {/* Seleccionar cliente — menú navegable con buscador, en vez de pastillas */}
+      <Modal visible={modalCliente} transparent animationType="fade" onRequestClose={() => setModalCliente(false)}>
+        <TouchableOpacity style={dm.overlay} activeOpacity={1} onPress={() => setModalCliente(false)}>
+          <View onStartShouldSetResponder={() => true} style={[dm.sheet, { backgroundColor: c.card, maxHeight: '75%' }]}>
+            <View style={dm.handle} />
+            <Text style={[dm.titulo, { color: c.text }]}>Selecciona un cliente</Text>
+            <TextInput
+              style={[nv.input, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText, marginTop: 10 }]}
+              value={buscaCliente} onChangeText={setBuscaCliente}
+              placeholder="Buscar por nombre…" placeholderTextColor={c.placeholder}
+              autoFocus
+            />
+            <ScrollView style={{ marginTop: 6 }} keyboardShouldPersistTaps="handled">
+              {clientesFiltrados.map(cl2 => (
+                <TouchableOpacity
+                  key={cl2.id}
+                  style={[nv.opcionCliente, { borderBottomColor: c.border }]}
+                  onPress={() => { setClienteElegido(cl2); setModalCliente(false) }}
+                >
+                  <Text style={[nv.opcionClienteTxt, { color: c.text }, clienteElegido?.id === cl2.id && { color: '#5e35b1', fontWeight: '800' }]}>
+                    {cl2.nombre ?? 'Sin nombre'}
+                  </Text>
+                  {clienteElegido?.id === cl2.id && <Ionicons name="checkmark" size={16} color="#5e35b1" />}
+                </TouchableOpacity>
+              ))}
+              {clientesFiltrados.length === 0 && (
+                <Text style={{ color: c.textMute, textAlign: 'center', marginTop: 16, fontSize: 13 }}>Sin resultados.</Text>
+              )}
+            </ScrollView>
+            <TouchableOpacity style={dm.cerrar} onPress={() => setModalCliente(false)}>
+              <Text style={[dm.cerrarTxt, { color: c.textSub }]}>Cerrar</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
       </Modal>
 
       {/* Elegir de quién ver las citas — solo titular */}
@@ -610,6 +654,17 @@ const dm = StyleSheet.create({
 const nv = StyleSheet.create({
   pill: { borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
   pillTxt: { fontSize: 13, fontWeight: '700' },
+  selector: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 12, marginTop: 2,
+  },
+  selectorTxt: { fontSize: 14, flex: 1 },
+  selectorArrow: { fontSize: 13, marginLeft: 8 },
+  opcionCliente: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  opcionClienteTxt: { fontSize: 14.5 },
   input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginTop: 2 },
   sugerencias: { borderWidth: 1, borderRadius: 9, marginTop: 6, overflow: 'hidden' },
   sugerenciaFila: { paddingHorizontal: 12, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#80808033' },
