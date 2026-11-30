@@ -15,7 +15,7 @@ import { registrarAccion , registrarSeguimiento, registrarContacto } from '../..
 import { programarRecordatorios } from '../../lib/notificaciones-locales'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { Ionicons } from '@expo/vector-icons'
-import { puedeEnviarClienteAChatbot, esStaffSupervision } from '../../lib/permisos'
+import { puedeEnviarClienteAChatbot, esStaffSupervision, esAliado } from '../../lib/permisos'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { enqueueRecordatorioUpdate } from '../../lib/offline-queue'
 import { parchearListasClientes } from '../../lib/queryClient'
@@ -385,7 +385,7 @@ export default function DetalleCliente() {
     })
     setGuardandoInteraccion(false)
     if (error) { Alert.alert('Error', error.message); return }
-    registrarAccion(user!.id, 'agregar_interaccion').catch(() => {})
+    if (!esAliado(userRole)) registrarAccion(user!.id, 'agregar_interaccion').catch(() => {})
     setTextoInteraccion(''); setTipoInteraccion('nota'); setModalInteraccion(false)
     refetch()
   }
@@ -638,7 +638,7 @@ export default function DetalleCliente() {
   async function completarRecordatorio(recId: string) {
     if (soloLectura) return
     const ok = await guardarRecordatorio(recId, { completado: true })
-    if (ok) {
+    if (ok && !esAliado(userRole)) {
       const { data: { user } } = await getUsuarioActual()
       if (user) registrarSeguimiento(user.id, id as string).catch(() => {})
     }
@@ -658,7 +658,7 @@ export default function DetalleCliente() {
         fecha_hora: ahora, completado: true,
       })
       if (error) { Alert.alert('Error al guardar', error.message); return }
-      registrarSeguimiento(uid, id as string).catch(() => {})
+      if (!esAliado(userRole)) registrarSeguimiento(uid, id as string).catch(() => {})
       setTituloSeguimiento('')
       setModalSeguimientoRapido(false)
       tocarCliente()
@@ -753,7 +753,9 @@ export default function DetalleCliente() {
     if (Platform.OS === 'web') window.open(url, '_blank')
     else Linking.openURL(url)
     // Contactar por WhatsApp cuenta para la misión de interacción.
-    getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, cliente.id, 'whatsapp').catch(() => {}) })
+    if (!esAliado(userRole)) {
+      getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, cliente.id, 'whatsapp').catch(() => {}) })
+    }
   }
 
   if (isLoading) return (
@@ -843,8 +845,11 @@ export default function DetalleCliente() {
           style={[styles.actionBtn, { backgroundColor: info.color }]}
           onPress={() => {
             Linking.openURL(`tel:${cliente.telefono}`)
-            getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, cliente.id, 'llamada').catch(() => {}) })
-            // Al volver de la llamada se pregunta cómo fue (PopupTrasLlamada).
+            if (!esAliado(userRole)) {
+              getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, cliente.id, 'llamada').catch(() => {}) })
+            }
+            // Al volver de la llamada se pregunta cómo fue (PopupTrasLlamada) —
+            // le sirve igual a un aliado, solo el premio de arriba no aplica.
             registrarLlamada(cliente.id, cliente.nombre, cliente.telefono)
           }}
         >
@@ -858,7 +863,12 @@ export default function DetalleCliente() {
           <Ionicons name="logo-whatsapp" size={20} color="#fff" />
           <Text style={styles.actionBtnTxt} numberOfLines={1}>WhatsApp</Text>
         </TouchableOpacity>
-        {!soloLectura && (
+        {/* "Agendar cita" de aquí escribe en citas_coordinacion — el pool
+            interno que reparte un admin/gerente a SU equipo. Una cuenta
+            aliada tiene su propia agenda aparte (citas-aliado.tsx, tabla
+            citas_aliado): mezclarla en esta no es solo un premio de más,
+            es la cita de un cliente ajeno cayendo en nuestro pool interno. */}
+        {!soloLectura && !esAliado(userRole) && (
           <TouchableOpacity
             style={[styles.actionBtn, { backgroundColor: '#1a6470' }]}
             onPress={citaPendiente ? abrirReagendar : abrirAgendar}

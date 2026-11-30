@@ -7,6 +7,7 @@ import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 import { ESTADOS, ETAPAS_CLIENTE } from './crm'
+import { esAliado } from '../../lib/permisos'
 import { registrarAccion, registrarSeguimiento } from '../../lib/gamification'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { enqueueClienteUpdate, enqueueClienteCreate, genUUID } from '../../lib/offline-queue'
@@ -473,8 +474,12 @@ export default function ClienteForm() {
       }
 
       // ── ONLINE: guardar directamente ────────────────────────────
-      const { data: perfil } = await supabase.from('profiles').select('nombre').eq('id', idGuardado).single()
+      const { data: perfil } = await supabase.from('profiles').select('nombre, role').eq('id', idGuardado).single()
       const nombreProspectador = perfil?.nombre ?? 'Un prospectador'
+      // Una cuenta aliada no juega (nada de XP/racha) y su cliente no es
+      // nuestro: avisarle a los admins de Valera que "fulano registró un
+      // cliente" sería puro ruido interno sobre algo que no les toca.
+      const esCuentaAliada = esAliado(perfil?.role)
 
       if (esEdicion) {
         const { error } = await supabase.from('clientes').update(payload).eq('id', params.id!)
@@ -483,12 +488,14 @@ export default function ClienteForm() {
           cliente_id: params.id!, user_id: idGuardado,
           tipo: 'nota', descripcion: 'Información del cliente actualizada.',
         })
-        // Editar un cliente YA CREADO es dar seguimiento. Cuenta una sola vez
-        // por cliente al día (lo controla el servidor).
-        registrarSeguimiento(idGuardado, params.id!).catch(() => {})
-        if (estado !== estadoOriginalRef.current) {
-          if (estado === 'cita_agendada') registrarAccion(idGuardado, 'agendar_cita').catch(() => {})
-          else if (estado === 'compro')   registrarAccion(idGuardado, 'cerrar_venta').catch(() => {})
+        if (!esCuentaAliada) {
+          // Editar un cliente YA CREADO es dar seguimiento. Cuenta una sola vez
+          // por cliente al día (lo controla el servidor).
+          registrarSeguimiento(idGuardado, params.id!).catch(() => {})
+          if (estado !== estadoOriginalRef.current) {
+            if (estado === 'cita_agendada') registrarAccion(idGuardado, 'agendar_cita').catch(() => {})
+            else if (estado === 'compro')   registrarAccion(idGuardado, 'cerrar_venta').catch(() => {})
+          }
         }
         // Actualizar la lista del CRM al instante: updated_at = ahora hace que
         // necesitaSeguimiento() devuelva false y el cliente desaparece del banner.
@@ -507,14 +514,16 @@ export default function ClienteForm() {
             cliente_id: data.id, user_id: idGuardado,
             tipo: 'nota', descripcion: 'Cliente registrado en el CRM.',
           })
-          await supabase.rpc('notificar_admins_nuevo_cliente', {
-            p_cliente_nombre: nombre.trim(),
-            p_cliente_id: data.id,
-            p_prospectador_nombre: nombreProspectador,
-          })
-          registrarAccion(idGuardado, 'agregar_cliente').catch(() => {})
-          if (estado === 'cita_agendada') registrarAccion(idGuardado, 'agendar_cita').catch(() => {})
-          else if (estado === 'compro')   registrarAccion(idGuardado, 'cerrar_venta').catch(() => {})
+          if (!esCuentaAliada) {
+            await supabase.rpc('notificar_admins_nuevo_cliente', {
+              p_cliente_nombre: nombre.trim(),
+              p_cliente_id: data.id,
+              p_prospectador_nombre: nombreProspectador,
+            })
+            registrarAccion(idGuardado, 'agregar_cliente').catch(() => {})
+            if (estado === 'cita_agendada') registrarAccion(idGuardado, 'agendar_cita').catch(() => {})
+            else if (estado === 'compro')   registrarAccion(idGuardado, 'cerrar_venta').catch(() => {})
+          }
         }
       }
 

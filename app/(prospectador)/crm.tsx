@@ -589,7 +589,10 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
             style={[s.actionWa, darkMode && { backgroundColor: '#0b2016', borderColor: '#1a6b38' }]}
             onPress={() => {
               abrirWhatsApp(item.telefono, item.nombre)
-              getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, item.id, 'whatsapp').catch(() => {}) })
+              // Una cuenta aliada no juega: nada de XP/racha por contactar a SU cliente.
+              if (!esAliado(userRole)) {
+                getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, item.id, 'whatsapp').catch(() => {}) })
+              }
             }}
           >
             <Ionicons name="logo-whatsapp" size={14} color={darkMode ? '#22c55e' : '#16a34a'} />
@@ -599,8 +602,11 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
             style={[s.actionCall, darkMode && { backgroundColor: '#091929', borderColor: '#0e5282' }]}
             onPress={() => {
               llamar(item.telefono)
-              getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, item.id, 'llamada').catch(() => {}) })
-              // Al volver de la llamada se pregunta cómo fue (PopupTrasLlamada).
+              if (!esAliado(userRole)) {
+                getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, item.id, 'llamada').catch(() => {}) })
+              }
+              // Al volver de la llamada se pregunta cómo fue (PopupTrasLlamada) —
+              // le sirve igual a un aliado, solo el premio de arriba no aplica.
               registrarLlamada(item.id, item.nombre, item.telefono)
             }}
           >
@@ -1299,20 +1305,25 @@ export default function CRM() {
 
     if (ok) {
       if (campo === 'estado' && value !== estadoPrevio) {
-        const { data: { user } } = await getUsuarioActual()
-        if (user) {
-          if (value === 'cita_agendada') registrarAccion(user.id, 'agendar_cita').catch(() => {})
-          else if (value === 'compro')   registrarAccion(user.id, 'cerrar_venta').catch(() => {})
-        }
-        if (value === 'compro' && userRole !== 'admin') {
-          const msg = '✅ Solicitud de apartado enviada. El equipo lo revisará y confirmará pronto.'
-          Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Solicitud enviada', msg)
+        // Una cuenta aliada no juega (nada de XP/racha), y el aviso de "el
+        // equipo lo revisará" es nuestro proceso interno de confirmar un
+        // apartado — no le aplica: el cliente es suyo, no nuestro.
+        if (!esAliado(userRole)) {
+          const { data: { user } } = await getUsuarioActual()
+          if (user) {
+            if (value === 'cita_agendada') registrarAccion(user.id, 'agendar_cita').catch(() => {})
+            else if (value === 'compro')   registrarAccion(user.id, 'cerrar_venta').catch(() => {})
+          }
+          if (value === 'compro' && userRole !== 'admin') {
+            const msg = '✅ Solicitud de apartado enviada. El equipo lo revisará y confirmará pronto.'
+            Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Solicitud enviada', msg)
+          }
         }
       }
       // Editar cualquier dato de un cliente ya existente ES dar seguimiento.
       // Ya no hace falta la regla del "próximo contacto vencido" para evitar
       // farmeo: el servidor solo lo cuenta una vez por cliente al día.
-      {
+      if (!esAliado(userRole)) {
         const { data: { user } } = await getUsuarioActual()
         if (user) registrarSeguimiento(user.id, id).catch(() => {})
       }

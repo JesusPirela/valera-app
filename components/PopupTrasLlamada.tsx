@@ -21,6 +21,7 @@ import { supabase } from '../lib/supabase'
 import { getUsuarioActual } from '../lib/sesion'
 import { useColors } from '../lib/ThemeContext'
 import { registrarSeguimiento } from '../lib/gamification'
+import { esAliado } from '../lib/permisos'
 import { parchearListasClientes } from '../lib/queryClient'
 import {
   leerLlamadaPendiente, limpiarLlamadaPendiente, type LlamadaPendiente,
@@ -43,6 +44,16 @@ export default function PopupTrasLlamada() {
   const [guardando, setGuardando] = useState<string | null>(null)
   // Evita que dos revisiones a la vez abran el aviso dos veces.
   const revisando = useRef(false)
+  // Una cuenta aliada no juega: solo para no regalarle XP/racha al guardar
+  // (ver abajo); el popup en sí le sigue sirviendo igual para su seguimiento.
+  const [userRole, setUserRole] = useState<string | null>(null)
+  useEffect(() => {
+    getUsuarioActual().then(({ data: { user } }) => {
+      if (!user) return
+      supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
+        .then(({ data }) => { if (data?.role) setUserRole(data.role) })
+    })
+  }, [])
 
   async function revisar() {
     if (revisando.current || pendiente) return
@@ -113,7 +124,7 @@ export default function PopupTrasLlamada() {
         }
       }
 
-      registrarSeguimiento(user.id, clienteId).catch(() => {})
+      if (!esAliado(userRole)) registrarSeguimiento(user.id, clienteId).catch(() => {})
       queryClient.invalidateQueries({ queryKey: ['detalle-cliente', clienteId] })
 
       await cerrar()

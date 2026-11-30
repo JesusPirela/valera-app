@@ -396,7 +396,7 @@ export default function ProspectadorLayout() {
           </TouchableOpacity>
         ),
         headerLeft: () => <HeaderBack />,
-        headerRight: () => <View style={{ marginRight: 10 }}><BusquedaGlobal modo="prospectador" /></View>,
+        headerRight: () => <View style={{ marginRight: 10 }}><BusquedaGlobal modo="prospectador" esAliado={esAliado} /></View>,
       }}
     >
       <Tabs.Screen

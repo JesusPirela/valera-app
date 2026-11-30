@@ -77,12 +77,18 @@ function rolLabel(role: string | null): string {
   return m[role ?? ''] ?? (role ?? 'Usuario')
 }
 
-export default function BusquedaGlobal({ modo = 'admin' }: { modo?: 'admin' | 'prospectador' }) {
+export default function BusquedaGlobal({ modo = 'admin', esAliado = false }: { modo?: 'admin' | 'prospectador'; esAliado?: boolean }) {
   const c = useColors()
   const esProsp = modo === 'prospectador'
   const rutaCliente = esProsp ? '/(prospectador)/detalle-cliente' : '/(admin)/detalle-cliente'
   const rutaPropiedad = esProsp ? '/(prospectador)/detalle-propiedad' : '/(admin)/editar-propiedad'
-  const PANTALLAS = esProsp ? PANTALLAS_PROSP : PANTALLAS_ADMIN
+  // Una cuenta aliada no tiene Misiones/Ranking/Universidad/Tienda/Colecciones/
+  // Tabla de precios/Mi día (gamificación y cosas internas nuestras) — sin
+  // esto, el buscador global las "redescubría" aunque su tab bar las esconda.
+  const PANTALLAS_SIN_ALIADO = new Set(['Colecciones', 'Tabla de precios', 'Misiones', 'Ranking', 'Universidad', 'Tienda', 'Mi día'])
+  const PANTALLAS = esProsp
+    ? (esAliado ? PANTALLAS_PROSP.filter(p => !PANTALLAS_SIN_ALIADO.has(p.label)) : PANTALLAS_PROSP)
+    : PANTALLAS_ADMIN
   const [abierto, setAbierto] = useState(false)
   const [q, setQ] = useState('')
   const [clientes, setClientes] = useState<Res[]>([])

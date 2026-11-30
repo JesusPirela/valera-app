@@ -22,7 +22,7 @@ import { supabase } from '../../lib/supabase'
 import { VALERA_PHONE, VALERA_WA, TIPOS_CREDITO_LABEL, construirInfoCliente } from '../../lib/cita'
 import { getUsuarioActual } from '../../lib/sesion'
 import CompartirFormulario from '../../components/CompartirFormulario'
-import { esPlusOMejor, esStaffSupervision, esAdmin, puedeVerPublicaciones } from '../../lib/permisos'
+import { esPlusOMejor, esStaffSupervision, esAdmin, puedeVerPublicaciones, esAliado } from '../../lib/permisos'
 import { esAdminPrincipal, NOMBRE_MARCA } from '../../lib/adminsPrincipales'
 import { thumb, proxyImagen, imagenParaGaleria } from '../../lib/img'
 import { rotarFotos, lotePublicacion, TOPE_LOTE, MINIMO_PARA_RECORTAR } from '../../lib/orden-fotos'
@@ -857,6 +857,9 @@ export default function DetallePropiedad() {
   // XP por descargar: se otorga UNA sola vez cuando la descarga se completó,
   // NO por cada imagen.
   async function premiarDescarga() {
+    // Una cuenta aliada no juega: descargar fotos/ficha de SU propiedad (o
+    // de una del catálogo compartido) no regala XP.
+    if (esAliado(rol)) return
     try {
       const { data: { user } } = await getUsuarioActual()
       if (user) registrarAccion(user.id, 'descargar_propiedad').catch(() => {})
@@ -1767,12 +1770,17 @@ export default function DetallePropiedad() {
         cliente_id: clienteCreado.id, user_id: user.id,
         tipo: 'nota', descripcion: `Cliente registrado con constructora "${nombreConstructora}".`,
       })
-      await supabase.rpc('notificar_admins_nuevo_cliente', {
-        p_cliente_nombre: regNombre.trim(),
-        p_cliente_id: clienteCreado.id,
-        p_prospectador_nombre: nombreUsuario ?? 'Un prospectador',
-      })
-      registrarAccion(user.id, 'agregar_cliente').catch(() => {})
+      // El aviso a los admins y el premio de XP son de un prospectador NUESTRO
+      // registrando un lead; un aliado registrando a SU cliente no es ruido
+      // nuestro que avisar ni algo que premiar.
+      if (!esAliado(rol)) {
+        await supabase.rpc('notificar_admins_nuevo_cliente', {
+          p_cliente_nombre: regNombre.trim(),
+          p_cliente_id: clienteCreado.id,
+          p_prospectador_nombre: nombreUsuario ?? 'Un prospectador',
+        })
+        registrarAccion(user.id, 'agregar_cliente').catch(() => {})
+      }
 
       setModalConstructoraVisible(false)
       setRegNombre(''); setRegTelefono(''); setRegCorreo('')
@@ -2529,7 +2537,9 @@ export default function DetallePropiedad() {
           )}
         </View>
 
-        {/* Estado de publicación (tarjeta rediseñada) */}
+        {/* Estado de publicación (tarjeta rediseñada) — es nuestro conteo
+            antispam de republicar en redes; no le toca a una cuenta aliada. */}
+        {!esAliado(rol) && (
         <View style={styles.pubCard}>
           <View style={styles.pubCardHead}>
             <Text style={styles.pubCardTitle}>Estado de publicación</Text>
@@ -2593,6 +2603,7 @@ export default function DetallePropiedad() {
             </TouchableOpacity>
           )}
         </View>
+        )}
 
         {/* Botones descargar imágenes */}
         {imagenes.length > 0 && (
