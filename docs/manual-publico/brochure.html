@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Valera App — Brochure</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #16222c; margin: 0; font-size: 11pt; line-height: 1.55;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .hoja { width: 210mm; height: 297mm; padding: 20mm 18mm; position: relative; overflow: hidden; break-after: page; }
+  .hoja:last-child { break-after: auto; }
+
+  /* ── Portada ─────────────────────────────────────────────── */
+  .portada { background: #0f3b47; color: #fff; display: flex; flex-direction: column; }
+  .portada .marca { font-size: 11pt; letter-spacing: .34em; color: #c9a84c; font-weight: 700; }
+  .portada h1 { font-size: 46pt; margin: 30mm 0 4mm; color: #fff; line-height: 1.05; letter-spacing: -.02em; }
+  .portada .lema { font-size: 16pt; color: #a9c6d0; max-width: 125mm; line-height: 1.45; }
+  .portada .regla { width: 30mm; height: 4px; background: #c9a84c; margin: 10mm 0; }
+  .portada .puntos { margin-top: auto; display: flex; gap: 6mm; }
+  .portada .punto { flex: 1; border-top: 2px solid rgba(201,168,76,.5); padding-top: 4mm; }
+  .portada .punto b { display: block; color: #c9a84c; font-size: 13pt; margin-bottom: 1mm; }
+  .portada .punto span { font-size: 9.5pt; color: #b9d0d8; line-height: 1.4; display: block; }
+
+  h2 { color: #0f3b47; font-size: 21pt; margin: 0 0 3mm; letter-spacing: -.01em; }
+  h2 .acento { color: #c9a84c; }
+  .entradilla { font-size: 11.5pt; color: #45636f; margin: 0 0 7mm; max-width: 150mm; }
+
+  .bloque { display: flex; gap: 7mm; margin-bottom: 6mm; break-inside: avoid; align-items: center; }
+  .bloque .texto { flex: 1; }
+  .bloque .texto h3 { font-size: 13pt; color: #14596a; margin: 0 0 2mm; }
+  .bloque .texto p { margin: 0; font-size: 10.3pt; color: #2d4652; }
+  .bloque .foto { width: 72mm; flex-shrink: 0; }
+  /* Las capturas son pantallas largas; se recortan por arriba para que cada
+     bloque ocupe lo mismo y la hoja no se desborde. */
+  .bloque .foto img {
+    width: 100%; height: 52mm; object-fit: cover; object-position: top center;
+    display: block; border: 1px solid #ccd7dc; border-radius: 5px;
+  }
+  .bloque.invertido { flex-direction: row-reverse; }
+
+  .rejilla { display: flex; flex-wrap: wrap; gap: 5mm; margin: 6mm 0; }
+  .tarjeta {
+    width: calc(50% - 2.5mm); border: 1px solid #d3dee2; border-radius: 7px;
+    padding: 5mm 6mm; background: #f7fafb; break-inside: avoid;
+  }
+  .tarjeta b { display: block; color: #0f3b47; font-size: 11.5pt; margin-bottom: 1.5mm; }
+  .tarjeta span { font-size: 9.8pt; color: #4a6b78; line-height: 1.45; display: block; }
+
+  .franja {
+    background: #f1f6f8; border-left: 5px solid #c9a84c; padding: 5mm 6mm;
+    margin: 5mm 0 0; font-size: 10.6pt; color: #1d3a45;
+  }
+  .franja b { color: #0f3b47; }
+
+  .galeria { display: flex; gap: 4mm; margin: 6mm 0; }
+  .galeria figure { margin: 0; flex: 1; }
+  .galeria img { width: 100%; height: 62mm; object-fit: cover; object-position: top center; display: block; border: 1px solid #ccd7dc; border-radius: 5px; }
+  .galeria figcaption { font-size: 8.6pt; color: #5a7480; margin-top: 2mm; line-height: 1.35; }
+
+  .cierre { background: #0f3b47; color: #fff; display: flex; flex-direction: column; }
+  .cierre h2 { color: #fff; font-size: 26pt; }
+  .cierre .entradilla { color: #a9c6d0; font-size: 12pt; }
+  .pasos { margin: 8mm 0; }
+  .paso { display: flex; gap: 5mm; margin-bottom: 6mm; align-items: flex-start; }
+  .paso .num {
+    width: 11mm; height: 11mm; flex-shrink: 0; border-radius: 50%;
+    border: 2px solid #c9a84c; color: #c9a84c; font-size: 14pt; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .paso .que b { display: block; font-size: 12.5pt; color: #fff; margin-bottom: 1mm; }
+  .paso .que span { font-size: 10.2pt; color: #b9d0d8; }
+  .contacto { margin-top: auto; border-top: 2px solid rgba(201,168,76,.5); padding-top: 6mm; }
+  .contacto .web { font-size: 15pt; color: #c9a84c; font-weight: 700; }
+  .contacto .linea { font-size: 10.5pt; color: #b9d0d8; margin-top: 2mm; }
+  .hueco { color: #90b2bf; }   /* medido: 5.4:1 sobre el fondo oscuro */
+</style>
+</head>
+<body>
+
+<!-- ─── 1. Portada ──────────────────────────────────────────── -->
+<div class="hoja portada">
+  <div class="marca">VALERA REAL ESTATE</div>
+  <h1>Valera<br>App</h1>
+  <div class="regla"></div>
+  <div class="lema">
+    El inventario, tus clientes y tu agenda en la misma pantalla.<br>
+    Para vender casas, no para capturar datos.
+  </div>
+  <div class="puntos">
+    <div class="punto"><b>2,716</b><span>propiedades disponibles, con fotos, medidas y ubicación</span></div>
+    <div class="punto"><b>Un link</b><span>lo que le mandas al cliente se abre sin instalar nada</span></div>
+    <div class="punto"><b>ES / EN</b><span>la ficha completa, en los dos idiomas</span></div>
+    <div class="punto"><b>Móvil y web</b><span>la misma información en el celular y en la compu</span></div>
+  </div>
+</div>
+
+<!-- ─── 2. Qué resuelve ─────────────────────────────────────── -->
+<div class="hoja">
+  <h2>El día de un asesor, <span class="acento">sin las tres horas perdidas</span></h2>
+  <p class="entradilla">
+    No es un sistema más que llenar. Es la herramienta con la que ya trabajas
+    —el catálogo, el WhatsApp, la libreta de citas— puesta en un solo lugar.
+  </p>
+
+  <div class="bloque">
+    <div class="texto">
+      <h3>Encuentras la propiedad en segundos</h3>
+      <p>Buscas por colonia, por precio —escribes <em>2,5</em> y te trae lo que
+      ronda los dos y medio—, por recámaras o por lo que el cliente acaba de
+      decirte en el teléfono. Sin pedirle el catálogo a nadie y sin esperar a
+      que alguien te lo mande.</p>
+    </div>
+    <div class="foto"><img src="caps-pub-jpg/pub-catalogo.jpg" alt="Catálogo"></div>
+  </div>
+
+  <div class="bloque invertido">
+    <div class="texto">
+      <h3>La mandas y se ve profesional</h3>
+      <p>Un enlace con fotos grandes, precio, medidas y mapa, que tu cliente
+      abre en su teléfono sin instalar nada. O el PDF, si lo prefiere impreso.
+      Y en inglés con un toque, para el cliente extranjero.</p>
+    </div>
+    <div class="foto"><img src="caps-pub-jpg/pub-ficha-cliente.jpg" alt="Ficha del cliente"></div>
+  </div>
+
+  <div class="bloque">
+    <div class="texto">
+      <h3>No se te cae ningún cliente</h3>
+      <p>Cada persona queda con su presupuesto, su zona y su etapa. La app te
+      pone enfrente a quién llevas días sin contactar, con los días contados.
+      Lo que se olvida no es el cliente: es la llamada de seguimiento.</p>
+    </div>
+    <div class="foto"><img src="caps-pub-jpg/pub-crm.jpg" alt="Clientes"></div>
+  </div>
+
+  <div class="franja">
+    <b>Lo que cambia de verdad:</b> cuando tu cliente abre la selección que le
+    mandaste y marca corazones, <b>tú lo ves</b>. La siguiente llamada empieza
+    por "vi que te gustó la de Zen Life", no por "¿qué te parecieron?".
+  </div>
+</div>
+
+<!-- ─── 3. Lo que incluye ───────────────────────────────────── -->
+<div class="hoja">
+  <h2>Lo que incluye</h2>
+  <p class="entradilla">
+    Todo viene de fábrica. No hay módulos aparte ni cosas que se contraten
+    después.
+  </p>
+
+  <div class="rejilla">
+    <div class="tarjeta">
+      <b>Catálogo completo</b>
+      <span>Miles de propiedades con fotos, precio, medidas, descripción y
+      ubicación exacta en el mapa. Buscable por lo que sea.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Fichas para compartir</b>
+      <span>Link o PDF, en español o inglés, con tu nombre y tu teléfono. Lo
+      que recibe tu cliente se ve igual de bien en cualquier teléfono.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Selecciones de propiedades</b>
+      <span>Cinco opciones en un solo enlace, y el aviso de cuáles abrió y
+      cuáles le gustaron.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Clientes y seguimiento</b>
+      <span>Etapas, notas, historial, recordatorios y mensajes ya redactados
+      para WhatsApp.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Asistente automático</b>
+      <span>Contesta a quien escribe de madrugada, pregunta zona, presupuesto y
+      recámaras, y te deja al interesado capturado.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Agenda y recordatorios</b>
+      <span>Las citas en calendario, lista o tablero. Aviso antes de cada una y
+      registro de cómo salió.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Tu día, de un vistazo</b>
+      <span>Qué tienes hoy y a quién llevas semanas sin hablarle, en la misma
+      pantalla.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Capacitación incluida</b>
+      <span>Cursos de venta y de uso de la app, con video, avance y constancia,
+      dentro de la misma aplicación.</span>
+    </div>
+  </div>
+
+  <div class="galeria">
+    <figure>
+      <img src="caps-pub-jpg/pub-mi-dia.jpg" alt="Mi día">
+      <figcaption><b>Tu día.</b> Pendientes de hoy y clientes enfriándose.</figcaption>
+    </figure>
+    <figure>
+      <img src="caps-pub-jpg/pub-coleccion-cliente.jpg" alt="Colección">
+      <figcaption><b>La selección.</b> Lo que abre tu cliente con un solo link.</figcaption>
+    </figure>
+    <figure>
+      <img src="caps-pub-jpg/pub-university.jpg" alt="Cursos">
+      <figcaption><b>Capacitación.</b> Cursos dentro de la app.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<!-- ─── 4. Cómo empezar ─────────────────────────────────────── -->
+<div class="hoja cierre">
+  <h2>Empezar toma una tarde</h2>
+  <p class="entradilla">
+    No hay instalación en servidores, ni migración, ni capacitación de una
+    semana. Se entra con un correo y una contraseña.
+  </p>
+
+  <div class="pasos">
+    <div class="paso">
+      <div class="num">1</div>
+      <div class="que">
+        <b>Nos dices quiénes van a entrar</b>
+        <span>Nosotros creamos las cuentas. Cada quien recibe su correo y su
+        contraseña.</span>
+      </div>
+    </div>
+    <div class="paso">
+      <div class="num">2</div>
+      <div class="que">
+        <b>Instalan la app</b>
+        <span>Desde la tienda del teléfono, o se abre en la computadora con la
+        misma cuenta. Son cinco minutos.</span>
+      </div>
+    </div>
+    <div class="paso">
+      <div class="num">3</div>
+      <div class="que">
+        <b>El primer día ya se trabaja</b>
+        <span>El catálogo está lleno desde el minuto uno. El curso
+        <em>Conoce Valera App</em> dura cinco minutos y cubre lo demás.</span>
+      </div>
+    </div>
+    <div class="paso">
+      <div class="num">4</div>
+      <div class="que">
+        <b>Vas cargando tus clientes</b>
+        <span>Conforme los atiendes, no en un fin de semana de captura. En dos
+        semanas la lista está viva.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="contacto">
+    <div class="web">valerarealestate.com</div>
+    <div class="linea">
+      Para una demostración o para abrir cuentas:
+      <span class="hueco">[teléfono de contacto]</span> ·
+      <span class="hueco">[correo de contacto]</span>
+    </div>
+    <div class="linea" style="margin-top:4mm;font-size:9pt">
+      Las capturas de este documento son de la aplicación real. Los nombres y
+      teléfonos que aparecen en ellas son de ejemplo.
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

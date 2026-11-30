@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Valera App — Guía de uso</title>
+<style>
+  @page { size: A4; margin: 17mm 15mm 20mm 15mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #16222c; font-size: 10.8pt; line-height: 1.58; margin: 0;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  h1, h2, h3, h4 { color: #0f3b47; line-height: 1.25; margin: 0 0 .4em; }
+  h1 { font-size: 23pt; letter-spacing: -.01em; }
+  h2 { font-size: 16pt; margin-top: 0; padding: 0 0 6px; border-bottom: 2.5px solid #c9a84c; }
+  h3 { font-size: 12.5pt; margin-top: 1.5em; color: #14596a; }
+  p { margin: 0 0 .7em; }
+  ul, ol { margin: 0 0 .8em; padding-left: 1.15em; }
+  li { margin-bottom: .3em; }
+  strong { color: #0f3b47; }
+
+  section.cap { break-before: page; }
+
+  figure { margin: 14px 0 18px; break-inside: avoid; }
+  figure img { width: 100%; display: block; border: 1px solid #ccd7dc; border-radius: 6px; }
+  figcaption { font-size: 8.8pt; color: #5a7480; margin-top: 5px; line-height: 1.4; }
+  figcaption b { color: #0f3b47; }
+
+  .nota, .ojo {
+    border-left: 4px solid #1a6470; background: #f1f6f8; padding: 9px 12px;
+    margin: 12px 0; font-size: 10pt; break-inside: avoid;
+  }
+  .ojo { border-left-color: #c9742c; background: #fdf5ec; }
+
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: 9.6pt; }
+  th, td { border: 1px solid #d3dee2; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #e9f0f2; color: #0f3b47; font-weight: 700; }
+  tr:nth-child(even) td { background: #f7fafb; }
+
+  .portada {
+    height: 258mm; display: flex; flex-direction: column; justify-content: center;
+    text-align: center; break-after: page;
+  }
+  .portada .marca { font-size: 12pt; letter-spacing: .32em; color: #c9a84c; font-weight: 700; }
+  .portada h1 { font-size: 40pt; margin: 14px 0 6px; }
+  .portada .sub { font-size: 14pt; color: #4a6b78; margin-bottom: 36px; }
+  .portada .cifras {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px;
+    margin: 0 auto; max-width: 150mm;
+  }
+  .portada .cifra {
+    border: 1px solid #d3dee2; border-radius: 8px; padding: 9px 14px; min-width: 40mm;
+    background: #f7fafb;
+  }
+  .portada .cifra b { display: block; font-size: 15pt; color: #0f3b47; }
+  .portada .cifra span { font-size: 8.8pt; color: #5a7480; }
+  .portada .pie { margin-top: 40px; font-size: 9.5pt; color: #5a7480; }
+
+  .indice { break-after: page; }
+  .indice ol { font-size: 11pt; padding-left: 1.4em; }
+  .indice ol li { margin-bottom: .45em; }
+  .indice ol li span { color: #5a7480; font-size: 9.4pt; display: block; }
+</style>
+</head>
+<body>
+
+<div class="portada">
+  <div class="marca">VALERA REAL ESTATE</div>
+  <h1>Valera App</h1>
+  <div class="sub">Guía de uso: qué hace y cómo se usa</div>
+  <div class="cifras">
+    <div class="cifra"><b>2,716</b><span>propiedades disponibles</span></div>
+    <div class="cifra"><b>3 estados</b><span>Querétaro, Monterrey, Puebla</span></div>
+    <div class="cifra"><b>Español e inglés</b><span>la ficha, en los dos</span></div>
+    <div class="cifra"><b>Celular y compu</b><span>la misma app en las dos</span></div>
+  </div>
+  <div class="pie">
+    Guía de uso · noviembre de 2026<br>
+    Las capturas son de la aplicación real. Los nombres y teléfonos que aparecen
+    en ellas son de ejemplo: ningún dato de un cliente real sale en este documento.
+  </div>
+</div>
+
+<div class="indice">
+  <h2>Lo que vas a encontrar</h2>
+  <ol>
+    <li>Qué es Valera App <span>Para qué sirve y qué te resuelve</span></li>
+    <li>Entrar <span>Tu cuenta, el celular y la computadora</span></li>
+    <li>El catálogo <span>Buscar, filtrar y encontrar la propiedad</span></li>
+    <li>La ficha de una propiedad <span>Todo lo que necesitas saber de una casa</span></li>
+    <li>Mandársela a tu cliente <span>Un link, un PDF o una selección completa</span></li>
+    <li>Tus clientes <span>Dónde va cada quien y qué sigue con él</span></li>
+    <li>Los mensajes <span>WhatsApp y el asistente que atiende de madrugada</span></li>
+    <li>Tus citas y tu día <span>Qué tienes hoy y qué no puedes olvidar</span></li>
+    <li>Capacitación <span>Cursos dentro de la misma app</span></li>
+    <li>Tu perfil <span>Tus datos y cómo se ve tu cuenta</span></li>
+    <li>Preguntas frecuentes <span>Lo que casi todos preguntan la primera semana</span></li>
+  </ol>
+</div>
+
+<section class="cap">
+<h2>1 · Qué es Valera App</h2>
+
+<p>Valera App es la herramienta de trabajo de un asesor inmobiliario, en una sola
+pantalla. Reúne tres cosas que normalmente viven separadas —el inventario de
+propiedades, la lista de clientes y la agenda— y las conecta entre sí.</p>
+
+<p>En la práctica resuelve cuatro problemas de todos los días:</p>
+
+<ul>
+  <li><strong>Encontrar la propiedad.</strong> Miles de propiedades con fotos,
+    precio, medidas y ubicación, buscables por precio, zona, recámaras o
+    palabra suelta. Sin pedirle el catálogo a nadie.</li>
+  <li><strong>Mandársela al cliente sin quedar mal.</strong> Cada propiedad
+    tiene una ficha presentable que se comparte como link o como PDF, en
+    español o en inglés, y sin logos ajenos.</li>
+  <li><strong>No perder al cliente.</strong> Cada persona que te contacta queda
+    registrada con su presupuesto, su zona y en qué punto va. La app te avisa
+    a quién llevas días sin contactar.</li>
+  <li><strong>Llegar a la cita con todo listo.</strong> Las citas, los
+    recordatorios y el recorrido del día viven en el mismo lugar.</li>
+</ul>
+
+<div class="nota">
+<strong>Funciona en el celular y en la computadora.</strong> Es la misma
+aplicación y la misma información: lo que capturas en el teléfono entre citas
+ya está en la compu cuando llegas a la oficina.
+</div>
+
+<h3>Cómo está organizada</h3>
+
+<p>Abajo de la pantalla hay una barra fija con seis botones. Esa barra es el
+mapa completo de la app: todo lo demás cuelga de ahí.</p>
+
+<table>
+  <tr><th>Botón</th><th>Para qué es</th></tr>
+  <tr><td><strong>Propiedades</strong></td><td>El catálogo. Es la pantalla con la que abre la app.</td></tr>
+  <tr><td><strong>Clientes</strong></td><td>Tu lista de clientes y en qué va cada uno.</td></tr>
+  <tr><td><strong>Citas</strong></td><td>Lo que tienes agendado, en calendario o en lista.</td></tr>
+  <tr><td><strong>Asesor</strong></td><td>Tu resumen del día y tus números.</td></tr>
+  <tr><td><strong>Avisos</strong></td><td>Lo que la app quiere decirte. El globo rojo es lo sin leer.</td></tr>
+  <tr><td><strong>Perfil</strong></td><td>Tus datos, tu foto y los ajustes.</td></tr>
+</table>
+</section>
+
+<section class="cap">
+<h2>2 · Entrar</h2>
+
+<p>La cuenta te la crea quien te dio el acceso: llega con un correo y una
+contraseña. No hay registro abierto —nadie entra por su cuenta— y por eso lo
+que ves adentro ya está ajustado a lo que te toca ver.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-login.jpg" alt="Pantalla de inicio de sesión">
+  <figcaption><b>La entrada.</b> Correo y contraseña. Si te equivocas tres veces,
+  mejor pide que te la reinicien: la app no te deja entrar "más o menos".</figcaption>
+</figure>
+
+<h3>En el celular</h3>
+<p>La app se instala desde la tienda de tu teléfono y se abre como cualquier
+otra. La primera vez te va a pedir permiso para mandarte avisos: <strong>dile
+que sí</strong>. Sin ese permiso no te llegan los recordatorios de citas ni los
+avisos de clientes nuevos, que es media app.</p>
+
+<h3>En la computadora</h3>
+<p>Se abre en el navegador con la misma cuenta. Es cómoda para capturar
+propiedades, escribir notas largas o revisar varios clientes seguidos.</p>
+
+<div class="ojo">
+<strong>Una sola sesión, varios aparatos.</strong> Puedes estar dentro en el
+teléfono y en la compu al mismo tiempo. Entrar en uno no te saca del otro.
+</div>
+
+<h3>Si se te olvida la contraseña</h3>
+<p>Pídele a quien administra tu cuenta que te la reinicie. Te va a dar una
+nueva y la puedes cambiar desde tu perfil cuando entres.</p>
+</section>
+
+<section class="cap">
+<h2>3 · El catálogo</h2>
+
+<p>Es la pantalla con la que abre la app, y la que más vas a usar. Arriba dice
+cuántas propiedades hay disponibles en este momento.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-catalogo.jpg" alt="Catálogo de propiedades">
+  <figcaption><b>El catálogo.</b> Cada tarjeta trae foto, código, precio,
+  recámaras, baños y metros. El listón rojo marca las propiedades destacadas.</figcaption>
+</figure>
+
+<h3>Buscar</h3>
+<p>La barra de arriba busca por lo que sea: una colonia, un fraccionamiento, un
+código de propiedad o <strong>un precio</strong>. Escribir <em>2,5</em> te trae
+lo que ronda los dos millones y medio; escribir <em>Juriquilla</em> te trae
+todo lo de esa zona.</p>
+
+<h3>Filtrar</h3>
+<p>Debajo hay botones para acotar sin escribir nada:</p>
+<ul>
+  <li><strong>Venta</strong> y <strong>Renta</strong>, para quedarte con una de las dos.</li>
+  <li><strong>Nuevas</strong>, lo que entró al catálogo hace poco.</li>
+  <li><strong>Exclusivas</strong> y <strong>Destacadas</strong>, lo que conviene enseñar primero.</li>
+  <li><strong>Querétaro / Otros estados / Todas</strong>, por si trabajas fuera.</li>
+  <li><strong>Filtros</strong>, para afinar por recámaras, baños, estacionamientos,
+    metros o un rango de precio exacto.</li>
+</ul>
+
+<h3>Por zona y en el mapa</h3>
+<p>Si tu cliente te dice "quiero por el sur" y no un precio, el botón
+<strong>Zonas</strong> te deja entrar por colonia o fraccionamiento y ver cuántas
+propiedades hay en cada uno. También hay vista de mapa, para cuando lo que
+importa es qué tan lejos queda del trabajo o de la escuela.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-zonas.jpg" alt="Propiedades agrupadas por zona">
+  <figcaption><b>Por zona.</b> Entras por dónde, no por cuánto. Útil cuando el
+  cliente conoce la ciudad mejor que los precios.</figcaption>
+</figure>
+</section>
+
+<section class="cap">
+<h2>4 · La ficha de una propiedad</h2>
+
+<p>Al tocar una tarjeta se abre la ficha completa. Ahí está todo lo que
+necesitas para contestar sin tener que llamar a nadie.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-ficha.jpg" alt="Ficha de una propiedad">
+  <figcaption><b>La ficha.</b> Galería de fotos, precio, dirección,
+  características y descripción. Arriba a la derecha, el botón para compartir.</figcaption>
+</figure>
+
+<p>Lo que trae, en orden:</p>
+<ul>
+  <li><strong>Las fotos</strong>, todas, pasándolas de lado. El contador de la
+    esquina te dice cuántas hay.</li>
+  <li><strong>El código</strong> (por ejemplo <em>VR-2785</em>). Es el nombre
+    corto de la propiedad: sirve para buscarla después o para mencionarla por
+    teléfono sin describir la casa entera.</li>
+  <li><strong>El precio y la dirección.</strong></li>
+  <li><strong>Las características:</strong> recámaras, baños completos y medios,
+    metros de construcción, metros de terreno y estacionamientos.</li>
+  <li><strong>La descripción</strong>, con botón para copiarla tal cual.</li>
+  <li><strong>El mapa</strong>, con el punto exacto y un enlace para abrirlo en
+    Google Maps.</li>
+</ul>
+
+<div class="nota">
+<strong>Los botones de contacto</strong> de la ficha te conectan directo por
+WhatsApp o por llamada, sin salir de la app y sin copiar el número a mano.
+</div>
+</section>
+
+<section class="cap">
+<h2>5 · Mandársela a tu cliente</h2>
+
+<p>Aquí está la diferencia entre mandar diez fotos sueltas por WhatsApp y mandar
+algo que se ve profesional. Hay tres formas, de menor a mayor.</p>
+
+<h3>Una propiedad: el link</h3>
+<p>El botón de compartir de la ficha te da un enlace. Tu cliente lo abre en su
+teléfono sin instalar nada y sin cuenta: ve las fotos grandes, el precio, las
+medidas y el mapa. Esto es lo que recibe:</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-ficha-cliente.jpg" alt="La ficha como la ve el cliente">
+  <figcaption><b>Lo que le llega a tu cliente.</b> La misma propiedad,
+  presentada para alguien que no trabaja en bienes raíces. Arriba a la izquierda
+  puede cambiar la ficha a <b>inglés</b> con un toque.</figcaption>
+</figure>
+
+<div class="nota">
+<strong>En inglés.</strong> La ficha se traduce completa —descripción incluida—
+con el botón <strong>EN</strong>. Sirve para el cliente extranjero sin que tengas
+que redactar nada aparte.
+</div>
+
+<h3>Una propiedad: el PDF</h3>
+<p>Desde la misma ficha puedes bajarla como documento para imprimirla o
+adjuntarla en un correo. Mismo contenido, en papel.</p>
+
+<h3>Varias propiedades: la colección</h3>
+<p>Cuando ya hablaste con el cliente y tienes cinco o seis opciones para él, no
+le mandes seis links. Arma una <strong>colección</strong>: eliges las propiedades,
+le pones nombre y mandas <strong>un solo enlace</strong>.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-colecciones.jpg" alt="Pantalla de colecciones">
+  <figcaption><b>Armar la selección.</b> Se crea con un botón, se le agregan
+  propiedades desde el catálogo y queda guardada para reusarla.</figcaption>
+</figure>
+
+<figure>
+  <img src="caps-pub-jpg/pub-coleccion-cliente.jpg" alt="La colección como la ve el cliente">
+  <figcaption><b>Lo que abre el cliente.</b> Las opciones, una debajo de otra,
+  con un corazón en cada una.</figcaption>
+</figure>
+
+<div class="ojo">
+<strong>Y aquí está lo bueno:</strong> cuando tu cliente marca corazones, tú lo
+ves. Sabes cuáles abrió y cuáles le gustaron <em>antes</em> de llamarle, así que
+la llamada empieza por "vi que te gustó la de Zen Life" y no por "¿qué te
+parecieron?".
+</div>
+</section>
+
+<section class="cap">
+<h2>6 · Tus clientes</h2>
+
+<p>El botón <strong>Clientes</strong> es tu lista de trabajo. Cada persona que te
+contacta se registra una vez y después todo lo que pase con ella se queda
+pegado a su ficha.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-crm.jpg" alt="Lista de clientes">
+  <figcaption><b>Tus clientes.</b> Cada tarjeta trae el nombre, el teléfono, en
+  qué etapa va, hace cuánto que no lo contactas y cuatro botones para actuar sin
+  entrar a la ficha: WhatsApp, llamar, editar y asistente.</figcaption>
+</figure>
+
+<h3>Dar de alta a alguien</h3>
+<p>Con el botón <strong>+</strong>. Lo primero que pregunta es si es de
+<strong>venta</strong>, de <strong>renta</strong> o de
+<strong>captación</strong> —alguien que quiere vender su casa—, porque de eso
+depende lo que te pregunta después.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-cliente-nuevo.jpg" alt="Alta de un cliente nuevo">
+  <figcaption><b>Alta de cliente.</b> Empieza por el tipo de operación. Lo
+  mínimo es nombre y teléfono; lo demás se puede completar luego.</figcaption>
+</figure>
+
+<h3>La ficha del cliente</h3>
+
+<figure>
+  <img src="caps-pub-jpg/pub-cliente.jpg" alt="Ficha de un cliente">
+  <figcaption><b>Un cliente por dentro.</b> Sus datos, su etapa, los mensajes
+  rápidos, los recordatorios y el historial de todo lo que ha pasado.</figcaption>
+</figure>
+
+<p>En la ficha tienes:</p>
+<ul>
+  <li><strong>Sus datos:</strong> teléfono, zona que busca, presupuesto y de
+    dónde salió el contacto.</li>
+  <li><strong>La etapa.</strong> De "por perfilar" hasta "apartó o compró". Se
+    cambia con un toque y es lo que te dice, de un vistazo, qué sigue.</li>
+  <li><strong>Mensajes rápidos:</strong> textos ya redactados para recordar una
+    cita, compartir una propiedad, reagendar o dar seguimiento después de la
+    visita. Se mandan por WhatsApp con el nombre del cliente ya puesto.</li>
+  <li><strong>Recordatorios:</strong> "háblale el jueves". La app te avisa.</li>
+  <li><strong>Historial:</strong> cada llamada, cada visita y cada nota, con
+    su fecha. Si alguien más tiene que atenderlo un día, lo entiende en dos
+    minutos.</li>
+</ul>
+
+<div class="ojo">
+<strong>Escribe las notas.</strong> Es el único trabajo extra que pide la app, y
+es el que hace que todo lo demás sirva. Una nota de diez palabras —"no quiere
+planta alta, le urge antes de marzo"— vale más que acordarse.
+</div>
+</section>
+
+<section class="cap">
+<h2>7 · Los mensajes</h2>
+
+<p>La app lleva un registro de las conversaciones de WhatsApp con tus
+interesados, y tiene un <strong>asistente automático</strong> que contesta
+cuando tú no puedes.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-chats.jpg" alt="Chats de WhatsApp">
+  <figcaption><b>Los chats.</b> Cada conversación con lo último que se dijo y
+  hace cuánto. Las de arriba son las que esperan respuesta.</figcaption>
+</figure>
+
+<h3>El asistente</h3>
+<p>Cuando alguien escribe a las once de la noche, el asistente le contesta de
+inmediato y le hace las tres preguntas de siempre: <strong>qué zona</strong>,
+<strong>qué presupuesto</strong> y <strong>cuántas recámaras</strong>. Guarda las
+respuestas y te deja al interesado en tu lista de clientes, ya con sus datos.</p>
+
+<p>Al día siguiente no empiezas de cero: abres el cliente y ya sabes que busca
+zona sur, entre uno y uno y medio, de dos recámaras. La llamada es otra.</p>
+
+<div class="nota">
+<strong>El asistente no cierra ventas, abre puertas.</strong> Pregunta, anota y
+avisa. Quien contesta de verdad eres tú, pero llegas con el terreno medido.
+</div>
+</section>
+
+<section class="cap">
+<h2>8 · Tus citas y tu día</h2>
+
+<h3>Las citas</h3>
+<p>En <strong>Citas</strong> está lo que tienes agendado. Se puede ver de cuatro
+maneras —calendario, lista, tablero o tabla—, según prefieras.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-citas.jpg" alt="Pantalla de citas">
+  <figcaption><b>Tus citas.</b> Cuando te asignan una, aparece en "Por atender".
+  Al terminarla registras qué pasó y eso se queda en el historial del cliente.</figcaption>
+</figure>
+
+<p>Antes de cada cita la app te manda un recordatorio al teléfono. Después de la
+cita te pregunta cómo te fue: con contestar en diez segundos, el seguimiento
+del cliente queda al día solo.</p>
+
+<h3>Tu día</h3>
+
+<figure>
+  <img src="caps-pub-jpg/pub-mi-dia.jpg" alt="Resumen del día">
+  <figcaption><b>Mi día.</b> Lo que tienes hoy y, abajo, a quién llevas días sin
+  contactar —con cuántos días exactos—.</figcaption>
+</figure>
+
+<p>Esta pantalla es la que conviene abrir en la mañana. En una sola vista:
+cuántos recordatorios tienes hoy, cuántos clientes llevan demasiado tiempo sin
+que les hables, y accesos directos para publicar o para ir a tu lista.</p>
+
+<div class="ojo">
+<strong>"Clientes sin contacto" es la lista que más dinero vale.</strong> No son
+clientes perdidos: son clientes a los que nadie les ha hablado en semanas. La
+app te los pone enfrente ordenados por el tiempo que llevan esperando.
+</div>
+
+<h3>Lo que te avisa la app</h3>
+<p>En el botón de <strong>Avisos</strong> llega lo que tienes que saber: una cita
+que se acerca, un cliente nuevo que entró por tu link, una propiedad que acaba
+de sumarse al catálogo, un interesado sin atender. El globo rojo marca lo que no
+has leído.</p>
+</section>
+
+<section class="cap">
+<h2>9 · Capacitación</h2>
+
+<p>Dentro de la misma app hay una sección de cursos. No es un enlace a otro
+lado: se ve ahí, con sus videos y sus ejercicios.</p>
+
+<figure>
+  <img src="caps-pub-jpg/pub-university.jpg" alt="Sección de cursos">
+  <figcaption><b>Valera University.</b> Los cursos disponibles, cuántas lecciones
+  tiene cada uno, cuánto dura y por dónde vas.</figcaption>
+</figure>
+
+<p>Los cursos son de dos tipos: los de <strong>oficio</strong> —cómo perfilar a
+un cliente, cómo manejar una objeción, cómo cerrar— y los de
+<strong>herramienta</strong>, que enseñan a usar la app misma. Cada lección
+marca tu avance, y al terminar un curso queda tu constancia.</p>
+
+<div class="nota">
+Si vas empezando, el curso <strong>Conoce Valera App</strong> dura unos cinco
+minutos y te ahorra la primera semana de preguntas.
+</div>
+</section>
+
+<section class="cap">
+<h2>10 · Tu perfil</h2>
+
+<figure>
+  <img src="caps-pub-jpg/pub-perfil.jpg" alt="Pantalla de perfil">
+  <figcaption><b>Tu perfil.</b> Tus datos de contacto, tu foto y los ajustes de
+  la aplicación.</figcaption>
+</figure>
+
+<p>Aquí pones tu nombre y tu teléfono —los que aparecen cuando compartes una
+propiedad—, eliges tu foto o un avatar, y ajustas cómo se ve la app: modo claro
+u oscuro y tamaño de letra.</p>
+
+<p>Más abajo están los ajustes de avisos, la opción de cambiar tu contraseña y el
+botón para cerrar sesión.</p>
+
+<div class="ojo">
+<strong>Pon tu teléfono bien.</strong> Es el número que le llega a tu cliente
+cuando le compartes una propiedad. Si está mal, el cliente le marca a nadie.
+</div>
+</section>
+
+<section class="cap">
+<h2>11 · Preguntas frecuentes</h2>
+
+<h3>¿Necesito internet todo el tiempo?</h3>
+<p>Sí, para cargar fotos y traer información nueva. Lo que ya abriste se queda un
+rato en el teléfono, pero cuenta con señal para trabajar.</p>
+
+<h3>¿Mi cliente necesita instalar algo para ver lo que le mando?</h3>
+<p>No. Los links se abren en el navegador de cualquier teléfono, sin cuenta y sin
+instalar nada.</p>
+
+<h3>¿Puedo trabajar desde la computadora?</h3>
+<p>Sí, con la misma cuenta y la misma información. Mucha gente captura en la compu
+y consulta en el celular.</p>
+
+<h3>¿Qué pasa si registro dos veces al mismo cliente?</h3>
+<p>La app detecta que el teléfono ya existe y te avisa, para que no acabes con la
+misma persona duplicada en dos fichas.</p>
+
+<h3>¿Se puede ver una propiedad en inglés?</h3>
+<p>Sí. En la ficha que recibe el cliente hay un botón <strong>EN</strong> que
+traduce todo, descripción incluida.</p>
+
+<h3>¿Y si me cambian de teléfono?</h3>
+<p>Instalas la app, entras con tu correo y tu contraseña, y está todo. Nada vive
+en el aparato.</p>
+
+<h3>¿Quién ve mis clientes?</h3>
+<p>Tus clientes son tuyos. Quien coordina tu equipo ve los suyos y los de su
+gente, para poder apoyarte cuando haga falta; nadie de fuera de tu organización
+los ve.</p>
+
+<div class="nota" style="margin-top:28px">
+<strong>Si algo no te cuadra</strong>, pregúntale a quien te dio el acceso antes
+de inventar un camino. Casi siempre ya existe un botón para eso.
+</div>
+</section>
+
+</body>
+</html>
