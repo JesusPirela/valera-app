@@ -1694,6 +1694,19 @@ export default function ProspectadorPropiedades() {
 
   const filtrosHeader = (
     <View>
+      {/* Publicar — para una cuenta aliada es LA acción de esta pantalla
+          (su catálogo empieza vacío), así que va arriba de los demás filtros
+          y de mayor tamaño, no escondida de chiquita ni como un FAB discreto. */}
+      {esAliado(queryData?.rol) && (
+        <TouchableOpacity
+          style={styles.publicarBar}
+          onPress={() => router.push('/(prospectador)/nueva-propiedad-aliado' as any)}
+          activeOpacity={0.88}
+        >
+          <Ionicons name="add-circle" size={22} color="#fff" />
+          <Text style={styles.publicarBarTxt}>Publicar propiedad</Text>
+        </TouchableOpacity>
+      )}
       <View style={[styles.quickFiltersRow, { backgroundColor: darkMode ? '#0f1e2d' : '#eef2f4' }]}>
         {([
           { key: 'venta',      label: 'Venta',      icon: 'home'      as const, activo: filtroOperacion === 'venta', onPress: () => setFiltroOperacion(filtroOperacion === 'venta' ? null : 'venta') },
@@ -2184,20 +2197,6 @@ export default function ProspectadorPropiedades() {
 
         </View>{/* fin webBody */}
       </View>
-
-      {/* Publicar — para una cuenta aliada es LA acción de esta pantalla
-          (su catálogo empieza vacío), así que va como botón flotante grande,
-          no escondida de chiquita en el header. */}
-      {esAliado(queryData?.rol) && !vistaZonas && (
-        <TouchableOpacity
-          style={styles.publicarFab}
-          onPress={() => router.push('/(prospectador)/nueva-propiedad-aliado' as any)}
-          activeOpacity={0.88}
-        >
-          <Ionicons name="add" size={22} color="#fff" />
-          <Text style={styles.publicarFabTxt}>Publicar</Text>
-        </TouchableOpacity>
-      )}
 
       {/* Botón de ayuda flotante — oculto en la vista de mapa para no tapar
           las flechas del panel de propiedades por ubicación. */}
@@ -2799,26 +2798,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  // Publicar FAB (solo aliado)
-  publicarFab: {
-    position: 'absolute',
-    bottom: 20,
-    right: 66,
+  // Publicar — barra grande arriba de los filtros rápidos (solo aliado)
+  publicarBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderRadius: 28,
+    justifyContent: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingVertical: 14,
+    borderRadius: 12,
     backgroundColor: '#5e35b1',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 8,
-    zIndex: 100,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 5,
+    elevation: 4,
   },
-  publicarFabTxt: { color: '#fff', fontWeight: '800', fontSize: 14.5 },
+  publicarBarTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },
   // Help FAB
   helpFab: {
     position: 'absolute',
