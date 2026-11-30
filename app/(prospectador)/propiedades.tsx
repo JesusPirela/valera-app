@@ -2033,15 +2033,7 @@ export default function ProspectadorPropiedades() {
               {/* Racha siempre a la vista (y celebración al llegar a un hito) */}
               {/* 'Mi día' y la racha son cosas nuestras (gamificación): a una
                   cuenta aliada no se le pintan. */}
-              {esAliado(queryData?.rol) ? (
-                <TouchableOpacity
-                  style={styles.miDiaBtn}
-                  onPress={() => router.push('/(prospectador)/nueva-propiedad-aliado' as any)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.miDiaBtnTxt}>＋ Publicar</Text>
-                </TouchableOpacity>
-              ) : (
+              {esAliado(queryData?.rol) ? null : (
                 <>
                   <TouchableOpacity
                     style={styles.miDiaBtn}
@@ -2192,6 +2184,20 @@ export default function ProspectadorPropiedades() {
 
         </View>{/* fin webBody */}
       </View>
+
+      {/* Publicar — para una cuenta aliada es LA acción de esta pantalla
+          (su catálogo empieza vacío), así que va como botón flotante grande,
+          no escondida de chiquita en el header. */}
+      {esAliado(queryData?.rol) && !vistaZonas && (
+        <TouchableOpacity
+          style={styles.publicarFab}
+          onPress={() => router.push('/(prospectador)/nueva-propiedad-aliado' as any)}
+          activeOpacity={0.88}
+        >
+          <Ionicons name="add" size={22} color="#fff" />
+          <Text style={styles.publicarFabTxt}>Publicar</Text>
+        </TouchableOpacity>
+      )}
 
       {/* Botón de ayuda flotante — oculto en la vista de mapa para no tapar
           las flechas del panel de propiedades por ubicación. */}
@@ -2793,6 +2799,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  // Publicar FAB (solo aliado)
+  publicarFab: {
+    position: 'absolute',
+    bottom: 20,
+    right: 66,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 28,
+    backgroundColor: '#5e35b1',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 8,
+    zIndex: 100,
+  },
+  publicarFabTxt: { color: '#fff', fontWeight: '800', fontSize: 14.5 },
   // Help FAB
   helpFab: {
     position: 'absolute',
