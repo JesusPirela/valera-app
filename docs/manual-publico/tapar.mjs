@@ -31,6 +31,11 @@ export function tapar({ nombres, tels }) {
     ['XP totales', 220],
     ['c/u', 24],
     ['Presupuesto activo en pipeline', 120],
+    // El saludo de los cursos dice el nombre del rol —"¡Hola, Prospectador!"—
+    // y la linea de abajo habla de puntos. Van los dos fuera. No sirve
+    // cambiarlo por texto: el nombre va en su propio nodo, aparte del saludo.
+    ['Sigue aprendiendo y ganando puntos', 140],
+    ['pts', 18],
   ]
   for (const [aguja, tope] of ESCONDER) {
     const hallados = [...document.querySelectorAll('div, span, a')]
@@ -54,6 +59,14 @@ export function tapar({ nombres, tels }) {
       if (!enorme(el) && (el.textContent || '').length <= tope) el.style.display = 'none'
     }
   }
+
+  // ── 1b. Palabras de casa ──────────────────────────────────
+  // La app saluda por el nombre del rol. Ese nombre es vocabulario interno y
+  // no significa nada para quien lee el manual de fuera.
+  const REEMPLAZOS = [
+    [/¡Hola,\s*Prospectador[^!]*!/g, '¡Hola!'],
+    [/¡Hola,\s*Prospectador\s*Plus[^!]*!/g, '¡Hola!'],
+  ]
 
   // ── 2. Nombres ───────────────────────────────────────────────────────────
   const texto = document.body.innerText
@@ -79,6 +92,7 @@ export function tapar({ nombres, tels }) {
     if (!original || !original.trim()) continue
     let t = original
     let aliasUsado = null
+    for (const [re, por] of REEMPLAZOS) t = t.replace(re, por)
 
     if (reNombres) {
       t = t.replace(reNombres, n => { aliasUsado = mapa.get(n) ?? n; return aliasUsado })

@@ -75,6 +75,13 @@ for (const [nombre, ruta, espera] of RUTAS) {
   try {
     await p.goto('http://localhost:8081' + ruta, { waitUntil: 'domcontentloaded' })
     await p.waitForTimeout(espera)
+    // Cerrar el modal de bienvenida si alguno se abrio encima.
+    for (const txt of ['Saltar introducción', 'Entendido', 'Cerrar']) {
+      const btn = p.locator(`text=${txt}`).first()
+      if (await btn.count() && await btn.isVisible().catch(() => false)) {
+        await btn.click().catch(() => {}); await p.waitForTimeout(1200); break
+      }
+    }
     await taparDatos(p, mascara)
     await p.waitForTimeout(400)
     await p.screenshot({ path: `${DIR}/${nombre}.png` })

@@ -77,6 +77,7 @@ VALERA_CORREO=... VALERA_CLAVE=... \
 node docs/manual-publico/1-capturar.mjs          # recorre la app como un asesor
 node docs/manual-publico/2-capturar-cliente.mjs  # lo que ve el cliente, sin sesión
 node docs/manual-publico/3-comprimir.mjs         # PNG → JPEG a 1150 px
+node docs/manual-publico/3b-recortar-brochure.mjs # recorta de verdad las 6 del brochure
 node docs/manual-publico/4-pdf-manual.mjs  <salida.pdf>
 node docs/manual-publico/5-pdf-brochure.mjs <salida.pdf>
 ```
@@ -89,5 +90,9 @@ cosas se revisan antes de dar el PDF por bueno.
 
 - El brochure tiene **dos huecos a propósito**: `[teléfono de contacto]` y
   `[correo de contacto]`. No se inventaron; hay que ponerlos.
+- El brochure usa imágenes **recortadas de verdad**, no con CSS: el PDF
+  incrusta el archivo entero aunque en pantalla solo se vea un trozo, y así
+  pasó de 3.5 MB a 0.4 MB, que es lo que hace la diferencia al mandarlo por
+  correo.
 - Las cifras de portada (2,716 propiedades) son del día que se generó. Si pasan
   meses, vale la pena volver a mirarlas.
