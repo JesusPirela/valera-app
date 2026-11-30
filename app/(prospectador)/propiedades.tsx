@@ -181,13 +181,16 @@ const esExclusiva = (p: {
 // Tarjeta de propiedad memoizada: solo se re-renderiza si cambian SUS datos
 // (veces publicada, estado de toggle, etc.), no en cada tecla de búsqueda.
 const PropiedadCard = memo(function PropiedadCard({
-  item, width, veces, isToggling, destacada, esAdmin, puedeVerBadgeDirecta, primaryColor, acento,
+  item, width, veces, isToggling, destacada, esAdmin, esAliadoCard, puedeVerBadgeDirecta, primaryColor, acento,
   cardBg, cardBorder, isOnline, imgOpts, empresaMatriz, totalPublicadores,
   isNuevaParaTi, isUnlocked, saturada, miLibreDesde, avisoLibre, onAvisarme,
   onOpen, onShare, onPublish, onZoom,
 }: {
   item: Propiedad; width?: number; veces: number; isToggling: boolean
-  destacada: boolean; esAdmin: boolean; puedeVerBadgeDirecta: boolean; primaryColor: string
+  destacada: boolean; esAdmin: boolean
+  /** Una cuenta aliada no publica en nuestras redes: nada de XP/monedas ni del botón. */
+  esAliadoCard: boolean
+  puedeVerBadgeDirecta: boolean; primaryColor: string
   /**
    * El mismo acento, pero aclarado lo justo para LEERSE sobre el fondo de la
    * tarjeta. `primaryColor` sigue siendo el color de relleno (píldora del
@@ -466,7 +469,7 @@ const PropiedadCard = memo(function PropiedadCard({
             </Text>
           </View>
         )}
-        {totalPublicadores < 3 && veces === 0 && !esCerrada(item.estado) && (
+        {!esAliadoCard && totalPublicadores < 3 && veces === 0 && !esCerrada(item.estado) && (
           <View style={styles.primeraVezBadge}>
             <Text style={styles.primeraVezText}>
               {totalPublicadores === 0
@@ -484,6 +487,7 @@ const PropiedadCard = memo(function PropiedadCard({
           >
             <Text style={styles.shareBtnText} maxFontSizeMultiplier={1.2} numberOfLines={1}>🔗 Copiar ficha</Text>
           </TouchableOpacity>
+          {!esAliadoCard && (
           <TouchableOpacity
             style={[
               styles.publicadaBtn,
@@ -545,6 +549,7 @@ const PropiedadCard = memo(function PropiedadCard({
               </Text>
             )}
           </TouchableOpacity>
+          )}
         </View>
       </View>
     </TouchableOpacity>
@@ -1655,6 +1660,7 @@ export default function ProspectadorPropiedades() {
       isToggling={toggling.has(item.id)}
       destacada={!!_estaDestacada(item)}
       esAdmin={esAdmin}
+      esAliadoCard={esAliado(queryData?.rol)}
       puedeVerBadgeDirecta={puedeVerBadgeDirecta}
       primaryColor={primaryColor}
       acento={acento}
@@ -1700,8 +1706,11 @@ export default function ProspectadorPropiedades() {
             { key: 'destacadas', label: 'Destacadas', icon: 'megaphone-outline' as const, activo: filtroDestacada,    onPress: () => setFiltroDestacada(v => !v) },
           ]),
           // Acceso rápido a "Sin publicar" (antes solo estaba escondido en el
-          // panel de filtros avanzados, bajo "Mis propiedades").
-          { key: 'sin_publicar', label: 'Sin publicar', icon: 'cloud-upload-outline' as const, activo: filtroPublicadas === 'sin_publicar', onPress: () => setFiltroPublicadas(filtroPublicadas === 'sin_publicar' ? null : 'sin_publicar') },
+          // panel de filtros avanzados, bajo "Mis propiedades"). No aplica a
+          // un aliado: ese conteo es de publicar en NUESTRAS redes.
+          ...(esAliado(queryData?.rol) ? [] : [
+            { key: 'sin_publicar', label: 'Sin publicar', icon: 'cloud-upload-outline' as const, activo: filtroPublicadas === 'sin_publicar', onPress: () => setFiltroPublicadas(filtroPublicadas === 'sin_publicar' ? null : 'sin_publicar') },
+          ]),
           // El apartado propio de una inmobiliaria aliada. Va PRIMERO entre
           // los suyos porque es lo que vienen a ver.
           ...(esAliado(queryData?.rol) && queryData?.inmobiliariaId ? [
@@ -1807,13 +1816,15 @@ export default function ProspectadorPropiedades() {
               <Text style={[styles.zonasToggleText, { color: '#C2185B' }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>Videos</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity
-            style={[styles.zonasToggle, { borderColor: '#7b5ea7', paddingHorizontal: 9 }]}
-            onPress={() => router.push('/(prospectador)/historial-publicaciones')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="time-outline" size={16} color="#7b5ea7" />
-          </TouchableOpacity>
+          {!esAliado(queryData?.rol) && (
+            <TouchableOpacity
+              style={[styles.zonasToggle, { borderColor: '#7b5ea7', paddingHorizontal: 9 }]}
+              onPress={() => router.push('/(prospectador)/historial-publicaciones')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="time-outline" size={16} color="#7b5ea7" />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.zonasToggle, { borderColor: '#1976D2' }]}
             onPress={() => router.push('/(prospectador)/zonas')}
