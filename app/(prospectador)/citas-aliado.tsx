@@ -36,7 +36,7 @@ const TABLE_COLS = [
 
 type Cita = {
   id: string; cliente_id: string; estado: string; fecha_cita: string | null
-  notas: string | null; propiedad_externa: string | null; responsable_id: string
+  notas: string | null; retro: string | null; propiedad_externa: string | null; responsable_id: string
   updated_at: string
   clientes: { nombre: string; telefono: string | null } | null
   propiedad: { titulo: string } | null
@@ -61,7 +61,37 @@ function iniciales(n: string | null | undefined): string {
 }
 function limpiarTel(t: string | null | undefined): string { return (t ?? '').replace(/[^\d+]/g, '') }
 
-const SELECT_CITA = `id, cliente_id, estado, fecha_cita, notas, propiedad_externa, responsable_id, updated_at,
+// El saludo de WhatsApp cambia según en qué va la cita — mismo criterio que
+// usa (prospectador)/detalle-cliente.tsx con sus "Mensajes rápidos" (uno por
+// escenario), solo que aquí se elige solo, con el estado actual de la cita.
+function mensajeWhatsappCita(estado: string, nombreCliente: string, prop: string | null): string {
+  const nombre = nombreCliente || 'qué tal'
+  const propTxt = prop ? ` de *${prop}*` : ''
+  switch (colDe(estado)) {
+    case 'realizada':
+      return `Hola ${nombre}, gracias por tomarse el tiempo de ver la propiedad${propTxt}. ¿Qué le pareció? Quedo a sus órdenes para cualquier duda.`
+    case 'buscando_opciones':
+      return `Hola ${nombre}, voy a buscarle más opciones que se ajusten a lo que busca. En cuanto tenga algo se lo comparto.`
+    case 'seguimiento_cierre_alto':
+      return `Hola ${nombre}, sé que le interesó${propTxt}. ¿Platicamos para avanzar con la compra?`
+    case 'seguimiento_cierre_bajo':
+      return `Hola ${nombre}, quería saber si sigue interesado${propTxt} o prefiere que le muestre otras opciones.`
+    case 'falta_perfilamiento':
+      return `Hola ${nombre}, para avanzar necesitamos terminar de revisar su presupuesto/crédito. ¿Tiene unos minutos para platicarlo?`
+    case 'compra_futuro':
+      return `Hola ${nombre}, quedamos en retomar la búsqueda más adelante. Le aviso en cuanto tenga novedades.`
+    case 'aparto':
+      return `Hola ${nombre}, ¡felicidades por apartar${propTxt}! Seguimos en contacto para los siguientes pasos.`
+    case 'reagendada':
+      return `Hola ${nombre}, confirmo que reagendamos la cita${propTxt}. ¿Me confirma el nuevo día y hora?`
+    case 'cancelada':
+      return `Hola ${nombre}, entiendo que no podremos concretar la cita${propTxt}. Quedo a sus órdenes si surge algo más.`
+    default:
+      return `Hola ${nombre}, le escribo para confirmar nuestra cita${propTxt}${prop ? '' : ' pendiente'}. ¿Seguimos como quedamos?`
+  }
+}
+
+const SELECT_CITA = `id, cliente_id, estado, fecha_cita, notas, retro, propiedad_externa, responsable_id, updated_at,
   clientes ( nombre, telefono ), propiedad:propiedades ( titulo )`
 
 export default function CitasAliado() {
@@ -160,6 +190,13 @@ export default function CitasAliado() {
     setCitas(prev => prev.map(x => x.id === ci.id ? { ...x, estado: e } : x))
     setDetalle(d => d && d.id === ci.id ? { ...d, estado: e } : d)
     await supabase.from('citas_aliado').update({ estado: e }).eq('id', ci.id)
+  }
+  async function guardarRetro(ci: Cita, texto: string) {
+    const valor = texto.trim() || null
+    setCitas(prev => prev.map(x => x.id === ci.id ? { ...x, retro: valor } : x))
+    setDetalle(d => d && d.id === ci.id ? { ...d, retro: valor } : d)
+    const { error } = await supabase.from('citas_aliado').update({ retro: valor }).eq('id', ci.id)
+    if (error) alerta('Error al guardar la retro: ' + error.message)
   }
   const propNombre = (ci: Cita) => ci.propiedad?.titulo || ci.propiedad_externa || null
 
@@ -389,7 +426,7 @@ export default function CitasAliado() {
       )}
 
       {detalle && (
-        <DetalleModal cita={detalle} soloLectura={soloLectura} onClose={() => setDetalle(null)} onMover={mover} c={c} />
+        <DetalleModal cita={detalle} soloLectura={soloLectura} onClose={() => setDetalle(null)} onMover={mover} onGuardarRetro={guardarRetro} c={c} />
       )}
 
       {/* Agendar cita nueva */}
@@ -508,18 +545,29 @@ export default function CitasAliado() {
   )
 }
 
-function DetalleModal({ cita, soloLectura, onClose, onMover, c }: {
+function DetalleModal({ cita, soloLectura, onClose, onMover, onGuardarRetro, c }: {
   cita: Cita; soloLectura: boolean; onClose: () => void; onMover: (ci: Cita, e: Estado) => void
+  onGuardarRetro: (ci: Cita, texto: string) => void
   c: ReturnType<typeof useColors>
 }) {
   const tel = limpiarTel(cita.clientes?.telefono)
   const prop = cita.propiedad?.titulo || cita.propiedad_externa || null
+  const [retro, setRetro] = useState(cita.retro ?? '')
+  const [guardandoRetro, setGuardandoRetro] = useState(false)
+  const retroCambio = retro !== (cita.retro ?? '')
+
+  async function guardar() {
+    setGuardandoRetro(true)
+    await onGuardarRetro(cita, retro)
+    setGuardandoRetro(false)
+  }
+
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={dm.overlay}>
         <View style={[dm.sheet, { backgroundColor: c.card }]}>
           <View style={dm.handle} />
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <Text style={[dm.titulo, { color: c.text }]}>{cita.clientes?.nombre || 'Cliente'}</Text>
             {prop ? <Text style={[dm.linea, { color: c.textSub }]}>🏠 {prop}</Text> : null}
             <Text style={[dm.linea, { color: c.textSub }]}>📅 {fmtFecha(cita.fecha_cita)}</Text>
@@ -527,10 +575,32 @@ function DetalleModal({ cita, soloLectura, onClose, onMover, c }: {
 
             {tel ? (
               <View style={dm.accionRow}>
-                <TouchableOpacity style={[dm.accion, { backgroundColor: '#16a34a' }]} onPress={() => Linking.openURL(`https://wa.me/52${tel.replace(/^\+?52/, '')}`)}><Text style={dm.accionTxt}>💬 WhatsApp</Text></TouchableOpacity>
+                <TouchableOpacity
+                  style={[dm.accion, { backgroundColor: '#16a34a' }]}
+                  onPress={() => {
+                    const msg = encodeURIComponent(mensajeWhatsappCita(cita.estado, cita.clientes?.nombre ?? '', prop))
+                    Linking.openURL(`https://wa.me/52${tel.replace(/^\+?52/, '')}?text=${msg}`)
+                  }}
+                ><Text style={dm.accionTxt}>💬 WhatsApp</Text></TouchableOpacity>
                 <TouchableOpacity style={[dm.accion, { backgroundColor: '#1a6470' }]} onPress={() => Linking.openURL(`tel:${tel}`)}><Text style={dm.accionTxt}>📞 Llamar</Text></TouchableOpacity>
               </View>
             ) : null}
+
+            {/* Retro: lo que anotas DESPUÉS de la cita — a diferencia de
+                "Mover a", se puede editar siempre, se haya realizado o no. */}
+            <Text style={[dm.sub, { color: c.textSub }]}>Retro de la cita</Text>
+            <TextInput
+              style={[nv.input, nv.textArea, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText }]}
+              value={retro} onChangeText={setRetro} multiline
+              placeholder="¿Cómo estuvo? ¿Qué sigue? Puedes editarla cuando quieras…"
+              placeholderTextColor={c.placeholder}
+              editable={!soloLectura}
+            />
+            {!soloLectura && retroCambio && (
+              <TouchableOpacity style={[nv.btnGuardar, guardandoRetro && { opacity: 0.6 }]} onPress={guardar} disabled={guardandoRetro}>
+                {guardandoRetro ? <ActivityIndicator color="#fff" size="small" /> : <Text style={nv.btnGuardarTxt}>Guardar retro</Text>}
+              </TouchableOpacity>
+            )}
 
             {!soloLectura && (
               <>
