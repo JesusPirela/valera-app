@@ -40,6 +40,9 @@ type Prospectador = {
   app_platform: string | null
   activo: boolean | null
   inhabilitada_en: string | null
+  // Solo las cuentas aliadas traen agencia. Sin esto, un "Aliado · agente"
+  // suelto en la lista no dice de quien es.
+  inmobiliaria_nombre: string | null
 }
 
 /**
@@ -83,8 +86,10 @@ type CoinsModal = {
 
 // Orden jerárquico para listar usuarios
 const ListSeparator8 = () => <View style={{ height: 8 }} />
+// Las cuentas de fuera van al final: no son el equipo, pero tienen que estar.
 const RANGO_ROL: Record<string, number> = {
   admin: 0, gerente: 1, supervisor: 2, asesor: 3, prospectador_plus: 4, prospectador: 5, nuevo: 6,
+  aliado_admin: 7, aliado_agente: 8,
 }
 
 const ROL_LABEL: Record<string, string> = {
@@ -94,9 +99,13 @@ const ROL_LABEL: Record<string, string> = {
   supervisor:        'Supervisor',
   asesor:            'Asesor',
   gerente:           'Gerente',
+  admin:             'Admin',
+  aliado_admin:      'Aliado · titular',
+  aliado_agente:     'Aliado · agente',
 }
 
 const ROL_BADGE: Record<string, object> = {
+  admin:             { backgroundColor: '#fdf3d7' },
   nuevo:             { backgroundColor: '#fff3cd' },
   prospectador:      { backgroundColor: '#e8f5e9' },
   prospectador_plus: { backgroundColor: '#fdecea' },
@@ -108,6 +117,7 @@ const ROL_BADGE: Record<string, object> = {
 }
 
 const ROL_TEXT: Record<string, object> = {
+  admin:             { color: '#7a5d10' },   // 5.6:1 sobre su fondo; con #8a6d1f se quedaba en 4.4
   nuevo:             { color: '#856404' },
   prospectador:      { color: '#2e7d32' },
   prospectador_plus: { color: '#c0392b' },
@@ -499,9 +509,10 @@ export default function Prospectadores() {
         <Text style={styles.btnNuevoText}>+ Nuevo prospectador</Text>
       </TouchableOpacity>
 
-      {/* Un aliado_admin/aliado_agente nunca aparece en esta lista
-          (get_prospectadores filtra los roles de casa): sin este botón no
-          habría dónde encontrarlo para reasignarlo o devolverlo al equipo. */}
+      {/* Las cuentas aliadas YA salen en esta lista, al final y con su agencia:
+          un admin tiene que poder encontrar a cualquiera buscando por nombre.
+          Esta pantalla sigue valiendo porque las agrupa por inmobiliaria, que
+          es como se revisan cuando son varias agencias. */}
       <TouchableOpacity style={styles.btnAliados} onPress={() => router.push('/(admin)/usuarios-aliados')}>
         <Text style={styles.btnAliadosText}>🏢 Usuarios aliados</Text>
       </TouchableOpacity>
@@ -593,6 +604,16 @@ export default function Prospectadores() {
                   </View>
                   {item.nombre ? <Text style={[styles.cardEmail, { color: c.textMute }]}>{item.email}</Text> : null}
 
+                  {/* De qué agencia es. Solo lo traen las cuentas aliadas. */}
+                  {item.inmobiliaria_nombre ? (
+                    // Va en c.textSub y no en un morado fijo: el morado de las
+                    // cuentas aliadas se cae a 2.5:1 sobre la tarjeta oscura.
+                    // Asi mide 7.5 en claro y 5.7 en oscuro.
+                    <Text style={[styles.cardFecha, { color: c.textSub, fontWeight: '700' }]} numberOfLines={1}>
+                      🏢 {item.inmobiliaria_nombre}
+                    </Text>
+                  ) : null}
+
                   {/* Última conexión precisa */}
                   <Text style={[styles.cardFecha, { color: c.textMute }]}>
                     {item.last_seen
@@ -628,14 +649,27 @@ export default function Prospectadores() {
                     )
                   })() : null}
                 </View>
-                <TouchableOpacity
-                  style={[styles.rolBadge, ROL_BADGE[item.role] ?? ROL_BADGE.prospectador]}
-                  onPress={() => setEditandoRolId(editandoRolId === item.id ? null : item.id)}
-                >
-                  <Text style={[styles.rolText, ROL_TEXT[item.role] ?? ROL_TEXT.prospectador]}>
-                    {ROL_LABEL[item.role] ?? item.role} ✎
-                  </Text>
-                </TouchableOpacity>
+                {/*
+                  El rol de un admin se ve pero no se toca. La función
+                  cambiar-rol no acepta 'admin' como destino, asi que una
+                  degradación no se puede deshacer desde la app —y el primer
+                  dedo suelto seria sobre tu propia cuenta, que es la que
+                  abre esta pantalla—. Para eso esta la consola.
+                */}
+                {item.role === 'admin' ? (
+                  <View style={[styles.rolBadge, ROL_BADGE.admin]}>
+                    <Text style={[styles.rolText, ROL_TEXT.admin]}>{ROL_LABEL.admin}</Text>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.rolBadge, ROL_BADGE[item.role] ?? ROL_BADGE.prospectador]}
+                    onPress={() => setEditandoRolId(editandoRolId === item.id ? null : item.id)}
+                  >
+                    <Text style={[styles.rolText, ROL_TEXT[item.role] ?? ROL_TEXT.prospectador]}>
+                      {ROL_LABEL[item.role] ?? item.role} ✎
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>

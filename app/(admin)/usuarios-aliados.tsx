@@ -1,10 +1,10 @@
 // Las cuentas de inmobiliaria aliada, aparte de Equipo → Usuarios.
 //
-// get_prospectadores() (la que alimenta esa pantalla) filtra explícitamente
-// los roles de casa — un aliado_admin o aliado_agente nunca aparece ahí. Una
-// vez convertida, una cuenta desaparecía del todo de la vista del admin: no
-// había dónde encontrarla para cambiarla de agencia o devolverla al equipo.
-// Esta pantalla es justo eso: solo aliados, agrupados por SU inmobiliaria.
+// Desde el 29/nov un aliado TAMBIÉN sale en Equipo → Usuarios, al final y con
+// su agencia al lado: antes se convertía una cuenta y desaparecía de la lista
+// del admin, y había que saber de antemano que estaba aquí para encontrarla.
+// Esta pantalla sigue siendo la buena cuando hay varias agencias: solo
+// aliados, agrupados por SU inmobiliaria, con el cambio de agencia a mano.
 import { useCallback, useState } from 'react'
 import {
   View, Text, StyleSheet, SectionList, TouchableOpacity, ActivityIndicator,
