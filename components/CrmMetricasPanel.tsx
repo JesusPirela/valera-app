@@ -10,6 +10,7 @@ const ESTADO_LABEL: Record<string, string> = {
   cita_a_futuro: 'Cita a futuro',
   seguimiento_cierre: 'Seg. cierre',
   compro: 'Compró',
+  compro_externo: 'Compró c/ext.',
   no_contesta: 'No contesta',
   descartado: 'Descartado',
 }
@@ -22,6 +23,7 @@ const ESTADO_COLOR: Record<string, string> = {
   cita_a_futuro: '#9C27B0',
   seguimiento_cierre: '#FFC107',
   compro: '#4CAF50',
+  compro_externo: '#689F38',
   no_contesta: '#F44336',
   descartado: '#ccc',
 }
