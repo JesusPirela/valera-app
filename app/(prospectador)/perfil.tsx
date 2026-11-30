@@ -11,6 +11,7 @@ import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
 import { cerrarSesionUsuario } from '../../lib/cuentas'
 import { esAliado } from '../../lib/permisos'
+import { MiAgenciaAliadoContent } from './mi-agencia-aliado'
 import { useTheme, useColors } from '../../lib/ThemeContext'
 import { useVistaComo } from '../../lib/VistaComo'
 import {
@@ -370,6 +371,15 @@ export default function Perfil() {
   const colorBase = baseColorDeAcento(colorAcento)
 
   if (loading) return <ActivityIndicator size="large" color="#1a6470" style={{ marginTop: 80 }} />
+
+  // Para una cuenta aliada esta pestaña ("Perfil" en el tab bar, renombrada
+  // "Mi agencia" arriba en _layout.tsx) pinta la agencia, no el perfil
+  // gamificado de nuestro equipo. Sus propios datos de cuenta (nombre,
+  // teléfono, modo oscuro, cerrar sesión) viven aparte, en
+  // ajustes-aliado.tsx, enlazados desde un botón ahí dentro.
+  if (soyAliado) {
+    return <MiAgenciaAliadoContent onAjustes={() => router.push('/(prospectador)/ajustes-aliado' as any)} />
+  }
 
   // Marco por nivel: solo cambia el borde del avatar (misma estructura de antes).
   const nivelActual = stats ? calcularNivel(stats.xp) : 1
@@ -807,19 +817,6 @@ export default function Perfil() {
         >
           <Text style={[s.btnActividadText, { color: colorBase }]}>📤 Mis publicaciones — historial de propiedades publicadas</Text>
         </TouchableOpacity>
-
-        {/* Mi agencia — solo cuentas aliadas. Nuestro equipo ya tiene las
-            suyas en "Mi actividad"/"Mi historial"; esta es la de SU
-            inmobiliaria: estadísticas para todos, marca y equipo si es
-            Titular (ver mi-agencia-aliado.tsx). */}
-        {esAliado(rolEf) && (
-          <TouchableOpacity
-            style={[s.btnActividad, { marginTop: 10, backgroundColor: '#5e35b118', borderColor: '#5e35b1' }]}
-            onPress={() => router.push('/(prospectador)/mi-agencia-aliado' as any)}
-          >
-            <Text style={[s.btnActividadText, { color: '#5e35b1' }]}>🏢 Mi agencia — estadísticas, equipo y marca</Text>
-          </TouchableOpacity>
-        )}
 
         {/* Mi Actividad */}
         <TouchableOpacity

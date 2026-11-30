@@ -1,8 +1,11 @@
-// "Mi agencia" para una cuenta de inmobiliaria aliada, viviendo DENTRO de
-// (prospectador) (mismo motivo que nueva-propiedad-aliado.tsx y
-// citas-aliado.tsx: conservar el header/tab bar real). Reemplaza y amplía a
-// la antigua estadisticas-aliado.tsx: ahora también trae equipo y marca,
-// que antes solo vivían en (aliado)/mi-agencia.tsx (en pausa).
+// "Mi agencia" para una cuenta de inmobiliaria aliada. Desde que se decidió
+// que esta pantalla ES la pestaña "Perfil" para un rol aliado (ver
+// perfil.tsx: renderiza <MiAgenciaAliadoContent> en vez de su UI normal),
+// vive como un componente exportado aparte del default: perfil.tsx lo
+// monta directo (sin navegar), pasándole a dónde ir para los datos de
+// cuenta (nombre/teléfono/modo oscuro/cerrar sesión), que viven en
+// ajustes-aliado.tsx. El default de abajo es solo por si algo todavía
+// navega a esta ruta directamente.
 //
 // El nombre de la inmobiliaria se deja TAL CUAL de solo lectura — hay un
 // trigger a propósito (20261128b_aliado_titular.sql) que solo deja tocar
@@ -29,6 +32,10 @@ function alerta(msg: string) {
 }
 
 export default function MiAgenciaAliado() {
+  return <MiAgenciaAliadoContent onAjustes={() => router.push('/(prospectador)/ajustes-aliado' as any)} />
+}
+
+export function MiAgenciaAliadoContent({ onAjustes }: { onAjustes?: () => void }) {
   const c = useColors()
   const [cargando, setCargando] = useState(true)
   const [esTitular, setEsTitular] = useState(false)
@@ -134,6 +141,13 @@ export default function MiAgenciaAliado() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, gap: 10 }}>
+      {onAjustes && (
+        <TouchableOpacity style={[s.btnAjustes, { borderColor: c.border }]} onPress={onAjustes}>
+          <Ionicons name="settings-outline" size={15} color={c.textSub} />
+          <Text style={[s.btnAjustesTxt, { color: c.textSub }]}>Datos de mi cuenta</Text>
+          <Ionicons name="chevron-forward" size={15} color={c.textSub} />
+        </TouchableOpacity>
+      )}
       <View style={s.statsGrid}>
         {[
           { icono: 'home' as const, color: '#1a6470', num: stats.disponibles + stats.vendidas + stats.rentadas, lbl: 'Propiedades en catálogo' },
@@ -237,6 +251,11 @@ export default function MiAgenciaAliado() {
 
 const s = StyleSheet.create({
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  btnAjustes: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 11,
+    paddingHorizontal: 14, paddingVertical: 11,
+  },
+  btnAjustesTxt: { flex: 1, fontSize: 13.5, fontWeight: '700' },
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   statCard: { flexBasis: '47%', flexGrow: 1, borderWidth: 1, borderRadius: 13, padding: 12, gap: 4 },
   statIcono: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

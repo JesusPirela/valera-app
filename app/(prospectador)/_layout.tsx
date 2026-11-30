@@ -504,14 +504,17 @@ export default function ProspectadorLayout() {
       <Tabs.Screen
         name="perfil"
         options={{
-          title: 'Perfil',
-          tabBarIcon: tabIcon('person-outline', 'person'),
+          // Para una cuenta aliada esta pestaña ES "Mi agencia" — el propio
+          // archivo perfil.tsx decide qué pintar según el rol (ver ahí).
+          title: esAliado ? 'Mi agencia' : 'Perfil',
+          tabBarIcon: tabIcon(esAliado ? 'business-outline' : 'person-outline', esAliado ? 'business' : 'person'),
         }}
       />
       {/* Pantallas de detalle — ocultas del tab bar */}
       <Tabs.Screen name="detalle-propiedad"  options={{ href: null, title: 'Detalle', headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
       <Tabs.Screen name="nueva-propiedad-aliado" options={{ href: null, title: 'Nueva propiedad', headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
       <Tabs.Screen name="mi-agencia-aliado"      options={{ href: null, title: 'Mi agencia',      headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
+      <Tabs.Screen name="ajustes-aliado"         options={{ href: null, title: 'Datos de mi cuenta', headerLeft: () => <HeaderBack to="/(prospectador)/perfil" /> }} />
       <Tabs.Screen name="constructoras"          options={{ href: null, title: 'Constructoras',    headerLeft: () => <HeaderBack to="/(prospectador)/propiedades" /> }} />
       <Tabs.Screen name="zonas"                 options={{ href: null, title: 'Zonas',            headerLeft: () => <HeaderBack to="/(prospectador)/constructoras" /> }} />
       <Tabs.Screen name="tabla-equipo"          options={{ href: null, title: 'Tabla equipo',     headerLeft: () => <HeaderBack to="/(prospectador)/constructoras" /> }} />
