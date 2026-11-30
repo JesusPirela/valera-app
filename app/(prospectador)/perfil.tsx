@@ -808,15 +808,16 @@ export default function Perfil() {
           <Text style={[s.btnActividadText, { color: colorBase }]}>📤 Mis publicaciones — historial de propiedades publicadas</Text>
         </TouchableOpacity>
 
-        {/* Estadísticas — solo cuentas aliadas. Nuestro equipo ya tiene las
-            suyas en "Mi actividad"/"Mi historial"; estas son las de SU
-            inmobiliaria (ver estadisticas-aliado.tsx). */}
+        {/* Mi agencia — solo cuentas aliadas. Nuestro equipo ya tiene las
+            suyas en "Mi actividad"/"Mi historial"; esta es la de SU
+            inmobiliaria: estadísticas para todos, marca y equipo si es
+            Titular (ver mi-agencia-aliado.tsx). */}
         {esAliado(rolEf) && (
           <TouchableOpacity
             style={[s.btnActividad, { marginTop: 10, backgroundColor: '#5e35b118', borderColor: '#5e35b1' }]}
-            onPress={() => router.push('/(prospectador)/estadisticas-aliado' as any)}
+            onPress={() => router.push('/(prospectador)/mi-agencia-aliado' as any)}
           >
-            <Text style={[s.btnActividadText, { color: '#5e35b1' }]}>📊 Estadísticas de tu inmobiliaria</Text>
+            <Text style={[s.btnActividadText, { color: '#5e35b1' }]}>🏢 Mi agencia — estadísticas, equipo y marca</Text>
           </TouchableOpacity>
         )}
 
