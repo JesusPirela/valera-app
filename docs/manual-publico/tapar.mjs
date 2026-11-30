@@ -8,7 +8,7 @@
 export function tapar({ nombres, tels }) {
   const ALIAS = [
     'María Fernanda Ruiz', 'Carlos Herrera', 'Ana Lucía Moreno', 'Jorge Salinas',
-    'Paola Ríos', 'Daniel Ortega', 'Lucía Beltrán', 'Miguel Ángel Tovar',
+    'Renata Villaseñor', 'Daniel Ortega', 'Lucía Beltrán', 'Octavio Mendiola',
     'Sofía Campos', 'Ricardo Nava', 'Valeria Lugo', 'Andrés Pineda',
     'Gabriela Soto', 'Ignacio Bárcena', 'Mariana Esquivel', 'Emilio Cárdenas',
   ]   // ninguno coincide con un registro real: se comprobo contra la base
@@ -36,6 +36,11 @@ export function tapar({ nombres, tels }) {
     // cambiarlo por texto: el nombre va en su propio nodo, aparte del saludo.
     ['Sigue aprendiendo y ganando puntos', 140],
     ['pts', 18],
+    // 'Misiones / Retos y recompensas' promete algo que la guia de fuera no
+    // explica, porque va con los puntos. Fuera tambien.
+    ['Retos y recompensas', 90],
+    // El mosaico de 'misiones pendientes' en Mi dia: misma economia interna.
+    ['misiones', 40],
   ]
   for (const [aguja, tope] of ESCONDER) {
     const hallados = [...document.querySelectorAll('div, span, a')]
@@ -57,6 +62,27 @@ export function tapar({ nombres, tels }) {
         el = padre
       }
       if (!enorme(el) && (el.textContent || '').length <= tope) el.style.display = 'none'
+    }
+  }
+
+  // ---- 1c. Los contadores de las pestañas del CRM -------------------------
+  // Son los totales de la casa. Se cambian por un numero chico, y solo los que
+  // viven dentro de una pestaña cuyo texto es 'Todos', 'Venta', 'Renta' o
+  // 'Captacion': bajar cualquier numero a lo bruto rompe los metros y los
+  // precios de las fichas.
+  const PESTANAS = ['Todos', 'Venta', 'Renta', 'Captación']
+  for (const el of document.querySelectorAll('div, span, a')) {
+    // Las pestañas llevan emoji ('🏠 Venta'): se compara solo con las letras.
+    const limpio = (el.textContent || '').replace(/[^\p{L}]/gu, '')
+    if (!PESTANAS.includes(limpio)) continue
+    const caja = el.parentElement
+    if (!caja || (caja.textContent || '').length > 60) continue
+    const w = document.createTreeWalker(caja, NodeFilter.SHOW_TEXT)
+    while (w.nextNode()) {
+      const n = w.currentNode
+      if (/^\s*\d{2,}\s*$/.test(n.nodeValue || '')) {
+        n.nodeValue = String((parseInt(n.nodeValue, 10) % 23) + 4)
+      }
     }
   }
 

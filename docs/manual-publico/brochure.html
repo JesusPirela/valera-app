@@ -11,13 +11,20 @@
     color: #16222c; margin: 0; font-size: 11pt; line-height: 1.55;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
-  .hoja { width: 210mm; height: 297mm; padding: 20mm 18mm; position: relative; overflow: hidden; break-after: page; }
+  .hoja { width: 210mm; height: 297mm; padding: 18mm 18mm 14mm; position: relative; overflow: hidden; break-after: page; }
   .hoja:last-child { break-after: auto; }
+
+  /* Folio: el numero de pagina abajo a la derecha. */
+  .hoja::after {
+    content: attr(data-folio); position: absolute; right: 18mm; bottom: 7mm;
+    font-size: 8pt; color: #5c7079; letter-spacing: .12em;
+  }
+  .portada::after, .cierre::after { color: #c9a84c; }
 
   /* ── Portada ─────────────────────────────────────────────── */
   .portada { background: #0f3b47; color: #fff; display: flex; flex-direction: column; }
   .portada .marca { font-size: 11pt; letter-spacing: .34em; color: #c9a84c; font-weight: 700; }
-  .portada h1 { font-size: 46pt; margin: 30mm 0 4mm; color: #fff; line-height: 1.05; letter-spacing: -.02em; }
+  .portada h1 { font-size: 46pt; margin: 28mm 0 4mm; color: #fff; line-height: 1.05; letter-spacing: -.02em; }
   .portada .lema { font-size: 16pt; color: #a9c6d0; max-width: 125mm; line-height: 1.45; }
   .portada .regla { width: 30mm; height: 4px; background: #c9a84c; margin: 10mm 0; }
   .portada .puntos { margin-top: auto; display: flex; gap: 6mm; }
@@ -25,47 +32,97 @@
   .portada .punto b { display: block; color: #c9a84c; font-size: 13pt; margin-bottom: 1mm; }
   .portada .punto span { font-size: 9.5pt; color: #b9d0d8; line-height: 1.4; display: block; }
 
-  h2 { color: #0f3b47; font-size: 21pt; margin: 0 0 3mm; letter-spacing: -.01em; }
-  h2 .acento { color: #c9a84c; }
-  .entradilla { font-size: 11.5pt; color: #45636f; margin: 0 0 7mm; max-width: 150mm; }
+  /* ── Encabezados ─────────────────────────────────────────── */
+  .seccion { font-size: 8.5pt; letter-spacing: .2em; color: #8d7028; font-weight: 700; margin-bottom: 2mm; }
+  h2 { color: #0f3b47; font-size: 21pt; margin: 0 0 3mm; letter-spacing: -.01em; line-height: 1.15; }
+  h2 .acento { color: #8d7028; }
+  .entradilla { font-size: 11.5pt; color: #41606c; margin: 0 0 7mm; max-width: 155mm; }
 
+  /* ── Bloque: texto al lado de una captura ────────────────── */
   .bloque { display: flex; gap: 7mm; margin-bottom: 6mm; break-inside: avoid; align-items: center; }
   .bloque .texto { flex: 1; }
   .bloque .texto h3 { font-size: 13pt; color: #14596a; margin: 0 0 2mm; }
-  .bloque .texto p { margin: 0; font-size: 10.3pt; color: #2d4652; }
+  .bloque .texto p { margin: 0 0 2.5mm; font-size: 10.3pt; color: #2d4652; }
+  .bloque .texto p:last-child { margin-bottom: 0; }
   .bloque .foto { width: 72mm; flex-shrink: 0; }
-  /* Las capturas son pantallas largas; se recortan por arriba para que cada
-     bloque ocupe lo mismo y la hoja no se desborde. */
-  .bloque .foto img {
-    width: 100%;
-    display: block; border: 1px solid #ccd7dc; border-radius: 5px;
-  }
+  .bloque .foto img { width: 100%; display: block; border: 1px solid #ccd7dc; border-radius: 5px; }
   .bloque.invertido { flex-direction: row-reverse; }
 
-  .rejilla { display: flex; flex-wrap: wrap; gap: 5mm; margin: 6mm 0; }
-  .tarjeta {
-    width: calc(50% - 2.5mm); border: 1px solid #d3dee2; border-radius: 7px;
-    padding: 5mm 6mm; background: #f7fafb; break-inside: avoid;
-  }
-  .tarjeta b { display: block; color: #0f3b47; font-size: 11.5pt; margin-bottom: 1.5mm; }
-  .tarjeta span { font-size: 9.8pt; color: #4a6b78; line-height: 1.45; display: block; }
+  /* ── Captura a todo lo ancho: asi se lee lo que dice la pantalla ── */
+  .banda { margin: 0 0 5mm; break-inside: avoid; }
+  .banda img { width: 100%; display: block; border: 1px solid #ccd7dc; border-radius: 6px; }
+  .banda figcaption { font-size: 8.8pt; color: #53707c; margin-top: 2mm; line-height: 1.35; }
+  .banda figcaption b { color: #0f3b47; }
 
+  /* ── Texto en dos columnas ───────────────────────────────── */
+  .dos { display: flex; gap: 8mm; margin-bottom: 5mm; break-inside: avoid; }
+  .dos > div { flex: 1; }
+  .dos h3 { font-size: 12.5pt; color: #14596a; margin: 0 0 2mm; }
+  .dos p { margin: 0 0 2.5mm; font-size: 10.2pt; color: #2d4652; }
+  .dos p:last-child { margin-bottom: 0; }
+
+  /* ── Rejilla de tarjetas ─────────────────────────────────── */
+  .rejilla { display: flex; flex-wrap: wrap; gap: 4.5mm; margin: 5mm 0; }
+  .tarjeta {
+    width: calc(50% - 2.25mm); border: 1px solid #d3dee2; border-radius: 7px;
+    padding: 4.5mm 5.5mm; background: #f7fafb; break-inside: avoid;
+  }
+  .rejilla.tres .tarjeta { width: calc(33.333% - 3mm); }
+  .tarjeta b { display: block; color: #0f3b47; font-size: 11pt; margin-bottom: 1.5mm; }
+  .tarjeta span { font-size: 9.6pt; color: #44646f; line-height: 1.45; display: block; }
+
+  /* ── Franja de remate ────────────────────────────────────── */
   .franja {
     background: #f1f6f8; border-left: 5px solid #c9a84c; padding: 5mm 6mm;
-    margin: 5mm 0 0; font-size: 10.6pt; color: #1d3a45;
+    margin: 5mm 0 0; font-size: 10.5pt; color: #1d3a45; break-inside: avoid;
   }
   .franja b { color: #0f3b47; }
 
-  .galeria { display: flex; gap: 4mm; margin: 6mm 0; }
+  /* ── Galeria de capturas con pie ─────────────────────────── */
+  .galeria { display: flex; gap: 4mm; margin: 5mm 0; }
   .galeria figure { margin: 0; flex: 1; }
   .galeria img { width: 100%; display: block; border: 1px solid #ccd7dc; border-radius: 5px; }
-  .galeria figcaption { font-size: 8.6pt; color: #5a7480; margin-top: 2mm; line-height: 1.35; }
+  .galeria figcaption { font-size: 8.6pt; color: #53707c; margin-top: 2mm; line-height: 1.35; }
 
+  /* ── Captura con forma de telefono ───────────────────────── */
+  .fono { width: 56mm; flex-shrink: 0; }
+  .fono img {
+    width: 100%; display: block; border: 1px solid #ccd7dc; border-radius: 9px;
+    box-shadow: 0 2px 10px rgba(15,59,71,.13);
+  }
+
+  /* ── Lista con viñeta propia ─────────────────────────────── */
+  .lista { margin: 0; padding: 0; list-style: none; }
+  .lista li {
+    font-size: 10.2pt; color: #2d4652; padding-left: 6mm; position: relative;
+    margin-bottom: 2.2mm; line-height: 1.45;
+  }
+  .lista li::before {
+    content: "—"; position: absolute; left: 0; color: #c9a84c; font-weight: 700;
+  }
+  .lista li b { color: #0f3b47; }
+
+  /* ── Indice de la portada interior ───────────────────────── */
+  .indice { column-count: 2; column-gap: 9mm; margin-top: 5mm; }
+  .indice div {
+    font-size: 10pt; color: #2d4652; padding: 2mm 0;
+    border-bottom: 1px solid #e3ecef; break-inside: avoid;
+  }
+  .indice div b { color: #0f3b47; }
+  .indice div span { color: #5f7682; float: right; }
+
+  /* ── Preguntas ───────────────────────────────────────────── */
+  .pregunta { margin-bottom: 5mm; break-inside: avoid; }
+  .pregunta b { display: block; color: #0f3b47; font-size: 11pt; margin-bottom: 1.2mm; }
+  .pregunta span { display: block; font-size: 10.2pt; color: #2d4652; }
+
+  /* ── Cierre ──────────────────────────────────────────────── */
   .cierre { background: #0f3b47; color: #fff; display: flex; flex-direction: column; }
   .cierre h2 { color: #fff; font-size: 26pt; }
   .cierre .entradilla { color: #a9c6d0; font-size: 12pt; }
-  .pasos { margin: 8mm 0; }
-  .paso { display: flex; gap: 5mm; margin-bottom: 6mm; align-items: flex-start; }
+  .cierre .seccion { color: #c9a84c; }
+  .pasos { margin: 7mm 0; }
+  .paso { display: flex; gap: 5mm; margin-bottom: 5.5mm; align-items: flex-start; }
   .paso .num {
     width: 11mm; height: 11mm; flex-shrink: 0; border-radius: 50%;
     border: 2px solid #c9a84c; color: #c9a84c; font-size: 14pt; font-weight: 700;
@@ -81,7 +138,7 @@
 </head>
 <body>
 
-<!-- ─── 1. Portada ──────────────────────────────────────────── -->
+<!-- ═══ 1. Portada ═════════════════════════════════════════════ -->
 <div class="hoja portada">
   <div class="marca">VALERA REAL ESTATE</div>
   <h1>Valera<br>App</h1>
@@ -98,43 +155,32 @@
   </div>
 </div>
 
-<!-- ─── 2. Qué resuelve ─────────────────────────────────────── -->
-<div class="hoja">
-  <h2>El día de un asesor, <span class="acento">sin las tres horas perdidas</span></h2>
+<!-- ═══ 2. Qué es ══════════════════════════════════════════════ -->
+<div class="hoja" data-folio="2">
+  <div class="seccion">QUÉ ES</div>
+  <h2>Una sola app para <span class="acento">todo el día del asesor</span></h2>
   <p class="entradilla">
     No es un sistema más que llenar. Es la herramienta con la que ya trabajas
-    —el catálogo, el WhatsApp, la libreta de citas— puesta en un solo lugar.
+    —el catálogo, el WhatsApp, la libreta de citas— puesta en un solo lugar,
+    con la información que necesitas antes de que te la pidan.
   </p>
 
-  <div class="bloque">
-    <div class="texto">
-      <h3>Encuentras la propiedad en segundos</h3>
-      <p>Buscas por colonia, por precio —escribes <em>2,5</em> y te trae lo que
-      ronda los dos y medio—, por recámaras o por lo que el cliente acaba de
-      decirte en el teléfono. Sin pedirle el catálogo a nadie y sin esperar a
-      que alguien te lo mande.</p>
+  <div class="rejilla tres">
+    <div class="tarjeta">
+      <b>El inventario, en la mano</b>
+      <span>Miles de propiedades buscables por colonia, precio o recámaras.
+      Sin pedirle el catálogo a nadie y sin esperar a que te lo manden.</span>
     </div>
-    <div class="foto"><img src="caps-bro-jpg/pub-catalogo.jpg" alt="Catálogo"></div>
-  </div>
-
-  <div class="bloque invertido">
-    <div class="texto">
-      <h3>La mandas y se ve profesional</h3>
-      <p>Un enlace con fotos grandes, precio, medidas y mapa, que tu cliente
-      abre en su teléfono sin instalar nada. O el PDF, si lo prefiere impreso.
-      Y en inglés con un toque, para el cliente extranjero.</p>
+    <div class="tarjeta">
+      <b>Lo que mandas, impecable</b>
+      <span>Un link o un PDF con fotos grandes, medidas y mapa, con tu nombre
+      y tu teléfono. En español o en inglés.</span>
     </div>
-    <div class="foto"><img src="caps-bro-jpg/pub-ficha-cliente.jpg" alt="Ficha del cliente"></div>
-  </div>
-
-  <div class="bloque">
-    <div class="texto">
-      <h3>No se te cae ningún cliente</h3>
-      <p>Cada persona queda con su presupuesto, su zona y su etapa. La app te
-      pone enfrente a quién llevas días sin contactar, con los días contados.
-      Lo que se olvida no es el cliente: es la llamada de seguimiento.</p>
+    <div class="tarjeta">
+      <b>Nada se te cae</b>
+      <span>Cada cliente con su presupuesto, su zona y su etapa, y la app
+      poniéndote enfrente a quien llevas días sin contactar.</span>
     </div>
-    <div class="foto"><img src="caps-bro-jpg/pub-crm.jpg" alt="Clientes"></div>
   </div>
 
   <div class="franja">
@@ -142,14 +188,414 @@
     mandaste y marca corazones, <b>tú lo ves</b>. La siguiente llamada empieza
     por "vi que te gustó la de Zen Life", no por "¿qué te parecieron?".
   </div>
+
+  <div class="seccion" style="margin-top:8mm">PARA QUIÉN ES</div>
+  <div class="rejilla tres">
+    <div class="tarjeta">
+      <b>El asesor</b>
+      <span>Que trae el inventario en la cabeza y la agenda en el
+      WhatsApp.</span>
+    </div>
+    <div class="tarjeta">
+      <b>El que va empezando</b>
+      <span>Que necesita verse profesional desde la primera propiedad que
+      manda.</span>
+    </div>
+    <div class="tarjeta">
+      <b>La inmobiliaria aliada</b>
+      <span>Que quiere trabajar el mismo inventario sin montar un sistema
+      propio.</span>
+    </div>
+  </div>
+
+  <div class="seccion" style="margin-top:7mm">EN ESTAS PÁGINAS</div>
+  <div class="indice">
+    <div><b>El catálogo</b><span>3</span></div>
+    <div><b>La ficha de una propiedad</b><span>4</span></div>
+    <div><b>Lo que recibe tu cliente</b><span>5</span></div>
+    <div><b>Varias propiedades en un link</b><span>6</span></div>
+    <div><b>Tus clientes</b><span>7</span></div>
+    <div><b>Un cliente por dentro</b><span>8</span></div>
+    <div><b>Los mensajes y el asistente</b><span>9</span></div>
+    <div><b>Tu agenda y tu día</b><span>10</span></div>
+    <div><b>Capacitación y tu perfil</b><span>11</span></div>
+    <div><b>Todo lo que incluye</b><span>12</span></div>
+    <div><b>Preguntas frecuentes</b><span>13</span></div>
+    <div><b>Cómo empezar</b><span>14</span></div>
+  </div>
 </div>
 
-<!-- ─── 3. Lo que incluye ───────────────────────────────────── -->
-<div class="hoja">
-  <h2>Lo que incluye</h2>
+<!-- ═══ 3. El catálogo ===================================== -->
+<div class="hoja" data-folio="3">
+  <div class="seccion">EL CATÁLOGO</div>
+  <h2>Encuentras la propiedad <span class="acento">mientras sigues al teléfono</span></h2>
   <p class="entradilla">
-    Todo viene de fábrica. No hay módulos aparte ni cosas que se contraten
-    después.
+    El inventario completo abre en la pantalla de inicio. No hay que pedirlo,
+    descargarlo ni esperar la versión actualizada: es la versión actualizada.
+  </p>
+
+  <figure class="banda">
+    <img src="caps-bro-jpg/pub-catalogo.jpg" alt="El catálogo">
+    <figcaption><b>El catálogo.</b> Cada tarjeta trae la foto, el precio, las recámaras,
+    los baños y los metros: lo que decide si vale la pena abrirla.</figcaption>
+  </figure>
+
+  <div class="dos">
+    <div>
+      <h3>Escribes lo que te acaban de decir</h3>
+      <p>Buscas por colonia, por fraccionamiento, por el nombre del desarrollo
+      o por el código. Escribes <em>2,5</em> y te trae lo que ronda los dos
+      millones y medio, sin que tengas que teclear ceros.</p>
+    </div>
+    <div>
+      <h3>Y filtras lo que sobra</h3>
+      <p>Venta o renta con un toque. Recámaras y baños por el mínimo que pide
+      el cliente. Y lo que entró al inventario esta semana, aparte, para la
+      llamada de "¿qué hay de nuevo?".</p>
+    </div>
+  </div>
+
+  <div class="franja">
+    <b>Sin pedirle el catálogo a nadie.</b> No hay un archivo que alguien tenga
+    que mandarte ni una versión de la semana pasada: lo que ves es lo que hay
+    disponible en este momento.
+  </div>
+</div>
+
+<!-- ═══ 4. La ficha ======================================== -->
+<div class="hoja" data-folio="4">
+  <div class="seccion">LA FICHA</div>
+  <h2>Todo lo que te van a preguntar, <span class="acento">en una pantalla</span></h2>
+  <p class="entradilla">
+    La ficha es lo que abres antes de llamar y lo que consultas parado frente a
+    la casa. Está pensada para que no tengas que buscar el dato en otro lado.
+  </p>
+
+  <figure class="banda">
+    <img src="caps-bro-jpg/pub-ficha.jpg" alt="Ficha de una propiedad">
+    <figcaption><b>Una propiedad.</b> Fotos en grande, precio, recámaras, baños,
+    estacionamientos, metros de terreno y de construcción, amenidades y el punto
+    exacto en el mapa.</figcaption>
+  </figure>
+
+  <div class="rejilla">
+    <div class="tarjeta">
+      <b>Compartir, en el mismo lugar</b>
+      <span>Desde la ficha sale el link, el PDF y el mensaje ya redactado para
+      WhatsApp. No hay que armar nada aparte.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Agendar, sin cambiar de pantalla</b>
+      <span>Desde la misma ficha dejas la cita para enseñarla, y queda ligada a
+      la propiedad y al cliente.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Guardarla para después</b>
+      <span>La marcas y queda en tus favoritas, o la metes a una selección para
+      mandarla junto con otras.</span>
+    </div>
+    <div class="tarjeta">
+      <b>En inglés</b>
+      <span>La ficha completa traducida, para el cliente extranjero o para el
+      que compra a distancia.</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 5. Lo que recibe el cliente ======================== -->
+<div class="hoja" data-folio="5">
+  <div class="seccion">LO QUE RECIBE TU CLIENTE</div>
+  <h2>Se ve como <span class="acento">lo que cobras por ella</span></h2>
+  <p class="entradilla">
+    Lo que le llega a tu cliente no es una captura de pantalla ni cinco fotos
+    sueltas por WhatsApp. Es una página con tu nombre.
+  </p>
+
+  <figure class="banda">
+    <img src="caps-bro-jpg/pub-ficha-cliente.jpg" alt="La ficha que ve el cliente">
+    <figcaption><b>Lo que abre tu cliente.</b> Sin instalar nada, sin registrarse y
+    sin crear contraseña: toca el enlace y ya está.</figcaption>
+  </figure>
+
+  <div class="rejilla tres">
+    <div class="tarjeta">
+      <b>El PDF</b>
+      <span>El mismo contenido en un archivo, para quien quiere imprimirlo,
+      guardarlo o enseñárselo a alguien sin internet.</span>
+    </div>
+    <div class="tarjeta">
+      <b>En inglés</b>
+      <span>El link y el PDF, traducidos completos, para el comprador que
+      está decidiendo desde fuera del país.</span>
+    </div>
+    <div class="tarjeta">
+      <b>El mensaje, ya escrito</b>
+      <span>La app arma el texto de WhatsApp con el link adentro. Tú lo
+      mandas; no lo redactas a las once de la noche.</span>
+    </div>
+  </div>
+
+  <div class="franja">
+    <b>Por qué importa:</b> el cliente compara. Si lo que tú le mandas se ve
+    mejor que lo que le mandó el otro asesor, esa es la diferencia antes de que
+    hayan visto la casa.
+  </div>
+</div>
+
+<!-- ═══ 6. Colecciones ═════════════════════════════════════════ -->
+<div class="hoja" data-folio="6">
+  <div class="seccion">VARIAS PROPIEDADES</div>
+  <h2>Cinco opciones, <span class="acento">un solo link</span></h2>
+  <p class="entradilla">
+    En lugar de mandar cinco mensajes con cinco links, armas una selección y
+    mandas uno. Y a diferencia de los cinco mensajes, esta te contesta.
+  </p>
+
+  <div class="bloque">
+    <div class="texto">
+      <h3>Armarla toma dos minutos</h3>
+      <p>Eliges las propiedades que le van a esa persona, le pones nombre a la
+      selección y sale un enlace. Eso es todo lo que mandas.</p>
+      <p>Tu cliente lo abre y las ve una junto a otra, con el mismo formato, sin
+      ir subiendo en la conversación de WhatsApp para encontrar la tercera.</p>
+      <p>No se registra ni crea contraseña: solo toca el corazón en las que le
+      laten, igual que en cualquier app que ya usa.</p>
+    </div>
+    <div class="foto" style="width:62mm"><img src="caps-bro-jpg/pub-coleccion-cliente.jpg" alt="La selección que ve el cliente"></div>
+  </div>
+
+  <div class="rejilla">
+    <div class="tarjeta">
+      <b>Un solo mensaje</b>
+      <span>En vez de cinco envíos con cinco links sueltos, mandas uno. Y no
+      se pierde entre la conversación.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Con tu nombre arriba</b>
+      <span>Si tu cliente se la reenvía a su esposo o a su mamá, te siguen
+      teniendo a ti.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Y tú te enteras</b>
+      <span>La app te dice cuáles abrió y cuáles le gustaron, sin que tengas
+      que preguntarle.</span>
+    </div>
+    <div class="tarjeta">
+      <b>La siguiente llamada ya trae tema</b>
+      <span>Hablas de las dos que le gustaron, no de las cinco. La
+      conversación empieza adelantada.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Una por cliente</b>
+      <span>Cada persona tiene la suya, con lo que le toca a ella. No es el
+      mismo paquete mandado a todos.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Se puede cambiar después</b>
+      <span>Quitas una propiedad o agregas otra y el link sigue siendo el
+      mismo: tu cliente no tiene que abrir uno nuevo.</span>
+    </div>
+  </div>
+
+  <div class="franja">
+    <b>Es la diferencia entre adivinar y saber.</b> Sin esto, uno manda cinco
+    propiedades y espera. Con esto, al día siguiente ya sabes cuáles miró
+    dos veces y cuáles ni abrió.
+  </div>
+</div>
+
+<!-- ═══ 7. Tus clientes ==================================== -->
+<div class="hoja" data-folio="7">
+  <div class="seccion">TUS CLIENTES</div>
+  <h2>La libreta que <span class="acento">sí te avisa</span></h2>
+  <p class="entradilla">
+    Todos tus clientes en una lista, cada uno con su etapa. Lo que se pierde en
+    esta chamba casi nunca es el cliente: es la llamada de seguimiento.
+  </p>
+
+  <figure class="banda">
+    <img src="caps-bro-jpg/pub-crm.jpg" alt="Tus clientes">
+    <figcaption><b>Tu cartera.</b> Cada persona con su presupuesto, su zona, qué tan
+    interesada está y en qué paso va. Filtras por etapa para ver solo a los que
+    están a punto.</figcaption>
+  </figure>
+
+  <div class="dos">
+    <div>
+      <h3>Los que se están enfriando, arriba</h3>
+      <p>La app te pone enfrente a quien lleva días sin que nadie le hable, con
+      los días contados. No es un reporte que haya que pedir: está en la
+      pantalla cuando abres.</p>
+    </div>
+    <div>
+      <h3>Y los tuyos, agrupados como quieras</h3>
+      <p>Por etapa, por tipo de operación o por qué tan interesados están.
+      Para preparar la semana sin tener que leerte la lista completa.</p>
+    </div>
+  </div>
+
+  <div class="bloque invertido">
+    <div class="texto">
+      <h3>Dar de alta a alguien toma un minuto</h3>
+      <p>Eliges si es venta, renta o captación y llenas lo básico: nombre,
+      teléfono, qué busca y cuánto trae. Lo demás se va completando conforme
+      lo atiendes.</p>
+      <p>Si el teléfono ya estaba registrado, te lo dice en ese momento, antes
+      de que acabes capturando dos veces a la misma persona y con media
+      historia en cada ficha.</p>
+    </div>
+    <div class="foto" style="width:46mm"><img src="caps-bro-jpg/pub-cliente-nuevo.jpg" alt="Nuevo cliente"></div>
+  </div>
+</div>
+
+<!-- ═══ 8. El cliente por dentro =========================== -->
+<div class="hoja" data-folio="8">
+  <div class="seccion">UN CLIENTE POR DENTRO</div>
+  <h2>Toda la historia, <span class="acento">sin tener que acordarte</span></h2>
+  <p class="entradilla">
+    Abres a una persona y tienes delante todo lo que ha pasado con ella. Sirve
+    para la llamada de hoy y para el día que la retomes después de dos meses.
+  </p>
+
+  <figure class="banda">
+    <img src="caps-bro-jpg/pub-cliente.jpg" alt="Ficha de un cliente">
+    <figcaption><b>Un cliente.</b> Llamar, escribirle por WhatsApp o agendarle una
+    cita, desde los botones de arriba. Abajo, su perfil y su historia
+    completa.</figcaption>
+  </figure>
+
+  <div class="dos">
+    <div>
+      <h3>Lo que trae la ficha</h3>
+      <ul class="lista">
+        <li><b>Su perfil:</b> presupuesto, zona, forma de pago, recámaras.</li>
+        <li><b>Su etapa</b>, de recién llegado a cerrado.</li>
+        <li><b>Las notas</b> de cada llamada, con fecha.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Y lo que sigue</h3>
+      <ul class="lista">
+        <li><b>Lo que le mandaste</b> y qué abrió de eso.</li>
+        <li><b>El siguiente paso</b>, con recordatorio.</li>
+        <li><b>Mensajes ya redactados</b> para retomarlo.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="franja">
+    <b>Propiedades que le quedan:</b> con su presupuesto y su zona ya
+    capturados, la app te propone del inventario lo que encaja con esa persona.
+    No tienes que volver a buscar desde cero cada vez que la abres.
+  </div>
+</div>
+
+<!-- ═══ 9. Mensajes ======================================== -->
+<div class="hoja" data-folio="9">
+  <div class="seccion">LOS MENSAJES</div>
+  <h2>Quien escribe a medianoche <span class="acento">recibe respuesta</span></h2>
+  <p class="entradilla">
+    Las conversaciones de WhatsApp entran a la app, y las de alguien que
+    todavía no es tu cliente no se quedan esperando a que amanezca.
+  </p>
+
+  <figure class="banda">
+    <img src="caps-bro-jpg/pub-chats.jpg" alt="Los mensajes">
+    <figcaption><b>Las conversaciones.</b> Junto a la ficha del cliente, no en otra
+    app con otro teléfono.</figcaption>
+  </figure>
+
+  <div class="dos">
+    <div>
+      <h3>El asistente contesta mientras duermes</h3>
+      <p>Cuando alguien escribe preguntando por una propiedad, responde al
+      momento y hace las tres preguntas que de todos modos ibas a hacer: qué
+      zona, cuánto presupuesto y cuántas recámaras.</p>
+    </div>
+    <div>
+      <h3>En la mañana ya tienes con qué llamar</h3>
+      <p>No un "hola" sin contestar de hace ocho horas: la persona registrada,
+      con lo que busca y cuánto trae. El asistente abre la puerta y se quita;
+      vender lo sigues haciendo tú.</p>
+    </div>
+  </div>
+
+  <div class="franja">
+    <b>Nada se queda sin dueño:</b> quien escribe queda asignado y aparece en tu
+    lista de clientes, no en un buzón que nadie revisa.
+  </div>
+</div>
+
+<!-- ═══ 10. Agenda y tu día ════════════════════════════════════ -->
+<div class="hoja" data-folio="10">
+  <div class="seccion">TU AGENDA Y TU DÍA</div>
+  <h2>Qué tienes hoy, <span class="acento">sin abrir tres cosas</span></h2>
+  <p class="entradilla">
+    Las citas, los recordatorios y los clientes que se están enfriando, en las
+    dos pantallas que abres al empezar el día.
+  </p>
+
+  <div class="bloque">
+    <div class="texto">
+      <h3>El calendario, como lo quieras ver</h3>
+      <p>Mes, semana, día o lista. Las citas para enseñar propiedades y los
+      seguimientos que tú mismo pusiste, con un color cada uno, en la misma
+      rejilla. Arrastras una cita a otro día si se recorre.</p>
+      <p>Y te avisa antes de cada una, para que no sea el cliente el que te
+      recuerde que quedaron a las cinco.</p>
+    </div>
+    <div class="fono"><img src="caps-bro-jpg/mov-calendario.jpg" alt="El calendario"></div>
+  </div>
+
+  <div class="bloque invertido">
+    <div class="texto">
+      <h3>Tu día, de un vistazo</h3>
+      <p>Lo que tienes hoy y, al lado, a quién llevas semanas sin hablarle. Las
+      dos cosas en la misma pantalla, porque las dos deciden cómo te va a ir
+      este mes.</p>
+      <p>No hay que armarlo ni actualizarlo: está hecho cuando abres la app.</p>
+    </div>
+    <div class="fono"><img src="caps-bro-jpg/mov-mi-dia.jpg" alt="Tu día"></div>
+  </div>
+</div>
+
+<!-- ═══ 11. Capacitación y perfil ========================== -->
+<div class="hoja" data-folio="11">
+  <div class="seccion">CAPACITACIÓN Y TU PERFIL</div>
+  <h2>Aprender también <span class="acento">está adentro</span></h2>
+  <p class="entradilla">
+    No hay un curso aparte al que haya que entrar con otra contraseña. Está en
+    la misma app, y se ve en los ratos muertos entre una cita y otra.
+  </p>
+
+  <figure class="banda">
+    <img src="caps-bro-jpg/pub-university.jpg" alt="Capacitación">
+    <figcaption><b>Los cursos.</b> Cómo perfilar a un cliente, cómo manejar
+    objeciones, cómo cerrar. Con video, con tu avance guardado y con constancia
+    al terminar.</figcaption>
+  </figure>
+
+  <div class="bloque invertido">
+    <div class="texto">
+      <h3>Tu perfil es tu tarjeta</h3>
+      <p>Tu nombre, tu teléfono y tu foto: es lo que ve tu cliente en cada
+      ficha y en cada selección que le mandas. Vale la pena llenarlo el primer
+      día.</p>
+      <p>También eliges cómo se ve la app: clara para la calle, oscura para la
+      noche. Y uno de los cursos enseña a usarla en lo que dura un café: es el
+      único entrenamiento que hace falta para empezar.</p>
+    </div>
+    <div class="foto" style="width:46mm"><img src="caps-bro-jpg/pub-perfil.jpg" alt="Tu perfil"></div>
+  </div>
+</div>
+
+<!-- ═══ 12. Lo que incluye ═════════════════════════════════════ -->
+<div class="hoja" data-folio="12">
+  <div class="seccion">TODO LO QUE INCLUYE</div>
+  <h2>Viene completa</h2>
+  <p class="entradilla">
+    No hay módulos aparte ni funciones que se contraten después. Lo que está en
+    estas páginas es lo que trae desde el primer día.
   </p>
 
   <div class="rejilla">
@@ -159,29 +605,44 @@
       ubicación exacta en el mapa. Buscable por lo que sea.</span>
     </div>
     <div class="tarjeta">
+      <b>Búsqueda por zona y mapa</b>
+      <span>Colonias y fraccionamientos agrupados, y el mapa para ver qué tan
+      cerca queda de lo que al cliente le importa.</span>
+    </div>
+    <div class="tarjeta">
       <b>Fichas para compartir</b>
-      <span>Link o PDF, en español o inglés, con tu nombre y tu teléfono. Lo
-      que recibe tu cliente se ve igual de bien en cualquier teléfono.</span>
+      <span>Link o PDF, en español o inglés, con tu nombre y tu teléfono. Se
+      ve igual de bien en cualquier teléfono.</span>
     </div>
     <div class="tarjeta">
       <b>Selecciones de propiedades</b>
-      <span>Cinco opciones en un solo enlace, y el aviso de cuáles abrió y
+      <span>Varias opciones en un solo enlace, y el aviso de cuáles abrió y
       cuáles le gustaron.</span>
     </div>
     <div class="tarjeta">
       <b>Clientes y seguimiento</b>
-      <span>Etapas, notas, historial, recordatorios y mensajes ya redactados
-      para WhatsApp.</span>
+      <span>Etapas, notas con fecha, historial completo, recordatorios y
+      mensajes ya redactados para WhatsApp.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Propiedades sugeridas</b>
+      <span>Con el presupuesto y la zona del cliente, la app propone del
+      inventario lo que le queda.</span>
+    </div>
+    <div class="tarjeta">
+      <b>Aviso de repetidos</b>
+      <span>Si el teléfono ya estaba dado de alta, te avisa antes de que
+      captures dos veces a la misma persona.</span>
     </div>
     <div class="tarjeta">
       <b>Asistente automático</b>
-      <span>Contesta a quien escribe de madrugada, pregunta zona, presupuesto y
-      recámaras, y te deja al interesado capturado.</span>
+      <span>Contesta a quien escribe de madrugada, pregunta zona, presupuesto
+      y recámaras, y te deja al interesado capturado.</span>
     </div>
     <div class="tarjeta">
       <b>Agenda y recordatorios</b>
-      <span>Las citas en calendario, lista o tablero. Aviso antes de cada una y
-      registro de cómo salió.</span>
+      <span>Las citas en calendario, lista, tablero o tabla. Aviso antes de
+      cada una y registro de cómo salió.</span>
     </div>
     <div class="tarjeta">
       <b>Tu día, de un vistazo</b>
@@ -190,29 +651,80 @@
     </div>
     <div class="tarjeta">
       <b>Capacitación incluida</b>
-      <span>Cursos de venta y de uso de la app, con video, avance y constancia,
-      dentro de la misma aplicación.</span>
+      <span>Cursos de venta y de uso de la app, con video, avance y
+      constancia, dentro de la misma aplicación.</span>
     </div>
-  </div>
-
-  <div class="galeria">
-    <figure>
-      <img src="caps-bro-jpg/pub-mi-dia.jpg" alt="Mi día">
-      <figcaption><b>Tu día.</b> Pendientes de hoy y clientes enfriándose.</figcaption>
-    </figure>
-    <figure>
-      <img src="caps-bro-jpg/pub-coleccion-cliente.jpg" alt="Colección">
-      <figcaption><b>La selección.</b> Lo que abre tu cliente con un solo link.</figcaption>
-    </figure>
-    <figure>
-      <img src="caps-bro-jpg/pub-cliente.jpg" alt="Ficha de cliente">
-      <figcaption><b>Un cliente por dentro.</b> Su etapa, sus notas y qué sigue.</figcaption>
-    </figure>
+    <div class="tarjeta">
+      <b>Celular y computadora</b>
+      <span>La misma cuenta y la misma información en el teléfono y en el
+      navegador, en claro o en oscuro.</span>
+    </div>
   </div>
 </div>
 
-<!-- ─── 4. Cómo empezar ─────────────────────────────────────── -->
-<div class="hoja cierre">
+<!-- ═══ 13. Preguntas ══════════════════════════════════════════ -->
+<div class="hoja" data-folio="13">
+  <div class="seccion">PREGUNTAS FRECUENTES</div>
+  <h2>Lo que siempre nos preguntan</h2>
+  <p class="entradilla">
+    Las dudas que salen en la primera junta, contestadas antes de que las
+    hagas.
+  </p>
+
+  <div class="pregunta">
+    <b>¿Mi cliente tiene que instalar algo?</b>
+    <span>No. Lo que le mandas se abre en el navegador de su teléfono como
+    cualquier página. No se registra, no crea contraseña y no descarga nada.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Funciona en la computadora o nada más en el celular?</b>
+    <span>En las dos. Es la misma cuenta y la misma información; cambia
+    solamente el acomodo de la pantalla. Mucha gente captura en la compu y
+    consulta en la calle con el teléfono.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Necesito internet todo el tiempo?</b>
+    <span>Para ver fotos y mandar links, sí. Lo que ya abriste hace un momento
+    se queda a la mano aunque la señal se caiga un rato.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Qué pasa si registro dos veces a la misma persona?</b>
+    <span>La app lo detecta por el teléfono y te avisa en ese momento, antes de
+    guardar. Así no terminas con dos fichas de la misma persona y media
+    historia en cada una.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Se puede enseñar una propiedad en inglés?</b>
+    <span>Sí: la ficha completa, link y PDF, traducida. Útil para el comprador
+    extranjero y para el que está decidiendo desde fuera del país.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Y si cambio de teléfono?</b>
+    <span>Instalas la app en el nuevo, entras con el mismo correo y está todo:
+    tus clientes, tus notas y tus citas. Nada vive solamente en el aparato.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Puedo ver una propiedad en el mapa antes de ir?</b>
+    <span>Sí. Cada propiedad trae su punto exacto, y el catálogo se puede ver
+    sobre el mapa para saber qué hay alrededor de donde el cliente quiere
+    vivir.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Me avisa de las citas?</b>
+    <span>Sí, antes de cada una. Y después te deja registrar cómo salió, para
+    que la siguiente llamada no empiece de cero.</span>
+  </div>
+  <div class="pregunta">
+    <b>¿Cuánto tarda alguien en aprender a usarla?</b>
+    <span>El curso de uso dura cinco minutos y está dentro de la app. El resto
+    se aprende usándola: las pantallas son las mismas tres o cuatro todo el
+    día.</span>
+  </div>
+</div>
+
+<!-- ═══ 14. Cómo empezar ═══════════════════════════════════════ -->
+<div class="hoja cierre" data-folio="14">
+  <div class="seccion">CÓMO EMPEZAR</div>
   <h2>Empezar toma una tarde</h2>
   <p class="entradilla">
     No hay instalación en servidores, ni migración, ni capacitación de una
@@ -247,8 +759,8 @@
     <div class="paso">
       <div class="num">4</div>
       <div class="que">
-        <b>Vas cargando tus clientes</b>
-        <span>Conforme los atiendes, no en un fin de semana de captura. En dos
+        <b>Van cargando sus clientes</b>
+        <span>Conforme los atienden, no en un fin de semana de captura. En dos
         semanas la lista está viva.</span>
       </div>
     </div>

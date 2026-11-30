@@ -30,7 +30,6 @@ const RUTAS = [
   ['pub-colecciones',   '/colecciones', 4000],
   ['pub-citas',         '/asesor-citas', 5000],
   ['pub-mi-dia',        '/mi-dia', 4500],
-  ['pub-hoja-ruta',     '/hoja-de-ruta', 4500],
   ['pub-chats',         '/chats', 4000],
   ['pub-university',    '/university', 4000],
 
@@ -57,13 +56,13 @@ const p = await ctx.newPage()
 p.on('pageerror', e => console.log('PAGEERROR', e.message))
 
 await p.goto('http://localhost:8081', { waitUntil: 'domcontentloaded' })
-await p.waitForTimeout(6000)
+await p.waitForTimeout(9000)
 const inp = p.locator('input')
 if (await inp.count() >= 2) {
   await inp.nth(0).click(); await p.keyboard.type(CORREO, { delay: 12 })
   await inp.nth(1).click(); await p.keyboard.type(CLAVE, { delay: 12 })
   await p.locator('text=Entrar').first().click()
-  await p.waitForTimeout(9000)
+  await p.waitForTimeout(15000)
 }
 
 // Recorrer la app como un asesor: el menu de administracion ni aparece.
@@ -76,7 +75,10 @@ for (const [nombre, ruta, espera] of RUTAS) {
     await p.goto('http://localhost:8081' + ruta, { waitUntil: 'domcontentloaded' })
     await p.waitForTimeout(espera)
     // Cerrar el modal de bienvenida si alguno se abrio encima.
-    for (const txt of ['Saltar introducción', 'Entendido', 'Cerrar']) {
+    // Nada de 'Cerrar' a secas: el selector de texto busca por coincidencia
+    // parcial y en /perfil encaja con 'Cerrar sesion'. La captura cerraba la
+    // sesion sola y esa pantalla y las siguientes salian como login.
+    for (const txt of ['Saltar introducción', 'Entendido']) {
       const btn = p.locator(`text=${txt}`).first()
       if (await btn.count() && await btn.isVisible().catch(() => false)) {
         await btn.click().catch(() => {}); await p.waitForTimeout(1200); break
