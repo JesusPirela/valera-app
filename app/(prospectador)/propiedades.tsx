@@ -26,6 +26,7 @@ import { supabase } from '../../lib/supabase'
 import { legibleSobre, mezclar as mezclarColor } from '../../lib/color'
 import { esPlusOMejor, esAliado } from '../../lib/permisos'
 import { listarCuentas } from '../../lib/cuentas'
+import { getUsuarioActual } from '../../lib/sesion'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
 import { OfflineBanner } from '../../components/OfflineBanner'
@@ -658,12 +659,19 @@ export default function ProspectadorPropiedades() {
   // el `rol` de la cuenta ANTERIOR, mostrando el feed/los botones de otro
   // tipo de cuenta hasta que pasara el staleTime. Con el id en la llave, cada
   // cuenta tiene su propio cajón en la caché y no se pisan.
+  // OJO: a propósito SIN `enabled` sobre esto. Si la lectura de sesión se
+  // colgara (el lock de auth a veces tarda o falla, ver lib/sesion.ts), un
+  // `enabled: !!sesionUserId` deja el query apagado PARA SIEMPRE — se vio en
+  // producción como "Sin propiedades por el momento" sin loading, para
+  // cualquier cuenta. Aquí el query corre igual aunque todavía no se sepa el
+  // id (como siempre); en cuanto este estado llega, la llave cambia y se
+  // vuelve a pedir ya con el id correcto — solo un fetch extra al abrir.
   const [sesionUserId, setSesionUserId] = useState<string | null>(null)
   useEffect(() => {
     let vivo = true
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (vivo) setSesionUserId(session?.user?.id ?? null)
-    })
+    getUsuarioActual().then(({ data: { user } }) => {
+      if (vivo) setSesionUserId(user?.id ?? null)
+    }).catch(() => {})
     const { data: sub } = supabase.auth.onAuthStateChange((_evt, session) => {
       setSesionUserId(session?.user?.id ?? null)
     })
@@ -671,7 +679,6 @@ export default function ProspectadorPropiedades() {
   }, [])
   const { data: queryData, isLoading, refetch } = useQuery<PropiedadesData>({
     queryKey: ['prospectador-propiedades', vistaComo, sesionUserId],
-    enabled: !!sesionUserId,
     queryFn: async () => {
       const { data: { session } } = await supabase.auth.getSession()
       const userId = session?.user?.id
