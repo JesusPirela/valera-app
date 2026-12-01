@@ -13,7 +13,7 @@
 //
 // OJO: la pantalla vieja `campaign-leads.tsx` lee de `campaign_leads`, que
 // está muerta (1 fila, la última de junio). La tabla viva es esta.
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput,
   ActivityIndicator, Platform, Alert, FlatList,
@@ -32,7 +32,8 @@ type Lead = {
   cliente_id: string | null
   created_at: string
   lead_created_at: string | null
-  campanias: { nombre: string | null } | { nombre: string | null }[] | null
+  campania_id: string | null
+  campanias: { nombre: string | null; asignado_a: string | null } | { nombre: string | null; asignado_a: string | null }[] | null
 }
 
 const CUBETAS = [
@@ -55,9 +56,12 @@ function confirmar(msg: string): Promise<boolean> {
   ]))
 }
 
+function campaniaDe(l: Lead) {
+  return Array.isArray(l.campanias) ? l.campanias[0] : l.campanias
+}
+
 function nombreCampania(l: Lead): string {
-  const c = Array.isArray(l.campanias) ? l.campanias[0] : l.campanias
-  return c?.nombre ?? 'Sin campaña'
+  return campaniaDe(l)?.nombre ?? 'Sin campaña'
 }
 
 function cuandoLlego(l: Lead): string {
@@ -79,17 +83,38 @@ export default function CampaniaBandeja() {
   const [busca, setBusca] = useState('')
   const [cargando, setCargando] = useState(true)
   const [trabajando, setTrabajando] = useState<string | null>(null)
+  const [miId, setMiId] = useState<string | null>(null)
+  // Por omision, solo los leads de las campañas que tiene asignadas. Lo del
+  // equipo se pide a proposito y se avisa mientras esta puesto.
+  const [verTodos, setVerTodos] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    getUsuarioActual().then(({ data: { user } }) => { if (vivo && user) setMiId(user.id) })
+    return () => { vivo = false }
+  }, [])
 
   const cargar = useCallback(async () => {
-    const { data, error } = await supabase
+    if (!miId) return
+    let q = supabase
       .from('leads_campania')
-      .select('id, nombre, telefono, email, estado, cliente_id, created_at, lead_created_at, campanias(nombre)')
+      .select('id, nombre, telefono, email, estado, cliente_id, created_at, lead_created_at, campania_id, campanias(nombre, asignado_a)')
+    if (!verTodos) {
+      // Lo suyo es lo de SUS campañas. Se piden primero los ids: filtrar por
+      // una columna de la tabla embebida no sirve para acotar la consulta.
+      const { data: mias } = await supabase
+        .from('campanias').select('id').eq('asignado_a', miId)
+      const ids = (mias ?? []).map((x: any) => x.id)
+      if (ids.length === 0) { setLeads([]); setCargando(false); return }
+      q = q.in('campania_id', ids)
+    }
+    const { data, error } = await q
       .order('created_at', { ascending: false })
       .limit(500)
     if (error) alerta('No se pudieron cargar los leads: ' + error.message)
     setLeads((data ?? []) as unknown as Lead[])
     setCargando(false)
-  }, [])
+  }, [miId, verTodos])
 
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
 
@@ -205,6 +230,29 @@ export default function CampaniaBandeja() {
         <Text style={[s.pista, { color: c.textMute }]}>{cubetaActual.pista}</Text>
       ) : null}
 
+      <View style={s.acciones}>
+        <TouchableOpacity
+          style={[s.btn, s.btnPlano, { borderColor: verTodos ? c.border : '#1a6470' }]}
+          onPress={() => { setCargando(true); setVerTodos(false) }}
+        >
+          <Text style={[s.btnTxt, { color: verTodos ? c.textSub : '#1a6470' }]}>Mis campañas</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[s.btn, s.btnPlano, { borderColor: verTodos ? '#b45309' : c.border }]}
+          onPress={() => { setCargando(true); setVerTodos(true) }}
+        >
+          <Text style={[s.btnTxt, { color: verTodos ? '#b45309' : c.textSub }]}>Todo el equipo</Text>
+        </TouchableOpacity>
+      </View>
+
+      {verTodos ? (
+        <View style={s.aviso}>
+          <Text style={s.avisoTxt}>
+            Estás viendo campañas de otras personas. Si pasas uno de estos leads a un CRM, tú quedas de responsable.
+          </Text>
+        </View>
+      ) : null}
+
       <TextInput
         style={[s.busca, { backgroundColor: c.card, borderColor: c.border, color: c.text }]}
         placeholder="Buscar por nombre, teléfono o campaña"
@@ -222,7 +270,11 @@ export default function CampaniaBandeja() {
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
           ListEmptyComponent={
             <Text style={[s.vacio, { color: c.textMute }]}>
-              {busca ? 'Nada que coincida con esa búsqueda.' : 'Nada en esta cubeta.'}
+              {busca
+                ? 'Nada que coincida con esa búsqueda.'
+                : verTodos
+                  ? 'Nada en esta cubeta.'
+                  : 'Nada en esta cubeta de tus campañas. Para ver las del equipo, toca "Todo el equipo".'}
             </Text>
           }
           renderItem={({ item }) => (
@@ -236,6 +288,9 @@ export default function CampaniaBandeja() {
               <Text style={[s.dato, { color: c.textSub }]}>
                 {item.telefono || 'Sin teléfono'} · {nombreCampania(item)}
               </Text>
+              {miId && campaniaDe(item)?.asignado_a && campaniaDe(item)?.asignado_a !== miId ? (
+                <Text style={[s.ajeno, { color: '#b45309' }]}>👤 Campaña de otra persona</Text>
+              ) : null}
 
               {trabajando === item.id ? (
                 <ActivityIndicator style={{ marginTop: 10 }} color="#1a6470" />
@@ -250,7 +305,7 @@ export default function CampaniaBandeja() {
                 </TouchableOpacity>
               ) : (
                 <>
-                  <View style={s.acciones}>
+                  <View style={s.accionesTarjeta}>
                     {item.estado !== 'por_contactar' && (
                       <TouchableOpacity style={[s.btn, s.btnPlano, { borderColor: c.border }]}
                         onPress={() => mover(item, 'por_contactar')}>
@@ -264,7 +319,7 @@ export default function CampaniaBandeja() {
                       </TouchableOpacity>
                     )}
                   </View>
-                  <View style={s.acciones}>
+                  <View style={s.accionesTarjeta}>
                     <TouchableOpacity style={[s.btn, { backgroundColor: '#1a6470' }]}
                       onPress={() => pasarACrm(item, 'cliente')}>
                       <Text style={[s.btnTxt, { color: '#fff' }]}>→ CRM de clientes</Text>
@@ -291,6 +346,7 @@ function makeStyles(c: ReturnType<typeof useColors>) {
     titulo: { fontSize: 22, fontWeight: '800' },
     sub: { fontSize: 13, marginTop: 2 },
     cubetas: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 14 },
+    acciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 12 },
     cubeta: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
     cubetaTxt: { fontSize: 12.5, fontWeight: '700' },
     pista: { fontSize: 12, paddingHorizontal: 16, paddingTop: 8 },
@@ -304,9 +360,18 @@ function makeStyles(c: ReturnType<typeof useColors>) {
     nombre: { flex: 1, fontSize: 15.5, fontWeight: '800' },
     cuando: { fontSize: 11.5 },
     dato: { fontSize: 13, marginTop: 3 },
-    acciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+
     btn: { borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
     btnPlano: { borderWidth: 1 },
     btnTxt: { fontSize: 12.5, fontWeight: '700' },
+    accionesTarjeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+    ajeno: { fontSize: 12.5, fontWeight: '700', marginTop: 4 },
+    aviso: {
+      marginHorizontal: 16, marginTop: 12, backgroundColor: '#fdf3d7',
+      borderLeftWidth: 4, borderLeftColor: '#b45309', borderRadius: 8,
+      paddingHorizontal: 12, paddingVertical: 10,
+    },
+    // Medido sobre #fdf3d7: 6.7:1.
+    avisoTxt: { fontSize: 12.5, color: '#7a4a08', lineHeight: 17, fontWeight: '600' },
   })
 }

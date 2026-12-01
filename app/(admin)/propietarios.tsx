@@ -21,6 +21,7 @@ import {
   ActivityIndicator, Platform, Alert, FlatList, Linking, Modal,
 } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, router } from 'expo-router'
+import { getUsuarioActual } from '../../lib/sesion'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 
@@ -43,6 +44,7 @@ type Propietario = {
   prop_ubicacion: string | null
   prop_operacion: string | null
   propiedad_id: string | null
+  responsable_id: string | null
   propiedades: Propiedad | Propiedad[] | null
 }
 
@@ -72,19 +74,53 @@ export default function Propietarios() {
   const [busca, setBusca] = useState('')
   const [cargando, setCargando] = useState(true)
   const [editando, setEditando] = useState<Propietario | null>(null)
+  const [miId, setMiId] = useState<string | null>(null)
+  // Por omision el gerente ve LO SUYO. Lo del equipo se pide a proposito, y
+  // mientras esta puesto se avisa en pantalla. Esto ya se habia aprendido en
+  // el CRM: al gerente le caian los 2,641 clientes de la empresa encima de
+  // sus 37 propios y la pantalla quedaba inservible.
+  const [verTodos, setVerTodos] = useState(false)
+  // Quien lleva cada propietario. Va aparte y no embebido: la llave
+  // responsable_id apunta a auth.users, NO a profiles, asi que PostgREST no
+  // tiene por donde cruzarlas.
+  const [nombres, setNombres] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    let vivo = true
+    getUsuarioActual().then(({ data: { user } }) => { if (vivo && user) setMiId(user.id) })
+    return () => { vivo = false }
+  }, [])
 
   const cargar = useCallback(async () => {
-    const { data, error } = await supabase
+    if (!miId) return
+    let q = supabase
       .from('clientes')
-      .select('id, nombre, telefono, email, estado, notas, updated_at, prop_ubicacion, prop_operacion, propiedad_id, propiedades!clientes_propiedad_id_fkey(id, codigo, titulo, precio, direccion)')
+      // La llave va nombrada: hay mas de un camino entre clientes y
+      // propiedades y sin nombrarla PostgREST no sabe cual usar.
+      .select('id, nombre, telefono, email, estado, notas, updated_at, prop_ubicacion, prop_operacion, propiedad_id, responsable_id, propiedades!clientes_propiedad_id_fkey(id, codigo, titulo, precio, direccion)')
       .eq('tipo_operacion', 'captacion')
       .is('eliminado_at', null)
+    if (!verTodos) q = q.eq('responsable_id', miId)
+    const { data, error } = await q
       .order('updated_at', { ascending: false, nullsFirst: false })
       .limit(500)
     if (error) alerta('No se pudieron cargar los propietarios: ' + error.message)
-    setLista((data ?? []) as unknown as Propietario[])
+    const filas = (data ?? []) as unknown as Propietario[]
+    setLista(filas)
     setCargando(false)
-  }, [])
+
+    // Los nombres de quienes los llevan, solo de los que no son mios.
+    const ajenos = Array.from(new Set(
+      filas.map(f => f.responsable_id).filter((x): x is string => !!x && x !== miId),
+    ))
+    if (ajenos.length) {
+      const { data: perfiles } = await supabase
+        .from('profiles').select('id, nombre').in('id', ajenos)
+      const mapa: Record<string, string> = {}
+      for (const pf of perfiles ?? []) mapa[(pf as any).id] = (pf as any).nombre ?? 'otra persona'
+      setNombres(prev => ({ ...prev, ...mapa }))
+    }
+  }, [miId, verTodos])
 
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
 
@@ -121,6 +157,29 @@ export default function Propietarios() {
         </Text>
       </View>
 
+      <View style={s.acciones}>
+        <TouchableOpacity
+          style={[s.btn, s.btnPlano, { borderColor: verTodos ? c.border : '#8a5a1f' }]}
+          onPress={() => { setCargando(true); setVerTodos(false) }}
+        >
+          <Text style={[s.btnTxt, { color: verTodos ? c.textSub : '#8a5a1f' }]}>Los míos</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[s.btn, s.btnPlano, { borderColor: verTodos ? '#b45309' : c.border }]}
+          onPress={() => { setCargando(true); setVerTodos(true) }}
+        >
+          <Text style={[s.btnTxt, { color: verTodos ? '#b45309' : c.textSub }]}>Todo el equipo</Text>
+        </TouchableOpacity>
+      </View>
+
+      {verTodos ? (
+        <View style={s.aviso}>
+          <Text style={s.avisoTxt}>
+            Estás viendo propietarios de otras personas. Lo que edites aquí le cambia la ficha a quien lo lleva.
+          </Text>
+        </View>
+      ) : null}
+
       <TextInput
         style={[s.busca, { backgroundColor: c.card, borderColor: c.border, color: c.text }]}
         placeholder="Buscar por nombre, teléfono, zona o código"
@@ -140,7 +199,9 @@ export default function Propietarios() {
             <Text style={[s.vacio, { color: c.textMute }]}>
               {busca
                 ? 'Nada que coincida con esa búsqueda.'
-                : 'Todavía no hay propietarios. Llegan desde la bandeja de campaña o dando de alta un cliente de tipo Captación.'}
+                : verTodos
+                  ? 'Nadie en el equipo tiene propietarios todavía.'
+                  : 'Todavía no tienes propietarios. Llegan desde la bandeja de campaña o dando de alta un cliente de tipo Captación. Para ver los del equipo, toca "Todo el equipo".'}
             </Text>
           }
           renderItem={({ item }) => {
@@ -163,6 +224,11 @@ export default function Propietarios() {
                 <Text style={[s.dato, { color: c.textSub }]}>
                   {item.telefono || 'Sin teléfono'}
                 </Text>
+                {miId && item.responsable_id !== miId ? (
+                  <Text style={[s.ajeno, { color: '#b45309' }]}>
+                    👤 Lo lleva {nombres[item.responsable_id ?? ''] ?? 'otra persona'}
+                  </Text>
+                ) : null}
                 <Text style={[s.dato, { color: c.textSub }]}>
                   📍 {item.prop_ubicacion || 'Falta dónde tiene la propiedad'}
                 </Text>
@@ -198,6 +264,8 @@ export default function Propietarios() {
       {editando ? (
         <EditorPropietario
           propietario={editando}
+          miId={miId}
+          quienLoLleva={nombres[editando.responsable_id ?? ''] ?? 'otra persona'}
           onCerrar={() => setEditando(null)}
           onGuardado={() => { setEditando(null); cargar() }}
         />
@@ -211,11 +279,14 @@ export default function Propietarios() {
 // Solo toca lo de la propiedad. El resto de la ficha (notas, recordatorios,
 // etapa) se sigue editando donde siempre, para no tener dos sitios que
 // guarden lo mismo y se pisen.
-function EditorPropietario({ propietario, onCerrar, onGuardado }: {
+function EditorPropietario({ propietario, miId, quienLoLleva, onCerrar, onGuardado }: {
   propietario: Propietario
+  miId: string | null
+  quienLoLleva: string
   onCerrar: () => void
   onGuardado: () => void
 }) {
+  const esAjeno = !!miId && propietario.responsable_id !== miId
   const c = useColors()
   const s = useMemo(() => makeStyles(c), [c])
   const [ubicacion, setUbicacion] = useState(propietario.prop_ubicacion ?? '')
@@ -269,6 +340,15 @@ function EditorPropietario({ propietario, onCerrar, onGuardado }: {
             </Text>
             <TouchableOpacity onPress={onCerrar}><Text style={[s.cerrar, { color: c.textMute }]}>✕</Text></TouchableOpacity>
           </View>
+
+          {esAjeno ? (
+            <View style={s.aviso}>
+              <Text style={s.avisoTxt}>
+                Este propietario no es tuyo: lo lleva {quienLoLleva}. Lo que guardes aquí
+                le cambia la ficha a esa persona.
+              </Text>
+            </View>
+          ) : null}
 
           <ScrollView style={{ maxHeight: 460 }} keyboardShouldPersistTaps="handled">
             <Text style={[s.etiqueta, { color: c.textSub }]}>¿DÓNDE TIENE LA PROPIEDAD?</Text>
@@ -377,6 +457,14 @@ function makeStyles(c: ReturnType<typeof useColors>) {
     btn: { borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
     btnPlano: { borderWidth: 1 },
     btnTxt: { fontSize: 12.5, fontWeight: '700' },
+    ajeno: { fontSize: 12.5, fontWeight: '700', marginTop: 4 },
+    aviso: {
+      marginHorizontal: 16, marginTop: 12, backgroundColor: '#fdf3d7',
+      borderLeftWidth: 4, borderLeftColor: '#b45309', borderRadius: 8,
+      paddingHorizontal: 12, paddingVertical: 10,
+    },
+    // Medido sobre #fdf3d7: 6.7:1.
+    avisoTxt: { fontSize: 12.5, color: '#7a4a08', lineHeight: 17, fontWeight: '600' },
     fondoModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
     hoja: { borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, paddingBottom: 28 },
     tituloModal: { flex: 1, fontSize: 17, fontWeight: '800' },
