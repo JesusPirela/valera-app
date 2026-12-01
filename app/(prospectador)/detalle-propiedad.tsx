@@ -2426,7 +2426,7 @@ export default function DetallePropiedad() {
             con el nuestro (comparte_catalogo) — ahí sí es, para fines
             prácticos, parte del catálogo general. */}
         <View style={styles.accionesRapidas}>
-          {(!propiedad.inmobiliarias?.es_aliada || propiedad.inmobiliarias?.comparte_catalogo) && (
+          {!esMiPropiedadAliado && (!propiedad.inmobiliarias?.es_aliada || propiedad.inmobiliarias?.comparte_catalogo) && (
           <>
           <TouchableOpacity
             style={[styles.accionBtn, { backgroundColor: '#25d366' }]}
