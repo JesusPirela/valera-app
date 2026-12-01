@@ -74,7 +74,7 @@ type Propiedad = {
   es_constructora: boolean | null
   nombre_constructora: string | null
   inmobiliaria_id: string | null
-  inmobiliarias: { nombre: string; logo_url: string | null; exclusiva: boolean } | null
+  inmobiliarias: { nombre: string; logo_url: string | null; exclusiva: boolean; es_aliada: boolean | null } | null
   asesores: { nombre: string; inmobiliaria: string | null; telefono: string | null } | null
   lat: number | null
   lng: number | null
@@ -231,7 +231,7 @@ export default function DetallePropiedad() {
       }
       rol = vistaComo ?? rol  // rol efectivo (admin "viendo como")
 
-      const SELECT_PROPIEDAD = 'id, codigo, titulo, precio, precio_anterior, precio_actualizado_at, direccion, operacion, tipo, estado, recamaras, banos, medios_banos, m2, m2_terreno, estacionamientos, descripcion, created_at, created_by, asesor_id, exclusiva, es_constructora, nombre_constructora, inmobiliaria_id, video_url, url_origen, inmobiliarias(nombre, logo_url, exclusiva), asesores(nombre, inmobiliaria, telefono), lat, lng, propiedad_imagenes(url, orden)'
+      const SELECT_PROPIEDAD = 'id, codigo, titulo, precio, precio_anterior, precio_actualizado_at, direccion, operacion, tipo, estado, recamaras, banos, medios_banos, m2, m2_terreno, estacionamientos, descripcion, created_at, created_by, asesor_id, exclusiva, es_constructora, nombre_constructora, inmobiliaria_id, video_url, url_origen, inmobiliarias(nombre, logo_url, exclusiva, es_aliada), asesores(nombre, inmobiliaria, telefono), lat, lng, propiedad_imagenes(url, orden)'
 
       let { data, error } = await supabase.from('propiedades').select(SELECT_PROPIEDAD).eq('id', id).single()
 
@@ -2421,9 +2421,11 @@ export default function DetallePropiedad() {
         )}
 
         {/* Contactar Valera — para preguntarle a NUESTRO equipo sobre una
-            propiedad. No aplica a un aliado: esa propiedad es SUYA. */}
+            propiedad del catálogo general. No aplica a una propiedad del
+            catálogo de una inmobiliaria aliada (la suya o la de otra
+            agencia): esa propiedad no es nuestra. */}
         <View style={styles.accionesRapidas}>
-          {!esAliado(rol) && (
+          {!propiedad.inmobiliarias?.es_aliada && (
           <>
           <TouchableOpacity
             style={[styles.accionBtn, { backgroundColor: '#25d366' }]}
