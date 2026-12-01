@@ -415,7 +415,7 @@ export default function NuevaPropiedad() {
     }
     setImportando(true)
     setAvisoFotos('')
-    setImportMsg(pastedHtml ? 'Procesando el código pegado…' : 'Descargando información…')
+    setImportMsg(pastedHtml ? 'Procesando el código pegado… (si faltan fotos puede tardar hasta 1 minuto)' : 'Descargando información…')
     setModelosVinte(null)
     setModeloVinteSeleccionado(null)
     setMatrizImport(null)
