@@ -2861,7 +2861,10 @@ export default function DetallePropiedad() {
           </View>
         </Modal>
 
-        {/* Botón coordinar cita */}
+        {/* Botón coordinar cita — con NUESTRO equipo, sobre una propiedad que
+            para un aliado es suya. Su propia agenda va por citas-aliado.tsx. */}
+        {!esAliado(rol) && (
+        <>
         <TouchableOpacity
           style={[styles.btnCita, !propiedad && styles.btnDisabled]}
           onPress={() => abrirModalCita()}
@@ -2878,6 +2881,8 @@ export default function DetallePropiedad() {
               ⚠️ Esta propiedad ya se {propiedad?.estado === 'rentada' ? 'rentó' : 'vendió'}. Si coordinás la cita, avisa al cliente que puede no estar disponible.
             </Text>
           </View>
+        )}
+        </>
         )}
 
         {/* Compartir con formulario de registro */}
