@@ -10,7 +10,7 @@ import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView,
   Alert, ActivityIndicator, Platform, Image, FlatList,
 } from 'react-native'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
@@ -41,6 +41,13 @@ const TIPOS = [
 
 export default function AliadoNuevaPropiedadProspectador() {
   const c = useColors()
+  const { id: editId } = useLocalSearchParams<{ id?: string }>()
+  const esEdicion = !!editId
+  const [cargandoEdicion, setCargandoEdicion] = useState(esEdicion)
+  // Fotos que YA estaban guardadas (al editar). Las nuevas que se agreguen
+  // van en `imagenes`, igual que al publicar por primera vez.
+  const [fotosExistentes, setFotosExistentes] = useState<{ url: string; orden: number }[]>([])
+  const [fotosABorrar, setFotosABorrar] = useState<string[]>([])
   const [titulo, setTitulo] = useState('')
   const [descripcion, setDescripcion] = useState('')
   const [precio, setPrecio] = useState('')
@@ -104,6 +111,48 @@ export default function AliadoNuevaPropiedadProspectador() {
     return () => clearTimeout(t)
   }, [direccion, maps.estado])
 
+  useEffect(() => {
+    if (!editId) return
+    let vivo = true
+    ;(async () => {
+      const [{ data: p, error }, { data: fotos }] = await Promise.all([
+        supabase.from('propiedades').select(
+          'titulo, descripcion, precio, direccion, zona, operacion, tipo, recamaras, banos, m2, m2_terreno, estacionamientos, lat, lng'
+        ).eq('id', editId).single(),
+        supabase.from('propiedad_imagenes').select('url, orden').eq('propiedad_id', editId).order('orden'),
+      ])
+      if (!vivo) return
+      if (error || !p) {
+        alerta('No se pudo cargar la propiedad para editar.')
+        router.back()
+        return
+      }
+      setTitulo(p.titulo ?? '')
+      setDescripcion(p.descripcion ?? '')
+      setPrecio(p.precio != null ? String(p.precio) : '')
+      setDireccion(p.direccion ?? '')
+      setZona(p.zona ?? '')
+      setOperacion((p.operacion as 'venta' | 'renta') ?? 'venta')
+      setTipo((p.tipo as typeof TIPOS[number]['value']) ?? 'casa')
+      setRecamaras(p.recamaras ?? null)
+      setBanos(p.banos ?? null)
+      setM2(p.m2 != null ? String(p.m2) : '')
+      setM2Terreno(p.m2_terreno != null ? String(p.m2_terreno) : '')
+      setEstacionamientos(p.estacionamientos ?? null)
+      setLat(p.lat ?? null)
+      setLng(p.lng ?? null)
+      if (p.lat != null) setMaps({ estado: 'ok', msg: 'Ubicación ya guardada.' })
+      setFotosExistentes((fotos ?? []) as { url: string; orden: number }[])
+      setCargandoEdicion(false)
+    })()
+    return () => { vivo = false }
+  }, [editId])
+
+  function quitarFotoExistente(url: string) {
+    setFotosExistentes(prev => prev.filter(f => f.url !== url))
+    setFotosABorrar(prev => [...prev, url])
+  }
+
   function seleccionarColoniaPredefinida(col: typeof COLONIAS[0]) {
     const texto = `${col.label}, ${col.ciudad}, México`
     setDireccion(texto)
@@ -160,6 +209,47 @@ export default function AliadoNuevaPropiedadProspectador() {
     try {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Sesión no válida. Vuelve a iniciar sesión.')
+
+      const camposComunes = {
+        titulo: titulo.trim(),
+        descripcion: descripcion.trim() || null,
+        precio: precioNum,
+        direccion: direccion.trim(),
+        zona: zona.trim() || null,
+        operacion,
+        tipo,
+        recamaras,
+        banos,
+        m2: m2 ? parseFloat(m2) : null,
+        m2_terreno: m2Terreno ? parseFloat(m2Terreno) : null,
+        estacionamientos,
+        lat, lng,
+      }
+
+      if (esEdicion && editId) {
+        // Editar: RLS exige que `inmobiliaria_id` siga siendo la de uno mismo
+        // (propiedades_update_aliado), así que ese campo ni se toca.
+        const { error } = await supabase.from('propiedades').update(camposComunes).eq('id', editId)
+        if (error) throw new Error(error.message)
+
+        if (fotosABorrar.length > 0) {
+          await supabase.from('propiedad_imagenes').delete().eq('propiedad_id', editId).in('url', fotosABorrar)
+        }
+        if (imagenes.length > 0) {
+          const ordenInicial = fotosExistentes.reduce((max, f) => Math.max(max, f.orden ?? 0), -1) + 1
+          const registros = await Promise.all(
+            imagenes.map(async (uri, index) => ({
+              propiedad_id: editId, url: await subirImagen(uri, editId, ordenInicial + index), orden: ordenInicial + index,
+            }))
+          )
+          await supabase.from('propiedad_imagenes').insert(registros)
+        }
+
+        alerta('✓ Cambios guardados')
+        router.back()
+        return
+      }
+
       const { data: perfil } = await supabase
         .from('profiles').select('inmobiliaria_id').eq('id', session.user.id).single()
       if (!perfil?.inmobiliaria_id) throw new Error('Tu cuenta no tiene una inmobiliaria asignada.')
@@ -171,20 +261,8 @@ export default function AliadoNuevaPropiedadProspectador() {
       const propiedadId = generarUUID()
       const datos = {
         id: propiedadId,
-        titulo: titulo.trim(),
-        descripcion: descripcion.trim() || null,
-        precio: precioNum,
-        direccion: direccion.trim(),
-        zona: zona.trim() || null,
-        operacion,
-        tipo,
+        ...camposComunes,
         estado: 'disponible',
-        recamaras,
-        banos,
-        m2: m2 ? parseFloat(m2) : null,
-        m2_terreno: m2Terreno ? parseFloat(m2Terreno) : null,
-        estacionamientos,
-        lat, lng,
         inmobiliaria_id: perfil.inmobiliaria_id,
         es_inventario: false,
         created_by: session.user.id,
@@ -217,6 +295,14 @@ export default function AliadoNuevaPropiedadProspectador() {
     } finally {
       setGuardando(false)
     }
+  }
+
+  if (cargandoEdicion) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg }}>
+        <ActivityIndicator size="large" color={c.text} />
+      </View>
+    )
   }
 
   return (
@@ -338,6 +424,20 @@ export default function AliadoNuevaPropiedadProspectador() {
       <TouchableOpacity style={[s.btnFotos, { borderColor: c.border }]} onPress={seleccionarImagenes}>
         <Text style={{ color: c.textSub }}>+ Agregar fotos</Text>
       </TouchableOpacity>
+      {fotosExistentes.length > 0 && (
+        <FlatList
+          data={fotosExistentes} horizontal keyExtractor={f => f.url}
+          contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+          renderItem={({ item }) => (
+            <View>
+              <Image source={{ uri: item.url }} style={s.foto} />
+              <TouchableOpacity style={s.fotoX} onPress={() => quitarFotoExistente(item.url)}>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        />
+      )}
       {imagenes.length > 0 && (
         <FlatList
           data={imagenes} horizontal keyExtractor={u => u}
@@ -354,7 +454,7 @@ export default function AliadoNuevaPropiedadProspectador() {
       )}
 
       <TouchableOpacity style={[s.btnGuardar, guardando && { opacity: 0.6 }]} onPress={guardar} disabled={guardando}>
-        {guardando ? <ActivityIndicator color="#fff" /> : <Text style={s.btnGuardarTxt}>Publicar propiedad</Text>}
+        {guardando ? <ActivityIndicator color="#fff" /> : <Text style={s.btnGuardarTxt}>{esEdicion ? 'Guardar cambios' : 'Publicar propiedad'}</Text>}
       </TouchableOpacity>
     </ScrollView>
   )

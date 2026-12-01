@@ -215,12 +215,13 @@ export default function DetallePropiedad() {
       // una inmobiliaria aliada es la SUYA, y si no han subido logo no va
       // ninguno: antes que colarles el nuestro, mejor sin logo.
       let marca: { nombre: string; logo_url: string | null } | null = null
+      let miInmob: string | null = null
       if (userId) {
         const { data: miPerfil } = await supabase
           .from('profiles').select('nombre, role, inmobiliaria_id').eq('id', userId).maybeSingle()
         nombreUsuario = miPerfil?.nombre ?? null
         rol = miPerfil?.role ?? null
-        const miInmob = (miPerfil as any)?.inmobiliaria_id
+        miInmob = (miPerfil as any)?.inmobiliaria_id ?? null
         if (miInmob && (rol === 'aliado_admin' || rol === 'aliado_agente')) {
           const { data: ag } = await supabase
             .from('inmobiliarias').select('nombre, logo_url').eq('id', miInmob).maybeSingle()
@@ -252,14 +253,14 @@ export default function DetallePropiedad() {
       if (!esPlusOMejor(rol)) {
         const propiedadAny = dataNormalizada as unknown as Propiedad
         if (propiedadAny.exclusiva || propiedadAny.inmobiliarias?.exclusiva) {
-          return { propiedad: null, subidoPor: null, nombreUsuario, rol, marca, sinAcceso: true as const }
+          return { propiedad: null, subidoPor: null, nombreUsuario, rol, marca, miInmobiliariaId: null, sinAcceso: true as const }
         }
       }
 
       // Las propiedades en borrador (sin precio todavía) no se publican: nadie
       // fuera del staff debe poder verlas aunque entren con el link directo.
       if (dataNormalizada.estado === 'borrador' && !esStaffSupervision(rol)) {
-        return { propiedad: null, subidoPor: null, nombreUsuario, rol, marca, sinAcceso: true as const }
+        return { propiedad: null, subidoPor: null, nombreUsuario, rol, marca, miInmobiliariaId: null, sinAcceso: true as const }
       }
 
       let subidoPor: SubidoPor | null = null
@@ -282,7 +283,7 @@ export default function DetallePropiedad() {
         }
       }
 
-      return { propiedad: dataNormalizada as unknown as Propiedad, subidoPor, nombreUsuario, rol, marca, sinAcceso: false as const }
+      return { propiedad: dataNormalizada as unknown as Propiedad, subidoPor, nombreUsuario, rol, marca, miInmobiliariaId: miInmob ?? null, sinAcceso: false as const }
     },
     enabled: !!id,
     networkMode: 'offlineFirst',
@@ -318,6 +319,10 @@ export default function DetallePropiedad() {
   // aliada, la nuestra si es del equipo. Null = equipo Valera.
   const marcaAliado = detalle?.marca ?? null
   const rol = detalle?.rol ?? null
+  // Solo puede editar/borrar lo que es de SU agencia — lo mismo que ya
+  // exige la base (RLS de propiedades_update_aliado/propiedades_delete_aliado).
+  const esMiPropiedadAliado = esAliado(rol) && detalle?.miInmobiliariaId != null
+    && propiedad?.inmobiliaria_id === detalle?.miInmobiliariaId
   const { refreshControl } = usePullRefresh(refetch)
   const esStaff = esStaffSupervision(rol)
 
@@ -922,6 +927,39 @@ export default function DetallePropiedad() {
     if (!u) return
     if (Platform.OS === 'web' && typeof window !== 'undefined') window.open(u, '_blank')
     else Linking.openURL(u).catch(() => {})
+  }
+
+  const [borrandoPropiedad, setBorrandoPropiedad] = useState(false)
+
+  async function ejecutarBorradoAliado() {
+    if (!propiedad) return
+    setBorrandoPropiedad(true)
+    try {
+      const { error: errorImagenes } = await supabase.from('propiedad_imagenes').delete().eq('propiedad_id', propiedad.id)
+      if (errorImagenes) throw errorImagenes
+      const { error } = await supabase.from('propiedades').delete().eq('id', propiedad.id)
+      if (error) throw error
+      router.replace('/(prospectador)/propiedades')
+    } catch (e: any) {
+      const msg = 'No se pudo eliminar: ' + (e?.message ?? 'intenta de nuevo.')
+      if (Platform.OS === 'web') window.alert(msg)
+      else Alert.alert('Error', msg)
+    } finally {
+      setBorrandoPropiedad(false)
+    }
+  }
+
+  function confirmarBorradoAliado() {
+    if (!propiedad) return
+    const titulo = propiedad.titulo ?? propiedad.codigo ?? 'esta propiedad'
+    if (Platform.OS === 'web') {
+      if (window.confirm(`¿Eliminar "${titulo}"? Esta acción no se puede deshacer.`)) ejecutarBorradoAliado()
+    } else {
+      Alert.alert('Eliminar propiedad', `¿Eliminar "${titulo}"? Esta acción no se puede deshacer.`, [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Eliminar', style: 'destructive', onPress: ejecutarBorradoAliado },
+      ])
+    }
   }
 
   async function copiarUrlOrigen() {
@@ -2347,6 +2385,31 @@ export default function DetallePropiedad() {
           <Text style={styles.publicadaHace}>🗓️ Publicada {publicadaHace((propiedad as any).created_at)}</Text>
         )}
 
+        {/* Editar/Eliminar — únicamente sobre las propiedades de SU agencia.
+            La base ya lo exige vía RLS (propiedades_update/delete_aliado);
+            aquí solo se enseña el botón cuando de verdad va a funcionar. */}
+        {esMiPropiedadAliado && (
+          <View style={styles.aliadoAccionesRow}>
+            <TouchableOpacity
+              style={[styles.aliadoAccionBtn, { backgroundColor: '#5e35b1' }]}
+              onPress={() => router.push(`/(prospectador)/nueva-propiedad-aliado?id=${propiedad.id}` as any)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.aliadoAccionTxt}>✎ Editar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.aliadoAccionBtn, { backgroundColor: '#c0392b' }, borrandoPropiedad && styles.btnDisabled]}
+              onPress={confirmarBorradoAliado}
+              disabled={borrandoPropiedad}
+              activeOpacity={0.85}
+            >
+              {borrandoPropiedad
+                ? <ActivityIndicator color="#fff" size="small" />
+                : <Text style={styles.aliadoAccionTxt}>🗑 Eliminar</Text>}
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Contactar Valera */}
         <View style={styles.accionesRapidas}>
           <TouchableOpacity
@@ -3504,6 +3567,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10, paddingVertical: 5, borderRadius: 5, marginBottom: 6, alignSelf: 'flex-start',
   },
   precioBajoText: { fontSize: 12, fontWeight: '700', color: '#15803d' },
+  aliadoAccionesRow: { flexDirection: 'row', gap: 10, marginTop: 10, marginBottom: 4 },
+  aliadoAccionBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    paddingVertical: 11, borderRadius: 10,
+  },
+  aliadoAccionTxt: { color: '#fff', fontWeight: '800', fontSize: 13.5 },
   direccion: { fontSize: 14, color: '#888', marginBottom: 4 },
   publicadaHace: { fontSize: 12.5, color: '#9aa5ab', marginBottom: 20 },
 
