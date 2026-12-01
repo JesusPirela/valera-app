@@ -125,6 +125,8 @@ const TOPE = { recamaras: 30, banos: 30, mediosBanos: 10, estacionamientos: 50 }
  */
 const TOPE_FOTOS = 100
 const TOPE_FOTOS_GENERICO = 60
+// Importación pegando el código de EasyBroker: se queda con las primeras 20.
+const TOPE_FOTOS_PEGADO_EB = 20
 
 function conteo(n: number | null, tope: number): number | null {
   if (n === null || !isFinite(n)) return null
@@ -1923,6 +1925,7 @@ async function completarFotosEb(html: string, urlEscrita: string): Promise<strin
     ? og : [...porCarpeta].sort((a, b) => b[1].size - a[1].size)[0][0]
   const ids = porCarpeta.get(carpeta)!
 
+  if (ids.size >= TOPE_FOTOS_PEGADO_EB) return html
   const dice = fotosQueDiceTener(html)
   if (dice > 0 ? ids.size >= dice : ids.size !== 10) return html
 
@@ -3067,6 +3070,10 @@ serve(async (req) => {
     const coords = extraerLatLng(html)
     if (coords) { lat = coords.lat; lng = coords.lng }
 
+    const pegadoEb = htmlPegado != null && imagenes.some(u => /assets\.easybroker\.com\/property_images\//.test(u))
+    const topeFinal = pegadoEb ? TOPE_FOTOS_PEGADO_EB : Infinity
+    imagenes = imagenes.slice(0, topeFinal)
+
     return new Response(JSON.stringify({
       titulo, descripcion, precio, direccion, zona, modelo,
       recamaras, banos, mediosBanos, estacionamientos,
@@ -3084,7 +3091,7 @@ serve(async (req) => {
         ? diagnosticoFotos(html, htmlPegado != null)
         : (() => {
             const dice = fotosQueDiceTener(html)
-            if (dice <= imagenes.length) return null
+            if (Math.min(dice, topeFinal) <= imagenes.length) return null
             return `El anuncio dice que tiene ${dice} fotos y solo se pudieron leer ${imagenes.length}. ` +
               `El portal no publica el resto en el código de la página: se cargan al abrir la galería. ` +
               `Las que falten hay que agregarlas a mano.`
