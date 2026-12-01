@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from './supabase'
+import { queryClient } from './queryClient'
 
 const KEY = '@valera_cuentas'
 const KEY_PASS = '@valera_account_passwords'
@@ -25,9 +26,21 @@ export const userSignOut = { pending: false }
 
 // Cierre de sesión iniciado por el usuario. Marca la intención antes de signOut()
 // para que el handler global sepa que este SIGNED_OUT sí debe ir al login.
+//
+// También limpia la caché de React Query (memoria + lo persistido en disco):
+// sin esto, entrar después con OTRA cuenta en el mismo dispositivo rehidrataba
+// datos de la cuenta anterior (rol, lista de propiedades…) en queries cuya
+// llave no distingue de quién es la sesión — "Cambiar cuenta" ya lo hacía
+// (ver components/CambiarCuenta.tsx), pero un Cerrar sesión normal no.
 export async function cerrarSesionUsuario() {
   userSignOut.pending = true
   await limpiarVistaComo()
+  queryClient.clear()
+  try {
+    const keys = await AsyncStorage.getAllKeys()
+    const cacheKeys = keys.filter(k => k.startsWith('VALERA_CACHE'))
+    if (cacheKeys.length) await AsyncStorage.multiRemove(cacheKeys)
+  } catch {}
   try {
     await supabase.auth.signOut()
   } finally {

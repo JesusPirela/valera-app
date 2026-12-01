@@ -651,8 +651,27 @@ export default function ProspectadorPropiedades() {
   const [imagenModal, setImagenModal] = useState<string | null>(null)
   const [empresaMatrizMap, setEmpresaMatrizMap] = useState<Map<string, string>>(new Map())
   const { vistaComo } = useVistaComo()
+  // Quién es, ANTES de pedir nada: la caché de este query se persiste a disco
+  // (ver KEYS_PERSISTIBLES en lib/queryClient.ts) y la llave no traía el id de
+  // usuario — al cambiar de cuenta en el mismo dispositivo (cerrar sesión y
+  // entrar con otra, no solo con "Cambiar cuenta") se rehidrataba la lista Y
+  // el `rol` de la cuenta ANTERIOR, mostrando el feed/los botones de otro
+  // tipo de cuenta hasta que pasara el staleTime. Con el id en la llave, cada
+  // cuenta tiene su propio cajón en la caché y no se pisan.
+  const [sesionUserId, setSesionUserId] = useState<string | null>(null)
+  useEffect(() => {
+    let vivo = true
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (vivo) setSesionUserId(session?.user?.id ?? null)
+    })
+    const { data: sub } = supabase.auth.onAuthStateChange((_evt, session) => {
+      setSesionUserId(session?.user?.id ?? null)
+    })
+    return () => { vivo = false; sub.subscription.unsubscribe() }
+  }, [])
   const { data: queryData, isLoading, refetch } = useQuery<PropiedadesData>({
-    queryKey: ['prospectador-propiedades', vistaComo],
+    queryKey: ['prospectador-propiedades', vistaComo, sesionUserId],
+    enabled: !!sesionUserId,
     queryFn: async () => {
       const { data: { session } } = await supabase.auth.getSession()
       const userId = session?.user?.id
@@ -714,7 +733,7 @@ export default function ProspectadorPropiedades() {
       // un refetch tibio ya hay lista completa en pantalla; publicar 200 la
       // encogería un instante (y el mapa perdería puntos) hasta que llegue el
       // resto. En ese caso no publicamos parcial: se reemplaza todo al final.
-      const habiaDatosPrevios = ((queryClient.getQueryData(['prospectador-propiedades', vistaComo]) as PropiedadesData | undefined)?.propiedades?.length ?? 0) > 0
+      const habiaDatosPrevios = ((queryClient.getQueryData(['prospectador-propiedades', vistaComo, sesionUserId]) as PropiedadesData | undefined)?.propiedades?.length ?? 0) > 0
 
       const PRIMERA = 200   // primera tanda: paint casi instantáneo
       const PAGE = 1000     // PostgREST corta en 1000 filas/petición
@@ -754,7 +773,7 @@ export default function ProspectadorPropiedades() {
         // la primera, la publicación final basta y evitamos un doble render).
         if (!parcialPublicada && !habiaDatosPrevios && (data?.length ?? 0) >= size) {
           parcialPublicada = true
-          queryClient.setQueryData(['prospectador-propiedades', vistaComo], construir(propsData))
+          queryClient.setQueryData(['prospectador-propiedades', vistaComo, sesionUserId], construir(propsData))
         }
         if (!data || data.length < size) break
       }
@@ -911,7 +930,7 @@ export default function ProspectadorPropiedades() {
       })
     }
     if (togglingRef.current.size === 0) {
-      const state = queryClient.getQueryState(['prospectador-propiedades', vistaComo])
+      const state = queryClient.getQueryState(['prospectador-propiedades', vistaComo, sesionUserId])
       const isStale = !state?.dataUpdatedAt || Date.now() - state.dataUpdatedAt > 1000 * 60 * 5
       if (isStale) refetch()
       // Las publicaciones siempre se refresca en focus: el query tiene gcTime=0
@@ -926,7 +945,7 @@ export default function ProspectadorPropiedades() {
         flatListRef.current?.scrollToOffset({ offset: _scrollOffset, animated: false })
       })
     }
-  }, [refetch, refetchPub, queryClient, vistaComo]))
+  }, [refetch, refetchPub, queryClient, vistaComo, sesionUserId]))
 
   // Orden aleatorio estable por sesión. Se asigna un valor a cada propiedad la
   // primera vez que aparece y NO se cambia después, así el orden se mantiene
