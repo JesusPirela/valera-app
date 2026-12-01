@@ -26,9 +26,14 @@ import { useFocusEffect, useLocalSearchParams, router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 import { getUsuarioActual } from '../../lib/sesion'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import PropietarioForm, {
   type DatosPropietario, type PropiedadLigada, precioBonito,
 } from '../../components/PropietarioForm'
+import TablaDirectorio, {
+  SelectorVista, CeldaTexto, CeldaPastilla, CeldaBoton,
+  type ColTabla, type CtxCelda, type RenglonTabla,
+} from '../../components/TablaDirectorio'
 
 type Propietario = {
   id: string
@@ -46,6 +51,22 @@ type Propietario = {
 }
 
 const BASE_APP = 'https://valeraapp.valerarealestate.com'
+
+/** La vista elegida se recuerda hasta que el usuario la cambie. */
+const VISTA_KEY = '@valera_propietarios_vista'
+
+// El orden de las columnas sigue el de la conversación con un propietario:
+// quién es, cómo se le localiza, qué tiene y dónde, qué quiere hacer con
+// ello, y si ya está publicado.
+const COLS: ColTabla[] = [
+  { id: 'nombre',    label: 'Nombre',     ancho: 170, flex: 2.0, ordenable: true },
+  { id: 'telefono',  label: 'Teléfono',   ancho: 130, flex: 1.2 },
+  { id: 'ubicacion', label: 'Ubicación',  ancho: 190, flex: 2.0, ordenable: true },
+  { id: 'operacion', label: 'Operación',  ancho: 104, flex: 0.9, centrada: true },
+  { id: 'ficha',     label: 'Ficha',      ancho: 150, flex: 1.5 },
+  { id: 'editar',    label: 'Editar',     ancho: 70,  flex: 0.5, centrada: true },
+  { id: 'expediente', label: 'Expediente', ancho: 86, flex: 0.6, centrada: true },
+]
 
 function alerta(msg: string) {
   if (Platform.OS === 'web') window.alert(msg)
@@ -69,6 +90,19 @@ export default function Propietarios() {
   const [editando, setEditando] = useState<Propietario | null>(null)
   const [creando, setCreando] = useState(false)
   const [guardando, setGuardando] = useState(false)
+  const [vista, setVista] = useState<'lista' | 'tabla'>('tabla')
+  const [orden, setOrden] = useState<{ col: string; dir: 'asc' | 'desc' } | null>(null)
+
+  useEffect(() => {
+    AsyncStorage.getItem(VISTA_KEY)
+      .then(v => { if (v === 'lista' || v === 'tabla') setVista(v) })
+      .catch(() => {})
+  }, [])
+
+  function cambiarVista(v: 'lista' | 'tabla') {
+    setVista(v)
+    AsyncStorage.setItem(VISTA_KEY, v).catch(() => {})
+  }
 
   useEffect(() => {
     let vivo = true
@@ -105,13 +139,64 @@ export default function Propietarios() {
 
   const visibles = useMemo(() => {
     const q = busca.trim().toLowerCase()
-    if (!q) return lista
-    return lista.filter(p =>
+    const filtrada = !q ? lista : lista.filter(p =>
       (p.nombre ?? '').toLowerCase().includes(q)
       || (p.telefono ?? '').includes(q)
       || (p.prop_ubicacion ?? '').toLowerCase().includes(q)
       || (propDe(p)?.codigo ?? '').toLowerCase().includes(q))
-  }, [lista, busca])
+    if (!orden) return filtrada
+    const valor = (x: Propietario) => (
+      orden.col === 'ubicacion' ? (x.prop_ubicacion ?? '') : (x.nombre ?? '')
+    ).toLowerCase()
+    // Copia antes de ordenar: `lista` es el estado y sort muta el arreglo.
+    return [...filtrada].sort((a, b) => {
+      const r = valor(a).localeCompare(valor(b), 'es')
+      return orden.dir === 'asc' ? r : -r
+    })
+  }, [lista, busca, orden])
+
+  // Los renglones de la tabla. Cada celda se arma aparte para que la columna
+  // vacía se vea vacía y no con un guion inventado.
+  const renglones: RenglonTabla[] = useMemo(() => visibles.map(item => {
+    const prop = propDe(item)
+    return {
+      tipo: 'fila' as const,
+      clave: item.id,
+      acento: item.prop_operacion === 'renta' ? '#00695c'
+        : item.prop_operacion === 'venta' ? '#8a5a1f' : null,
+      etiqueta: item.nombre ?? 'Propietario',
+      onPress: () => setEditando(item),
+      celda: (colId: string, ctx: CtxCelda) => {
+        switch (colId) {
+          case 'nombre':
+            return <CeldaTexto ctx={ctx} negrita>{item.nombre || 'Sin nombre'}</CeldaTexto>
+          case 'telefono':
+            return <CeldaTexto ctx={ctx}>{item.telefono || ''}</CeldaTexto>
+          case 'ubicacion':
+            return <CeldaTexto ctx={ctx} lineas={2}>{item.prop_ubicacion || ''}</CeldaTexto>
+          case 'operacion':
+            return item.prop_operacion
+              ? <CeldaPastilla ctx={ctx} texto={item.prop_operacion === 'renta' ? 'Renta' : 'Venta'}
+                  color={item.prop_operacion === 'renta' ? '#00695c' : '#8a5a1f'} />
+              : null
+          case 'ficha':
+            return prop
+              ? <CeldaBoton ctx={ctx} icono="open-outline" color="#1a6470"
+                  etiqueta={`Abrir la ficha ${prop.codigo ?? ''}`} onPress={() => abrirFicha(prop)} />
+              : null
+          case 'editar':
+            return <CeldaBoton ctx={ctx} icono="create-outline" color="#8a5a1f"
+              etiqueta={`Editar ${item.nombre ?? ''}`} onPress={() => setEditando(item)} />
+          case 'expediente':
+            return <CeldaBoton ctx={ctx} icono="folder-open-outline" color="#45636f"
+              etiqueta={`Ver el expediente de ${item.nombre ?? ''}`}
+              onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${item.id}` as any)} />
+          default:
+            return null
+        }
+      },
+    }
+  }), [visibles])
 
   function abrirFicha(prop: PropiedadLigada) {
     const url = `${BASE_APP}/detalle-propiedad?id=${prop.id}`
@@ -162,6 +247,10 @@ export default function Propietarios() {
         <Text style={s.btnAltaTxt}>Registrar propietario</Text>
       </TouchableOpacity>
 
+      <View style={s.selectorFila}>
+        <SelectorVista vista={vista} onCambiar={cambiarVista} acento="#8a5a1f" />
+      </View>
+
       <TextInput
         style={[s.busca, { backgroundColor: c.card, borderColor: c.border, color: c.text }]}
         placeholder="Buscar por nombre, teléfono, zona o código"
@@ -172,6 +261,25 @@ export default function Propietarios() {
 
       {cargando ? (
         <ActivityIndicator style={{ marginTop: 30 }} color="#8a5a1f" />
+      ) : vista === 'tabla' ? (
+        renglones.length === 0 ? (
+          <Text style={[s.vacio, { color: c.textMute }]}>
+            {busca
+              ? 'Sin resultados para esa búsqueda.'
+              : 'Tu cartera está vacía. Registra un propietario con el botón superior o envía un lead desde la bandeja de campaña.'}
+          </Text>
+        ) : (
+          <TablaDirectorio
+            columnas={COLS}
+            renglones={renglones}
+            orden={orden}
+            onOrdenar={colId => setOrden(prev =>
+              prev?.col === colId
+                ? { col: colId, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+                : { col: colId, dir: 'asc' })}
+            acentoCabeza="#5c3d13"
+          />
+        )
       ) : (
         <FlatList
           data={visibles}
@@ -279,6 +387,7 @@ function makeStyles(c: ReturnType<typeof useColors>) {
       marginHorizontal: 16, marginTop: 10, borderWidth: 1, borderRadius: 10,
       paddingHorizontal: 12, paddingVertical: 10, fontSize: 14,
     },
+    selectorFila: { paddingHorizontal: 16, marginTop: 12, alignItems: 'flex-start' },
     vacio: { textAlign: 'center', marginTop: 40, fontSize: 14, paddingHorizontal: 24, lineHeight: 20 },
     tarjeta: { borderWidth: 1, borderRadius: 12, padding: 14, marginBottom: 10 },
     filaTitulo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
