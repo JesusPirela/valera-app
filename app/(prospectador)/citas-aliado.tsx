@@ -48,6 +48,10 @@ type Miembro = { id: string; nombre: string | null; role: string }
 function colDe(e: string): Estado { return (ESTADOS as any)[e] ? (e as Estado) : 'coordinada' }
 
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+// El tooltip del calendario es un <div> de HTML puro (fuera del árbol de
+// React Native Web), así que sin esto heredaba la fuente serif por defecto
+// del navegador en vez de la del resto de la app.
+const FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 function fmtFecha(iso: string | null): string {
   if (!iso) return 'Sin fecha'
@@ -651,17 +655,24 @@ function VistaCalendario({ citasPorDia, onAbrir, c }: {
               celda,
               diaHover === clave && createElement('div', {
                 style: {
-                  position: 'absolute', top: '100%', left: 0, zIndex: 50, marginTop: 4,
-                  minWidth: 220, maxWidth: 280, background: c.card, border: `1px solid ${c.border}`,
-                  borderRadius: 12, padding: 10, boxShadow: '0 6px 18px rgba(0,0,0,0.18)',
+                  position: 'absolute', top: '100%', left: 0, zIndex: 50, marginTop: 6,
+                  minWidth: 230, maxWidth: 290, background: c.card, border: `1px solid ${c.border}`,
+                  borderRadius: 12, padding: '6px 12px', boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
+                  fontFamily: FONT_STACK,
                 },
               },
-                citasDia.map(ci => (
-                  createElement('div', { key: ci.id, style: { padding: '6px 2px', borderBottom: `1px solid ${c.border}` } },
-                    createElement('div', { style: { fontWeight: 800, fontSize: 13, color: c.text } }, ci.clientes?.nombre || 'Cliente'),
-                    createElement('div', { style: { fontSize: 11.5, color: c.textSub, marginTop: 2 } }, `🕐 ${soloHora(ci.fecha_cita)}`),
-                    (ci.propiedad?.titulo || ci.propiedad_externa) && createElement('div', { style: { fontSize: 11.5, color: c.textSub, marginTop: 1 } }, `🏠 ${ci.propiedad?.titulo || ci.propiedad_externa}`),
-                    ci.clientes?.zona_busqueda && createElement('div', { style: { fontSize: 11.5, color: c.textSub, marginTop: 1 } }, `📍 ${ci.clientes.zona_busqueda}`),
+                citasDia.map((ci, idx) => (
+                  createElement('div', {
+                    key: ci.id,
+                    style: {
+                      padding: '9px 0', lineHeight: 1.45,
+                      borderTop: idx > 0 ? `1px solid ${c.border}` : undefined,
+                    },
+                  },
+                    createElement('div', { style: { fontWeight: 700, fontSize: 13.5, color: c.text, letterSpacing: 0.1 } }, ci.clientes?.nombre || 'Cliente'),
+                    createElement('div', { style: { fontSize: 12, color: c.textSub, marginTop: 3 } }, `🕐  ${soloHora(ci.fecha_cita)}`),
+                    (ci.propiedad?.titulo || ci.propiedad_externa) && createElement('div', { style: { fontSize: 12, color: c.textSub, marginTop: 2 } }, `🏠  ${ci.propiedad?.titulo || ci.propiedad_externa}`),
+                    ci.clientes?.zona_busqueda && createElement('div', { style: { fontSize: 12, color: c.textSub, marginTop: 2 } }, `📍  ${ci.clientes.zona_busqueda}`),
                   )
                 ))
               )
