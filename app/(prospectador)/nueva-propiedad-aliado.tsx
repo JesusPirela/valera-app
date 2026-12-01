@@ -113,8 +113,21 @@ export default function AliadoNuevaPropiedadProspectador() {
     return () => clearTimeout(t)
   }, [direccion, maps.estado])
 
+  function limpiarFormulario() {
+    setTitulo(''); setDescripcion(''); setPrecio(''); setDireccion(''); setZona('')
+    setOperacion('venta'); setTipo('casa'); setRecamaras(null); setBanos(null)
+    setM2(''); setM2Terreno(''); setEstacionamientos(null)
+    setImagenes([]); setFotosExistentes([]); setFotosABorrar([])
+    setLat(null); setLng(null); setMaps({ estado: 'no', msg: '' }); setGeoResults([])
+  }
+
   useEffect(() => {
-    if (!editId) return
+    // Esta pantalla sirve tanto para editar (?id=) como para publicar nueva,
+    // y expo-router reutiliza la MISMA instancia al navegar entre ambas rutas
+    // (Editar → Publicar), así que sin esto quedaban los datos de la
+    // propiedad que se estaba editando pegados en el formulario "nuevo".
+    if (!editId) { limpiarFormulario(); setCargandoEdicion(false); return }
+    setCargandoEdicion(true)
     let vivo = true
     ;(async () => {
       const [{ data: p, error }, { data: fotos }] = await Promise.all([
