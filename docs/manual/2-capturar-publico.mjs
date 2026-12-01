@@ -1,7 +1,7 @@
 import { chromium } from 'file:///f:/github/valera-app/node_modules/playwright/index.mjs'
 const DIR = 'C:/Users/Alexi/AppData/Local/Temp/claude/5d17ed607373049b/824c801a-fb04-4042-971e-86120d9ba9b9/scratchpad/caps'
 const rutas = [
-  ['publico-ficha',     '/ficha/VR-2786'],
+  ['publico-ficha',     '/ficha/VR-2785'],
   ['publico-coleccion', '/coleccion/6ad07c197f644e56'],
   ['publico-ruta',      '/ruta/c79f4e920ebc4acfe1cd956c1832071680d9ceeab1e66858'],
   ['publico-login',     '/login'],
