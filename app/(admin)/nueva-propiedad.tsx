@@ -1096,9 +1096,6 @@ export default function NuevaPropiedad() {
               <Text style={{ fontSize: 11.5, color: '#c9c9c9', lineHeight: 17, marginBottom: 8 }}>
                 1) Abre el anuncio en tu navegador.  2) Presiona <Text style={{ fontWeight: '800', color: '#fff' }}>Ctrl+U</Text> (ver código fuente).  3) <Text style={{ fontWeight: '800', color: '#fff' }}>Ctrl+A</Text> y <Text style={{ fontWeight: '800', color: '#fff' }}>Ctrl+C</Text> (copiar todo).  4) Pégalo aquí:
               </Text>
-              <Text style={{ fontSize: 11.5, color: '#ddc9a0', lineHeight: 17, marginBottom: 8 }}>
-                <Text style={{ fontWeight: '800', color: '#fff' }}>¿EasyBroker con más de 10 fotos?</Text> Ctrl+U solo trae 10. Mejor: 1) Abre la galería y baja hasta la última foto.  2) Presiona <Text style={{ fontWeight: '800', color: '#fff' }}>F12</Text> y entra a <Text style={{ fontWeight: '800', color: '#fff' }}>Elementos</Text>.  3) Hasta arriba, clic derecho en <Text style={{ fontWeight: '800', color: '#fff' }}>{'<html>'}</Text> → Copiar → <Text style={{ fontWeight: '800', color: '#fff' }}>Copiar outerHTML</Text>.  4) Pégalo aquí (máximo 20 fotos).
-              </Text>
               <Text style={{ fontSize: 11.5, fontWeight: '700', lineHeight: 16, marginBottom: 8, color: linkOrigenListo ? '#6abf69' : '#8a8a8a' }}>
                 {linkOrigenListo
                   ? '✓ Link del anuncio listo — se guardará en la propiedad'
