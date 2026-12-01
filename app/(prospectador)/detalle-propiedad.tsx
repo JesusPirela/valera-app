@@ -47,6 +47,7 @@ import { marcarDesbloqueada, estaDesbloqueada } from '../../lib/publicarUnlock'
 import { fetchPublicacionesUsuario, explicarBloqueo, type PublicacionesData } from '../../lib/publicaciones'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { esCerrada, colorEstado } from '../../lib/estado-propiedad'
+import { olvidarPropiedad } from '../../lib/queryClient'
 
 
 type Propiedad = {
@@ -942,7 +943,12 @@ export default function DetallePropiedad() {
       // El listado (prospectador-propiedades) tiene staleTime de 5 min y no
       // refresca al enfocar: sin esto, la propiedad borrada seguía
       // apareciendo ahí aunque ya no existiera en la base.
-      queryClient.invalidateQueries({ queryKey: ['prospectador-propiedades'] })
+      //
+      // olvidarPropiedad en vez de invalidar: la quita de la lista al
+      // instante (invalidar vuelve a bajar las ~1500 filas para borrar una)
+      // y ademas tira la ficha guardada en disco, que si no seguia
+      // abriendose desde el link aunque la propiedad ya no exista.
+      olvidarPropiedad(propiedad.id)
       router.replace('/(prospectador)/propiedades')
     } catch (e: any) {
       const msg = 'No se pudo eliminar: ' + (e?.message ?? 'intenta de nuevo.')
