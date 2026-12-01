@@ -652,31 +652,25 @@ export default function ProspectadorPropiedades() {
   const [imagenModal, setImagenModal] = useState<string | null>(null)
   const [empresaMatrizMap, setEmpresaMatrizMap] = useState<Map<string, string>>(new Map())
   const { vistaComo } = useVistaComo()
-  // Quién es, ANTES de pedir nada: la caché de este query se persiste a disco
-  // (ver KEYS_PERSISTIBLES en lib/queryClient.ts) y la llave no traía el id de
-  // usuario — al cambiar de cuenta en el mismo dispositivo (cerrar sesión y
-  // entrar con otra, no solo con "Cambiar cuenta") se rehidrataba la lista Y
-  // el `rol` de la cuenta ANTERIOR, mostrando el feed/los botones de otro
-  // tipo de cuenta hasta que pasara el staleTime. Con el id en la llave, cada
-  // cuenta tiene su propio cajón en la caché y no se pisan.
-  // OJO: a propósito SIN `enabled` sobre esto. Si la lectura de sesión se
-  // colgara (el lock de auth a veces tarda o falla, ver lib/sesion.ts), un
-  // `enabled: !!sesionUserId` deja el query apagado PARA SIEMPRE — se vio en
-  // producción como "Sin propiedades por el momento" sin loading, para
-  // cualquier cuenta. Aquí el query corre igual aunque todavía no se sepa el
-  // id (como siempre); en cuanto este estado llega, la llave cambia y se
-  // vuelve a pedir ya con el id correcto — solo un fetch extra al abrir.
+  // El id va en la llave para que cada cuenta tenga su caché. Sin `enabled` a
+  // propósito: si la sesión tardara en leerse, el feed se quedaría vacío.
   const [sesionUserId, setSesionUserId] = useState<string | null>(null)
   useEffect(() => {
     let vivo = true
     getUsuarioActual().then(({ data: { user } }) => {
-      if (vivo) setSesionUserId(user?.id ?? null)
-    }).catch(() => {})
+      if (vivo && user?.id) setSesionUserId(user.id)
+    })
+    // Un evento sin sesión se ignora: en Android hay SIGNED_OUT falsos y volver
+    // a null vaciaría el feed de alguien que sigue dentro.
     const { data: sub } = supabase.auth.onAuthStateChange((_evt, session) => {
-      setSesionUserId(session?.user?.id ?? null)
+      if (session?.user?.id) setSesionUserId(session.user.id)
     })
     return () => { vivo = false; sub.subscription.unsubscribe() }
   }, [])
+  // Ya con id, la entrada sin dueño sobra: otra cuenta podría leerla.
+  useEffect(() => {
+    if (sesionUserId) queryClient.removeQueries({ queryKey: ['prospectador-propiedades', vistaComo, null], exact: true })
+  }, [sesionUserId, vistaComo, queryClient])
   const { data: queryData, isLoading, refetch } = useQuery<PropiedadesData>({
     queryKey: ['prospectador-propiedades', vistaComo, sesionUserId],
     queryFn: async () => {

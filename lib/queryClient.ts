@@ -61,6 +61,8 @@ const KEYS_PERSISTIBLES = new Set([
 export function shouldPersistQuery(query: { queryKey: unknown; state: { status: string } }): boolean {
   if (query.state.status !== 'success') return false
   const key = Array.isArray(query.queryKey) ? String(query.queryKey[0]) : String(query.queryKey)
+  // El feed sin id de usuario en la llave no es de nadie: no se guarda a disco.
+  if (key === 'prospectador-propiedades' && !(query.queryKey as unknown[])[2]) return false
   return KEYS_PERSISTIBLES.has(key)
 }
 
