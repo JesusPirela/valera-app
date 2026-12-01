@@ -1139,7 +1139,11 @@ export default function DetalleCliente() {
         )}
       </View>
 
-      {/* ── Donar al pool ────────────────────────────── */}
+      {/* ── Donar al pool — pasarle el cliente a un compañero de VALERA a
+          cambio de comisión/coins/XP. No aplica a un aliado: no tiene
+          "compañeros" ni pool de Valera, y el cliente es de su agencia. ── */}
+      {!esAliado(userRole) && (
+      <>
       <TouchableOpacity style={styles.btnDonar} onPress={abrirDonar}>
         <Ionicons name="gift-outline" size={17} color="#0f6b52" />
         <Text style={styles.btnDonarText}>Donar cliente</Text>
@@ -1147,6 +1151,8 @@ export default function DetalleCliente() {
       <Text style={styles.donarNota}>
         Si el cliente que donas cierra la compra, te toca comisión + 200 coins y 300 XP — al pool o a un compañero activo. 🤝
       </Text>
+      </>
+      )}
 
       {/* ── Eliminar ─────────────────────────────────── */}
       <TouchableOpacity style={styles.btnEliminar} onPress={eliminarCliente}>
@@ -1155,6 +1161,7 @@ export default function DetalleCliente() {
       </TouchableOpacity>
 
       {/* ── Modal: Donar cliente (pool o persona) ────── */}
+      {!esAliado(userRole) && (
       <Modal visible={donarModal} transparent animationType="slide" onRequestClose={() => setDonarModal(false)}>
         <View style={modal.overlay}>
           <View style={[modal.sheet, { maxHeight: '80%' }]}>
@@ -1214,6 +1221,7 @@ export default function DetalleCliente() {
           </View>
         </View>
       </Modal>
+      )}
 
       {/* ── Modal: Registrar interacción ──────────────── */}
       <Modal visible={modalInteraccion} transparent animationType="slide">
