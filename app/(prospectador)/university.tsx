@@ -175,7 +175,7 @@ export default function University() {
         { data: puntosData },
         { data: configData },
       ] = await Promise.all([
-        supabase.from('profiles').select('nombre').eq('id', user.id).single(),
+        supabase.from('profiles').select('nombre, role').eq('id', user.id).single(),
         supabase.from('vu_cursos').select('id, titulo, descripcion_corta, imagen_url, nivel, categoria, instructor, duracion_texto, es_certificacion, vu_lecciones(id, youtube_url, orden)').eq('publicado', true).order('orden'),
         supabase.from('vu_progreso').select('leccion_id, curso_id').eq('user_id', user.id),
         supabase.from('vu_certificados').select('curso_id').eq('user_id', user.id),
@@ -209,7 +209,11 @@ export default function University() {
           .find(Boolean) ?? null,
       }))
       return {
-        nombreUsuario: perfil?.nombre ?? 'Prospectador',
+        // Sin nombre, un saludo a secas. El respaldo de antes decia
+        // 'Prospectador', que es el nombre de un rol NUESTRO y no le dice
+        // nada a alguien de una inmobiliaria aliada.
+        nombreUsuario: perfil?.nombre ?? null,
+        esAliado: perfil?.role === 'aliado_admin' || perfil?.role === 'aliado_agente',
         totalPuntos: (puntosData ?? []).reduce((sum: number, r: any) => sum + (r.puntos ?? 0), 0),
         cursos,
         introUrl: cfg['intro_video_url'] ?? '',
@@ -223,6 +227,7 @@ export default function University() {
   const cursos = data?.cursos ?? []
   const totalPuntos = data?.totalPuntos ?? 0
   const nombreUsuario = data?.nombreUsuario ?? ''
+  const esAliado = data?.esAliado ?? false
   const introUrl = data?.introUrl ?? ''
   const introTitulo = data?.introTitulo ?? 'Bienvenido a Valera University'
 
@@ -295,16 +300,24 @@ export default function University() {
               <Text style={estilos.logoSub}>Tu plataforma de capacitación</Text>
             </View>
           </View>
-          <View style={estilos.puntosChip}>
-            <Text style={estilos.puntosIcon}>⭐</Text>
-            <Text style={estilos.puntosText}>{totalPuntos} pts</Text>
-          </View>
+          {/* Los puntos son economía de casa: a una inmobiliaria aliada no
+              se le enseñan, igual que el resto de lo que no les toca. */}
+          {esAliado ? null : (
+            <View style={estilos.puntosChip}>
+              <Text style={estilos.puntosIcon}>⭐</Text>
+              <Text style={estilos.puntosText}>{totalPuntos} pts</Text>
+            </View>
+          )}
         </View>
 
         {/* Bienvenida */}
         <View style={[estilos.bienvenida, { backgroundColor: c.card, borderBottomColor: c.border }]}>
-          <Text style={[estilos.bienvenidaText, { color: c.text }]}>¡Hola, {nombreUsuario}!</Text>
-          <Text style={[estilos.bienvenidaSub, { color: c.textMute }]}>Sigue aprendiendo y ganando puntos</Text>
+          <Text style={[estilos.bienvenidaText, { color: c.text }]}>
+            {nombreUsuario ? `¡Hola, ${nombreUsuario}!` : '¡Hola!'}
+          </Text>
+          <Text style={[estilos.bienvenidaSub, { color: c.textMute }]}>
+            {esAliado ? 'Cursos de venta, a tu ritmo' : 'Sigue aprendiendo y ganando puntos'}
+          </Text>
         </View>
 
         {/* Stats */}

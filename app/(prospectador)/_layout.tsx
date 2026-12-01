@@ -453,9 +453,10 @@ export default function ProspectadorLayout() {
           title: 'Universidad',
           tabBarIcon: tabIcon('school-outline', 'school'),
           // Asesor y gerente la tienen en su Perfil, no en la barra de abajo.
-          // Las cuentas aliadas no la tienen: la Universidad es formación
-          // interna nuestra.
-          href: (esAsesor || esGerente || esAliado) ? null : undefined,
+          // Las cuentas aliadas SÍ la tienen: los cursos son de venta, no de
+          // cómo operamos por dentro, y se pidió que las alianzas los
+          // tuvieran. Lo que no ven son los puntos (ver university.tsx).
+          href: (esAsesor || esGerente) ? null : undefined,
         }}
       />
       <Tabs.Screen

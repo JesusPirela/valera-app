@@ -255,6 +255,9 @@ export default function UniversityLeccion() {
   const [completando, setCompletando] = useState(false)
   const [resultado, setResultado] = useState<{ curso_completado: boolean; certificado_nuevo: boolean } | null>(null)
   const [esCertificacion, setEsCertificacion] = useState(false)
+  // Las cuentas de inmobiliaria aliada no ven nada de nuestra economia
+  // interna: ni puntos, ni XP, ni monedas.
+  const [esAliado, setEsAliado] = useState(false)
   const [loading, setLoading] = useState(true)
 
   // Estado por tarea (texto de respuesta y archivo seleccionado)
@@ -282,6 +285,10 @@ export default function UniversityLeccion() {
       supabase.from('vu_progreso').select('id').eq('user_id', user.id).eq('leccion_id', id).maybeSingle(),
       cursoId ? supabase.from('vu_cursos').select('es_certificacion').eq('id', cursoId).maybeSingle() : Promise.resolve({ data: null }),
     ])
+
+    const { data: perfil } = await supabase
+      .from('profiles').select('role').eq('id', user.id).maybeSingle()
+    setEsAliado(perfil?.role === 'aliado_admin' || perfil?.role === 'aliado_agente')
 
     setLeccion(lecData)
     setTareas(tareasData ?? [])
@@ -318,7 +325,9 @@ export default function UniversityLeccion() {
       if (!error && data && !data.ya_completada) {
         setYaCompletada(true)
         setResultado({ curso_completado: data.curso_completado, certificado_nuevo: data.certificado_nuevo })
-        if (user) {
+        // Las misiones y el XP son de casa. Una cuenta aliada completa el
+        // curso y obtiene su certificado, pero no alimenta nuestra economia.
+        if (user && !esAliado) {
           await registrarAccion(user.id, 'completar_leccion')
           if (data.curso_completado) {
             await registrarAccion(user.id, 'completar_curso')
@@ -565,7 +574,11 @@ export default function UniversityLeccion() {
             <Text style={estilos.cursoDoneTitle}>¡Curso completado!</Text>
             {esCertificacion ? (
               <>
-                <Text style={estilos.cursoDoneSub}>Ganaste 60 puntos y tu certificado ya está disponible</Text>
+                <Text style={estilos.cursoDoneSub}>
+                  {esAliado
+                    ? 'Tu certificado ya está disponible'
+                    : 'Ganaste 60 puntos y tu certificado ya está disponible'}
+                </Text>
                 <TouchableOpacity
                   style={estilos.btnVerCurso}
                   onPress={() => router.push(`/(prospectador)/university-curso?id=${cursoId}`)}
@@ -574,7 +587,11 @@ export default function UniversityLeccion() {
                 </TouchableOpacity>
               </>
             ) : (
-              <Text style={estilos.cursoDoneSub}>¡Excelente trabajo! Ganaste XP y Valera Coins por completar este curso.</Text>
+              <Text style={estilos.cursoDoneSub}>
+                {esAliado
+                  ? '¡Excelente trabajo! Ya puedes pasar al siguiente curso.'
+                  : '¡Excelente trabajo! Ganaste XP y Valera Coins por completar este curso.'}
+              </Text>
             )}
           </View>
         )}
