@@ -13,6 +13,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase } from '../../lib/supabase'
+import { leerArchivo } from '../../lib/leer-archivo'
 import { useColors } from '../../lib/ThemeContext'
 import PillSelector from '../../components/ui/PillSelector'
 import DropdownModal from '../../components/ui/DropdownModal'
@@ -226,22 +227,7 @@ export default function AliadoNuevaPropiedadProspectador() {
   }
 
   async function subirImagen(uri: string, propiedadId: string, orden: number): Promise<string> {
-    const response = await fetch(uri)
-    let cuerpo: Blob | ArrayBuffer
-    let mimeType: string
-    if (Platform.OS === 'web') {
-      const blob = await response.blob()
-      cuerpo = blob
-      mimeType = blob.type || 'image/jpeg'
-      if (blob.size === 0) throw new Error('Una de las fotos llegó vacía. Vuelve a elegirla.')
-    } else {
-      // En el celular un Blob se sube con 0 bytes; hay que mandar el ArrayBuffer.
-      const buffer = await response.arrayBuffer()
-      cuerpo = buffer
-      const extUri = uri.split('?')[0].split('.').pop()?.toLowerCase() ?? ''
-      mimeType = ({ png: 'image/png', webp: 'image/webp', heic: 'image/heic' } as Record<string, string>)[extUri] ?? 'image/jpeg'
-      if (buffer.byteLength === 0) throw new Error('Una de las fotos llegó vacía. Vuelve a elegirla.')
-    }
+    const { cuerpo, mimeType } = await leerArchivo(uri)
     const ext = mimeType.split('/')[1]?.split(';')[0] ?? 'jpg'
     // Nombre único: el aliado no puede sobrescribir archivos ya subidos.
     const filePath = `${propiedadId}/${Date.now()}-${orden}.${ext}`

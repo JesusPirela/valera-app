@@ -19,6 +19,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../../lib/supabase'
+import { leerArchivo } from '../../lib/leer-archivo'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import PillSelector from '../../components/ui/PillSelector'
@@ -721,14 +722,12 @@ export default function NuevaPropiedad() {
     let ultimoError: any = null
     for (let intento = 1; intento <= 3; intento++) {
       try {
-        const response = await fetch(uri)
-        const blob = await response.blob()
-        const mimeType = blob.type || 'image/jpeg'
+        const { cuerpo, mimeType } = await leerArchivo(uri)
         const ext = mimeType.split('/')[1]?.split(';')[0] ?? 'jpg'
         const filePath = `${propiedadId}/${orden}.${ext}`
         const { error } = await supabase.storage
           .from('propiedades')
-          .upload(filePath, blob, { contentType: mimeType, upsert: true })
+          .upload(filePath, cuerpo, { contentType: mimeType, upsert: true })
         if (error) throw error
         const { data } = supabase.storage.from('propiedades').getPublicUrl(filePath)
         // La foto de portada (orden 0) también se sube como JPG a wa/<id>.jpg:
@@ -750,11 +749,10 @@ export default function NuevaPropiedad() {
       [{ resize: { width: 1600 } }],
       { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
     )
-    const response = await fetch(manip.uri)
-    const blob = await response.blob()
+    const { cuerpo } = await leerArchivo(manip.uri)
     const { error } = await supabase.storage
       .from('propiedades')
-      .upload(`wa/${propiedadId}.jpg`, blob, { contentType: 'image/jpeg', upsert: true })
+      .upload(`wa/${propiedadId}.jpg`, cuerpo, { contentType: 'image/jpeg', upsert: true })
     if (error) throw error
   }
 
@@ -771,10 +769,10 @@ export default function NuevaPropiedad() {
     try {
       const ext = videoFile.name.split('.').pop() ?? 'mp4'
       const filePath = `${propiedadId}/video.${ext}`
-      const blob = await fetch(videoFile.uri).then(r => r.blob())
+      const { cuerpo } = await leerArchivo(videoFile.uri)
       const { error } = await supabase.storage
         .from('propiedades-videos')
-        .upload(filePath, blob, { contentType: videoFile.mimeType, upsert: true })
+        .upload(filePath, cuerpo, { contentType: videoFile.mimeType, upsert: true })
       if (error) throw error
       const { data } = supabase.storage.from('propiedades-videos').getPublicUrl(filePath)
       return data.publicUrl

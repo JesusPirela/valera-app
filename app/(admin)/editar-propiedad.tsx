@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../../lib/supabase'
+import { leerArchivo } from '../../lib/leer-archivo'
 import { mensajeDeEdge } from '../../lib/edge'
 import { thumb } from '../../lib/img'
 import { useColors } from '../../lib/ThemeContext'
@@ -765,10 +766,10 @@ export default function EditarPropiedad() {
     try {
       const ext = videoFile.name.split('.').pop() ?? 'mp4'
       const filePath = `${id}/video.${ext}`
-      const blob = await fetch(videoFile.uri).then(r => r.blob())
+      const { cuerpo } = await leerArchivo(videoFile.uri)
       const { error } = await supabase.storage
         .from('propiedades-videos')
-        .upload(filePath, blob, { contentType: videoFile.mimeType, upsert: true })
+        .upload(filePath, cuerpo, { contentType: videoFile.mimeType, upsert: true })
       if (error) throw error
       const { data } = supabase.storage.from('propiedades-videos').getPublicUrl(filePath)
       return data.publicUrl
@@ -784,16 +785,14 @@ export default function EditarPropiedad() {
     if (/^https?:\/\//.test(uri)) return { url: uri, thumbUrl: null }
 
     const ts = Date.now()
-    const response = await fetch(uri)
-    const blob = await response.blob()
-    const mimeType = blob.type || 'image/jpeg'
+    const { cuerpo, mimeType } = await leerArchivo(uri)
     const ext = mimeType.split('/')[1]?.split(';')[0] ?? 'jpg'
 
     // Subir original
     const filePath = `${propiedadId}/${ts}_${orden}.${ext}`
     const { error } = await supabase.storage
       .from('propiedades')
-      .upload(filePath, blob, { contentType: mimeType, upsert: true })
+      .upload(filePath, cuerpo, { contentType: mimeType, upsert: true })
     if (error) throw error
     const { data: pub } = supabase.storage.from('propiedades').getPublicUrl(filePath)
 
@@ -805,12 +804,11 @@ export default function EditarPropiedad() {
         [{ resize: { width: 400 } }],
         { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG },
       )
-      const thumbResponse = await fetch(manipResult.uri)
-      const thumbBlob = await thumbResponse.blob()
+      const { cuerpo: thumbCuerpo } = await leerArchivo(manipResult.uri)
       const thumbPath = `thumbs/${propiedadId}/${ts}_${orden}.jpg`
       const { error: thumbError } = await supabase.storage
         .from('propiedades')
-        .upload(thumbPath, thumbBlob, { contentType: 'image/jpeg', upsert: true })
+        .upload(thumbPath, thumbCuerpo, { contentType: 'image/jpeg', upsert: true })
       if (!thumbError) {
         const { data: thumbPub } = supabase.storage.from('propiedades').getPublicUrl(thumbPath)
         thumbUrl = thumbPub.publicUrl
@@ -835,11 +833,10 @@ export default function EditarPropiedad() {
       [{ resize: { width: 1600 } }],
       { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
     )
-    const response = await fetch(manip.uri)
-    const blob = await response.blob()
+    const { cuerpo } = await leerArchivo(manip.uri)
     const { error } = await supabase.storage
       .from('propiedades')
-      .upload(`wa/${propiedadId}.jpg`, blob, { contentType: 'image/jpeg', upsert: true })
+      .upload(`wa/${propiedadId}.jpg`, cuerpo, { contentType: 'image/jpeg', upsert: true })
     if (error) throw error
   }
 
