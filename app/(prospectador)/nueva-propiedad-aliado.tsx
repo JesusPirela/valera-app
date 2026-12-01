@@ -227,11 +227,25 @@ export default function AliadoNuevaPropiedadProspectador() {
 
   async function subirImagen(uri: string, propiedadId: string, orden: number): Promise<string> {
     const response = await fetch(uri)
-    const blob = await response.blob()
-    const mimeType = blob.type || 'image/jpeg'
+    let cuerpo: Blob | ArrayBuffer
+    let mimeType: string
+    if (Platform.OS === 'web') {
+      const blob = await response.blob()
+      cuerpo = blob
+      mimeType = blob.type || 'image/jpeg'
+      if (blob.size === 0) throw new Error('Una de las fotos llegó vacía. Vuelve a elegirla.')
+    } else {
+      // En el celular un Blob se sube con 0 bytes; hay que mandar el ArrayBuffer.
+      const buffer = await response.arrayBuffer()
+      cuerpo = buffer
+      const extUri = uri.split('?')[0].split('.').pop()?.toLowerCase() ?? ''
+      mimeType = ({ png: 'image/png', webp: 'image/webp', heic: 'image/heic' } as Record<string, string>)[extUri] ?? 'image/jpeg'
+      if (buffer.byteLength === 0) throw new Error('Una de las fotos llegó vacía. Vuelve a elegirla.')
+    }
     const ext = mimeType.split('/')[1]?.split(';')[0] ?? 'jpg'
-    const filePath = `${propiedadId}/${orden}.${ext}`
-    const { error } = await supabase.storage.from('propiedades').upload(filePath, blob, { contentType: mimeType, upsert: true })
+    // Nombre único: el aliado no puede sobrescribir archivos ya subidos.
+    const filePath = `${propiedadId}/${Date.now()}-${orden}.${ext}`
+    const { error } = await supabase.storage.from('propiedades').upload(filePath, cuerpo, { contentType: mimeType })
     if (error) throw error
     const { data } = supabase.storage.from('propiedades').getPublicUrl(filePath)
     return data.publicUrl
@@ -279,8 +293,11 @@ export default function AliadoNuevaPropiedadProspectador() {
               propiedad_id: editId, url: await subirImagen(uri, editId, ordenInicial + index), orden: ordenInicial + index,
             }))
           )
-          await supabase.from('propiedad_imagenes').insert(registros)
+          const { error: errFotos } = await supabase.from('propiedad_imagenes').insert(registros)
+          if (errFotos) throw errFotos
+          setFotosExistentes(prev => [...prev, ...registros.map(r => ({ url: r.url, orden: r.orden }))])
         }
+        setImagenes([]); setFotosABorrar([])
 
         // Editar puede cambiar precio, fotos o estado: la tarjeta del
         // catalogo tiene que volver a pedirse.
@@ -308,6 +325,12 @@ export default function AliadoNuevaPropiedadProspectador() {
         created_by: session.user.id,
       }
 
+      const registros = await Promise.all(
+        imagenes.map(async (uri, index) => ({
+          propiedad_id: propiedadId, url: await subirImagen(uri, propiedadId, index), orden: index,
+        }))
+      )
+
       let errorPropiedad: any = null
       for (let intento = 0; intento < 10; intento++) {
         const codigo = `VR-${String(siguienteNum).padStart(3, '0')}`
@@ -319,16 +342,15 @@ export default function AliadoNuevaPropiedadProspectador() {
       }
       if (errorPropiedad) throw new Error(errorPropiedad.message)
 
-      if (imagenes.length > 0) {
-        const registros = await Promise.all(
-          imagenes.map(async (uri, index) => ({
-            propiedad_id: propiedadId, url: await subirImagen(uri, propiedadId, index), orden: index,
-          }))
-        )
-        await supabase.from('propiedad_imagenes').insert(registros)
+      let errFotos = null
+      if (registros.length > 0) {
+        ;({ error: errFotos } = await supabase.from('propiedad_imagenes').insert(registros))
       }
 
-      alerta('✓ Propiedad publicada')
+      limpiarFormulario()
+      alerta(errFotos
+        ? 'La propiedad se publicó, pero no se pudieron guardar sus fotos. Ábrela y agrégalas con Editar.'
+        : '✓ Propiedad publicada')
       // Sin esto se regresa al catalogo y la propiedad recien publicada
       // no esta: lo que se ve es la lista cacheada de hace un rato.
       refrescarPropiedades()
