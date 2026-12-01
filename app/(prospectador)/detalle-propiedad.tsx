@@ -2874,7 +2874,12 @@ export default function DetallePropiedad() {
           <Text style={styles.btnFormularioText}>📝  Compartir con formulario</Text>
         </TouchableOpacity>
 
-        {/* Botón solicitar diseño con André — necesita un token de diseño */}
+        {/* Botón solicitar diseño con André (monedas/cofres) y el de impulsar
+            con campaña — ambos son herramientas de MARKETING de Valera para
+            nuestras propias publicaciones; no aplica a una cuenta aliada,
+            que ni junta monedas ni paga campañas con nosotros. */}
+        {!esAliado(rol) && (
+        <>
         {(() => {
           const tokens = disenoTokens ?? 0
           const bloqueado = tokens <= 0
@@ -2943,6 +2948,8 @@ export default function DetallePropiedad() {
         >
           <Text style={styles.btnValeraText}>📣 Impulsar la promoción de la propiedad mediante una campaña</Text>
         </TouchableOpacity>
+        </>
+        )}
 
 
         {/* ── Opciones similares (misma zona, precio y características) ── */}
