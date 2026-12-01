@@ -725,7 +725,7 @@ export default function ProspectadorPropiedades() {
         const size = i === 0 ? PRIMERA : PAGE
         const { data, error } = await supabase
           .from('propiedades')
-          .select('id, codigo, titulo, precio, precio_anterior, precio_actualizado_at, direccion, operacion, amueblada, tipo, estado, estado_mx, zona, lat, lng, destacada, destacada_mensaje, destacada_hasta, exclusiva, directa, es_constructora, nombre_constructora, recamaras, banos, medios_banos, m2, m2_terreno, estacionamientos, descripcion_corta, created_at, inmobiliaria_id, total_publicadores, inmobiliarias(nombre, logo_url, exclusiva, es_aliada), propiedad_imagenes(url, thumb_url, orden)')
+          .select('id, codigo, titulo, precio, precio_anterior, precio_actualizado_at, direccion, operacion, amueblada, tipo, estado, estado_mx, zona, lat, lng, destacada, destacada_mensaje, destacada_hasta, exclusiva, directa, es_constructora, nombre_constructora, recamaras, banos, medios_banos, m2, m2_terreno, estacionamientos, descripcion_corta, created_at, inmobiliaria_id, total_publicadores, inmobiliarias(nombre, logo_url, exclusiva, es_aliada, comparte_catalogo), propiedad_imagenes(url, thumb_url, orden)')
           .in('estado', ['disponible', 'vendida', 'rentada'])
           .eq('es_inventario', false)
           .order('created_at', { ascending: false })
@@ -735,14 +735,17 @@ export default function ProspectadorPropiedades() {
         if (error) throw error
         // TEMPORAL mientras se prueban las cuentas aliadas: las propiedades
         // de OTRAS inmobiliarias aliadas no deben salir en el feed del
-        // equipo de Valera ni en el de otra agencia aliada (catálogo
-        // compartido aún no se activa). Pero una cuenta aliada SÍ debe ver
-        // las SUYAS — si no, "Nuestras" siempre sale vacío aunque acaben
-        // de publicar. Quitar este filtro por completo cuando el catálogo
-        // compartido esté listo para activarse.
+        // equipo de Valera ni en el de otra agencia aliada. Dos excepciones:
+        // una cuenta aliada SÍ debe ver las SUYAS (si no, "Nuestras" siempre
+        // sale vacío), y una agencia con `comparte_catalogo = true` (activado
+        // a propósito para Inversa Arquitectura y Real Estate, ver
+        // 20261203b_inmobiliarias_comparte_catalogo.sql) se ve para TODOS,
+        // como si fuera del catálogo general. Quitar este filtro por
+        // completo cuando el catálogo compartido esté listo para todas.
         const pagina = (data ?? []).filter((p: any) => {
-          const esAliada = (Array.isArray(p.inmobiliarias) ? p.inmobiliarias[0] : p.inmobiliarias)?.es_aliada
-          if (!esAliada) return true
+          const inmob = Array.isArray(p.inmobiliarias) ? p.inmobiliarias[0] : p.inmobiliarias
+          if (!inmob?.es_aliada) return true
+          if (inmob?.comparte_catalogo) return true
           return miInmob != null && p.inmobiliaria_id === miInmob
         })
         propsData = propsData.concat(pagina)
