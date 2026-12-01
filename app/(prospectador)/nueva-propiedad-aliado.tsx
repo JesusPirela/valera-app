@@ -11,6 +11,7 @@ import {
   Alert, ActivityIndicator, Platform, Image, FlatList,
 } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
+import { useQueryClient } from '@tanstack/react-query'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
@@ -41,6 +42,7 @@ const TIPOS = [
 
 export default function AliadoNuevaPropiedadProspectador() {
   const c = useColors()
+  const queryClient = useQueryClient()
   const { id: editId } = useLocalSearchParams<{ id?: string }>()
   const esEdicion = !!editId
   const [cargandoEdicion, setCargandoEdicion] = useState(esEdicion)
@@ -245,6 +247,7 @@ export default function AliadoNuevaPropiedadProspectador() {
           await supabase.from('propiedad_imagenes').insert(registros)
         }
 
+        queryClient.invalidateQueries({ queryKey: ['prospectador-propiedades'] })
         alerta('✓ Cambios guardados')
         router.back()
         return
@@ -288,6 +291,7 @@ export default function AliadoNuevaPropiedadProspectador() {
         await supabase.from('propiedad_imagenes').insert(registros)
       }
 
+      queryClient.invalidateQueries({ queryKey: ['prospectador-propiedades'] })
       alerta('✓ Propiedad publicada')
       router.replace('/(prospectador)/propiedades')
     } catch (e: any) {

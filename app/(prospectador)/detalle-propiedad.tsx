@@ -939,6 +939,10 @@ export default function DetallePropiedad() {
       if (errorImagenes) throw errorImagenes
       const { error } = await supabase.from('propiedades').delete().eq('id', propiedad.id)
       if (error) throw error
+      // El listado (prospectador-propiedades) tiene staleTime de 5 min y no
+      // refresca al enfocar: sin esto, la propiedad borrada seguía
+      // apareciendo ahí aunque ya no existiera en la base.
+      queryClient.invalidateQueries({ queryKey: ['prospectador-propiedades'] })
       router.replace('/(prospectador)/propiedades')
     } catch (e: any) {
       const msg = 'No se pudo eliminar: ' + (e?.message ?? 'intenta de nuevo.')
