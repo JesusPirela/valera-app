@@ -22,6 +22,7 @@ import { useFocusEffect, router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 import { getUsuarioActual } from '../../lib/sesion'
+import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 
 type Lead = {
   id: string
@@ -37,10 +38,10 @@ type Lead = {
 }
 
 const CUBETAS = [
-  { id: 'nuevo',         texto: 'Nuevos',        pista: 'Recién llegados de la campaña' },
-  { id: 'por_contactar', texto: 'Por contactar', pista: 'Nadie les ha marcado todavía' },
-  { id: 'por_atender',   texto: 'Por atender',   pista: 'Ya contestaron, falta seguimiento' },
-  { id: 'en_crm',        texto: 'Ya en CRM',     pista: 'Pasaron a clientes o a propietarios' },
+  { id: 'nuevo',         texto: 'Sin clasificar', pista: 'Ingresos recientes, aún sin asignar etapa' },
+  { id: 'por_contactar', texto: 'Por contactar', pista: 'Sin primer contacto registrado' },
+  { id: 'por_atender',   texto: 'Por atender',   pista: 'Con respuesta, pendientes de seguimiento' },
+  { id: 'en_crm',        texto: 'En CRM',        pista: 'Registrados como cliente o como propietario' },
 ] as const
 
 function alerta(msg: string) {
@@ -61,7 +62,7 @@ function campaniaDe(l: Lead) {
 }
 
 function nombreCampania(l: Lead): string {
-  return campaniaDe(l)?.nombre ?? 'Sin campaña'
+  return campaniaDe(l)?.nombre ?? 'Sin campaña asignada'
 }
 
 function cuandoLlego(l: Lead): string {
@@ -69,9 +70,9 @@ function cuandoLlego(l: Lead): string {
   if (!iso) return ''
   const d = new Date(iso)
   const dias = Math.floor((Date.now() - d.getTime()) / 86_400_000)
-  if (dias === 0) return 'hoy'
-  if (dias === 1) return 'ayer'
-  if (dias < 30) return `hace ${dias} días`
+  if (dias === 0) return 'Hoy'
+  if (dias === 1) return 'Ayer'
+  if (dias < 30) return `Hace ${dias} días`
   return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
 }
 
@@ -87,6 +88,9 @@ export default function CampaniaBandeja() {
   // Por omision, solo los leads de las campañas que tiene asignadas. Lo del
   // equipo se pide a proposito y se avisa mientras esta puesto.
   const [verTodos, setVerTodos] = useState(false)
+  // El prospecto que se esta registrando como propietario, mientras se
+  // completan los datos que el lead de campaña no trae.
+  const [comoPropietario, setComoPropietario] = useState<Lead | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -111,7 +115,7 @@ export default function CampaniaBandeja() {
     const { data, error } = await q
       .order('created_at', { ascending: false })
       .limit(500)
-    if (error) alerta('No se pudieron cargar los leads: ' + error.message)
+    if (error) alerta('No fue posible cargar los prospectos: ' + error.message)
     setLeads((data ?? []) as unknown as Lead[])
     setCargando(false)
   }, [miId, verTodos])
@@ -141,19 +145,27 @@ export default function CampaniaBandeja() {
     const { error } = await supabase
       .from('leads_campania').update({ estado: destino }).eq('id', lead.id)
     setTrabajando(null)
-    if (error) { alerta('No se pudo mover: ' + error.message); return }
+    if (error) { alerta('No fue posible cambiar la etapa: ' + error.message); return }
     // Se parchea en pantalla en vez de recargar las 500 filas.
     setLeads(prev => prev.map(l => l.id === lead.id ? { ...l, estado: destino } : l))
   }
 
-  // ── Pasar a uno de los dos CRM ────────────────────────────────────────────
+  // ── Registrar en uno de los dos CRM ───────────────────────────────────────
   //
   // Un propietario es un cliente con tipo_operacion = 'captacion'. Lo que lo
   // distingue de un comprador no es otra tabla, es ese campo: así reusa las
   // notas, los recordatorios y el historial que ya existen.
-  async function pasarACrm(lead: Lead, destino: 'cliente' | 'propietario') {
-    const comoQue = destino === 'propietario' ? 'PROPIETARIO' : 'CLIENTE'
-    if (!(await confirmar(`¿Pasar a ${lead.nombre || 'este lead'} al CRM de ${comoQue.toLowerCase()}s?`))) return
+  //
+  // `extra` llega lleno solo cuando se registra como propietario: son los
+  // datos del inmueble, que el lead de campaña no trae y se piden antes.
+  async function registrarEnCrm(
+    lead: Lead,
+    destino: 'cliente' | 'propietario',
+    extra?: Partial<DatosPropietario>,
+  ) {
+    if (destino === 'cliente') {
+      if (!(await confirmar(`¿Registrar a ${lead.nombre || 'este prospecto'} como cliente?`))) return
+    }
 
     setTrabajando(lead.id)
     const { data: { user } } = await getUsuarioActual()
@@ -171,14 +183,19 @@ export default function CampaniaBandeja() {
         tipo_operacion: destino === 'propietario' ? 'captacion' : null,
         fuente_lead: nombreCampania(lead),
         es_lead_campania: true,
-        notas: `Vino de la campaña "${nombreCampania(lead)}" (${cuandoLlego(lead)}).`,
+        notas: `Prospecto recibido de la campaña "${nombreCampania(lead)}".`,
+        ...(destino === 'propietario' ? {
+          prop_ubicacion: extra?.prop_ubicacion ?? null,
+          prop_operacion: extra?.prop_operacion ?? null,
+          propiedad_id: extra?.propiedad_id ?? null,
+        } : {}),
       })
       .select('id')
       .single()
 
     if (errCliente || !creado) {
       setTrabajando(null)
-      alerta('No se pudo crear: ' + (errCliente?.message ?? 'sin detalle'))
+      alerta('No fue posible crear el expediente: ' + (errCliente?.message ?? 'sin detalle'))
       return
     }
 
@@ -187,12 +204,16 @@ export default function CampaniaBandeja() {
       .update({ estado: 'en_crm', cliente_id: creado.id })
       .eq('id', lead.id)
     setTrabajando(null)
-    if (errLead) { alerta('Se creó, pero no se pudo marcar el lead: ' + errLead.message); return }
+    setComoPropietario(null)
+    if (errLead) {
+      alerta('El expediente se creó, pero no fue posible marcar el prospecto: ' + errLead.message)
+      return
+    }
 
     setLeads(prev => prev.map(l => l.id === lead.id ? { ...l, estado: 'en_crm', cliente_id: creado.id } : l))
 
     if (destino === 'propietario') {
-      router.push(`/(admin)/propietarios?nuevo=${creado.id}` as any)
+      router.push('/(admin)/propietarios' as any)
     } else {
       router.push(`/(prospectador)/detalle-cliente?id=${creado.id}` as any)
     }
@@ -203,9 +224,9 @@ export default function CampaniaBandeja() {
   return (
     <View style={[s.pantalla, { backgroundColor: c.bg }]}>
       <View style={s.encabezado}>
-        <Text style={[s.titulo, { color: c.text }]}>📣 Bandeja de campaña</Text>
+        <Text style={[s.titulo, { color: c.text }]}>Leads de campaña</Text>
         <Text style={[s.sub, { color: c.textSub }]}>
-          Lo que llega de las campañas, antes de entrar a un CRM.
+          Prospectos recibidos de campañas publicitarias, pendientes de clasificación.
         </Text>
       </View>
 
@@ -248,7 +269,7 @@ export default function CampaniaBandeja() {
       {verTodos ? (
         <View style={s.aviso}>
           <Text style={s.avisoTxt}>
-            Estás viendo campañas de otras personas. Si pasas uno de estos leads a un CRM, tú quedas de responsable.
+            Estás consultando campañas asignadas a otros usuarios. Si registras alguno de estos prospectos, quedará bajo tu responsabilidad.
           </Text>
         </View>
       ) : null}
@@ -271,10 +292,10 @@ export default function CampaniaBandeja() {
           ListEmptyComponent={
             <Text style={[s.vacio, { color: c.textMute }]}>
               {busca
-                ? 'Nada que coincida con esa búsqueda.'
+                ? 'Sin resultados para esa búsqueda.'
                 : verTodos
-                  ? 'Nada en esta cubeta.'
-                  : 'Nada en esta cubeta de tus campañas. Para ver las del equipo, toca "Todo el equipo".'}
+                  ? 'Sin registros en esta etapa.'
+                  : 'Sin registros en esta etapa dentro de tus campañas. Para consultar las del resto del equipo, selecciona "Todo el equipo".'}
             </Text>
           }
           renderItem={({ item }) => (
@@ -286,10 +307,10 @@ export default function CampaniaBandeja() {
                 <Text style={[s.cuando, { color: c.textMute }]}>{cuandoLlego(item)}</Text>
               </View>
               <Text style={[s.dato, { color: c.textSub }]}>
-                {item.telefono || 'Sin teléfono'} · {nombreCampania(item)}
+                {item.telefono || 'Teléfono no registrado'} · {nombreCampania(item)}
               </Text>
               {miId && campaniaDe(item)?.asignado_a && campaniaDe(item)?.asignado_a !== miId ? (
-                <Text style={[s.ajeno, { color: '#b45309' }]}>👤 Campaña de otra persona</Text>
+                <Text style={[s.ajeno, { color: '#b45309' }]}>Campaña asignada a otro usuario</Text>
               ) : null}
 
               {trabajando === item.id ? (
@@ -299,9 +320,9 @@ export default function CampaniaBandeja() {
                   style={[s.btn, s.btnPlano, { borderColor: c.border }]}
                   onPress={() => item.cliente_id
                     ? router.push(`/(prospectador)/detalle-cliente?id=${item.cliente_id}` as any)
-                    : alerta('Este lead no quedó ligado a ningún cliente.')}
+                    : alerta('Este prospecto no quedó vinculado a ningún expediente.')}
                 >
-                  <Text style={[s.btnTxt, { color: c.textSub }]}>Ver en el CRM →</Text>
+                  <Text style={[s.btnTxt, { color: c.textSub }]}>Ver expediente</Text>
                 </TouchableOpacity>
               ) : (
                 <>
@@ -321,12 +342,12 @@ export default function CampaniaBandeja() {
                   </View>
                   <View style={s.accionesTarjeta}>
                     <TouchableOpacity style={[s.btn, { backgroundColor: '#1a6470' }]}
-                      onPress={() => pasarACrm(item, 'cliente')}>
-                      <Text style={[s.btnTxt, { color: '#fff' }]}>→ CRM de clientes</Text>
+                      onPress={() => registrarEnCrm(item, 'cliente')}>
+                      <Text style={[s.btnTxt, { color: '#fff' }]}>Registrar como cliente</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={[s.btn, { backgroundColor: '#8a5a1f' }]}
-                      onPress={() => pasarACrm(item, 'propietario')}>
-                      <Text style={[s.btnTxt, { color: '#fff' }]}>→ CRM de propietarios</Text>
+                      onPress={() => setComoPropietario(item)}>
+                      <Text style={[s.btnTxt, { color: '#fff' }]}>Registrar como propietario</Text>
                     </TouchableOpacity>
                   </View>
                 </>
@@ -335,6 +356,22 @@ export default function CampaniaBandeja() {
           )}
         />
       )}
+
+      {comoPropietario ? (
+        <PropietarioForm
+          titulo="Registrar como propietario"
+          inicial={{
+            nombre: comoPropietario.nombre ?? '',
+            telefono: comoPropietario.telefono ?? '',
+          }}
+          // El nombre y el teléfono vienen del prospecto y no se editan aquí:
+          // si están mal, se corrigen después en el expediente.
+          bloquearPersona
+          guardando={trabajando === comoPropietario.id}
+          onCerrar={() => setComoPropietario(null)}
+          onGuardar={(datos) => registrarEnCrm(comoPropietario, 'propietario', datos)}
+        />
+      ) : null}
     </View>
   )
 }

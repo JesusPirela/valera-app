@@ -25,8 +25,8 @@ const GERENCIA_ITEMS = [
   // El ?todos=1 es obligatorio: sin él la pantalla enseña el CRM PROPIO del
   // gerente, que es lo que ve en su pestaña "Clientes".
   { label: 'CRM de toda la empresa', desc: 'Los clientes de todos los prospectadores y asesores', icon: '📒', route: '/(prospectador)/crm?todos=1', color: '#D84315' },
-  { label: 'CRM de propietarios', desc: 'Quién tiene qué, dónde, y si la vende o la renta', icon: '🏷️', route: '/(admin)/propietarios', color: '#8a5a1f' },
-  { label: 'Bandeja de campaña', desc: 'Lo que llega de las campañas: por contactar y por atender', icon: '📣', route: '/(admin)/campania-bandeja', color: '#B23A48' },
+  { label: 'Cartera de propietarios', desc: 'Tus propietarios: ubicación del inmueble, operación y ficha vinculada', icon: '🏡', route: '/(admin)/propietarios', color: '#8a5a1f' },
+  { label: 'Leads de campaña', desc: 'Prospectos de campañas publicitarias pendientes de clasificación', icon: '📣', route: '/(admin)/campania-bandeja', color: '#B23A48' },
   { label: 'Constructoras', desc: 'Catálogo, contactos y desarrollos pendientes de subir', icon: '🏗️', route: '/(admin)/constructoras', color: '#0D9488' },
   { label: 'Proyectos', desc: 'Desarrollos y proyectos', icon: '🏗️', route: '/(admin)/proyectos', color: '#455A64' },
   { label: 'Tabla de precios (inventario)', desc: 'Inventario por zona con precios en vivo', icon: '🏷️', route: '/(admin)/inventario-tabla', color: '#00838F' },

@@ -1807,6 +1807,17 @@ export default function CRM() {
             <View style={s.accesoBadge}><Text style={s.accesoBadgeTxt}>{lotesPendientes}</Text></View>
           </TouchableOpacity>
         )}
+        {/* La cartera de propietarios: gente que TIENE un inmueble y lo
+            quiere vender o rentar, al reves del resto de este CRM. Vive
+            aparte porque es otra conversacion, y es privada de cada quien. */}
+        {(userRole === 'gerente' || userRole === 'admin') && !soloLectura && (
+          <TouchableOpacity
+            style={[s.acceso, { backgroundColor: '#8a5a1f' }]}
+            onPress={() => router.push('/(admin)/propietarios')}
+          >
+            <Text style={s.accesoTxt} numberOfLines={1}>🏡 Propietarios</Text>
+          </TouchableOpacity>
+        )}
         {totalCampania > 0 && (
           <TouchableOpacity
             style={[s.acceso, { backgroundColor: '#7c3aed' }]}
