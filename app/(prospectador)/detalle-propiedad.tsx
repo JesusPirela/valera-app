@@ -2414,8 +2414,11 @@ export default function DetallePropiedad() {
           </View>
         )}
 
-        {/* Contactar Valera */}
+        {/* Contactar Valera — para preguntarle a NUESTRO equipo sobre una
+            propiedad. No aplica a un aliado: esa propiedad es SUYA. */}
         <View style={styles.accionesRapidas}>
+          {!esAliado(rol) && (
+          <>
           <TouchableOpacity
             style={[styles.accionBtn, { backgroundColor: '#25d366' }]}
             onPress={() => {
@@ -2432,6 +2435,8 @@ export default function DetallePropiedad() {
           >
             <Text style={styles.accionBtnText}>📞 Llamar</Text>
           </TouchableOpacity>
+          </>
+          )}
           {propiedad.es_constructora && (
             <TouchableOpacity
               style={[styles.accionBtn, { backgroundColor: '#c9a84c' }]}
