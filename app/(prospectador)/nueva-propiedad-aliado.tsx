@@ -33,6 +33,16 @@ function generarUUID(): string {
   })
 }
 
+// De la respuesta de Nominatim (con addressdetails=1) saca el nombre de
+// ciudad que mejor sirve para el campo "Ciudad": no toda ubicación de
+// México trae `city` (pueblos chicos solo traen `town`/`village`), así que
+// se va bajando por especificidad hasta encontrar algo.
+function extraerCiudad(address: any): string | null {
+  if (!address) return null
+  return address.city ?? address.town ?? address.village ?? address.municipality
+    ?? address.county ?? address.state ?? null
+}
+
 const TIPOS = [
   { value: 'casa', label: 'Casa' },
   { value: 'departamento', label: 'Depa' },
@@ -90,6 +100,17 @@ export default function AliadoNuevaPropiedadProspectador() {
         estado: 'ok',
         msg: nombre ? 'Ubicación fijada con el link. Puedes corregir el nombre.' : 'Ubicación fijada con el link. Escribe el nombre que quieres que se vea.',
       })
+      // Un link de Maps solo trae coordenadas, no el nombre de la ciudad —
+      // se consigue con un reverse-geocode (mismo servicio que la búsqueda).
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?lat=${r.ubicacion.lat}&lon=${r.ubicacion.lng}&format=json&addressdetails=1`
+        )
+        const data = await res.json()
+        if (!vivo) return
+        const ciudad = extraerCiudad(data?.address)
+        if (ciudad) setZona(ciudad)
+      } catch { /* sin ciudad automática, se escribe a mano */ }
     })()
     return () => { vivo = false }
   }, [direccion])
@@ -102,7 +123,7 @@ export default function AliadoNuevaPropiedadProspectador() {
       setGeoLoading(true)
       try {
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(direccion.trim() + ' Mexico')}&format=json&limit=5&countrycodes=mx`
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(direccion.trim() + ' Mexico')}&format=json&limit=5&countrycodes=mx&addressdetails=1`
         )
         const data = await res.json()
         setGeoResults(Array.isArray(data) ? data : [])
@@ -179,6 +200,8 @@ export default function AliadoNuevaPropiedadProspectador() {
     const partes = r.display_name.split(',').slice(0, 4).join(', ').trim()
     setDireccion(partes)
     setLat(parseFloat(r.lat)); setLng(parseFloat(r.lon))
+    const ciudad = extraerCiudad(r.address)
+    if (ciudad) setZona(ciudad)
     setGeoResults([])
   }
 
