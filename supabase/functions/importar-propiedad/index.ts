@@ -1909,40 +1909,6 @@ async function importarEasyBroker(url: string): Promise<Response | null> {
   return null
 }
 
-// El código pegado de EasyBroker solo trae 10 fotos (el resto carga al abrir la
-// galería). Se pide la ficha renderizada y se anexan las que falten; si falla,
-// se sigue con lo pegado.
-async function completarFotosEb(html: string, urlEscrita: string): Promise<string> {
-  const limpio = (t: string) => t.replace(/\\\//g, '/')
-  const FOTO = /https?:\/\/assets\.easybroker\.com\/property_images\/(\d+)\/(\d+)\/[^\s"'<>?\\]+\.(?:jpg|jpeg|png|webp)(?:\?[^\s"'<>]+)?/gi
-  const fotos = [...limpio(html).matchAll(FOTO)]
-  if (fotos.length === 0) return html
-
-  const porCarpeta = new Map<string, Set<string>>()
-  for (const m of fotos) porCarpeta.set(m[1], (porCarpeta.get(m[1]) ?? new Set<string>()).add(m[2]))
-  const og = getMeta(html, 'og:image').match(/property_images\/(\d+)\//)?.[1]
-  const carpeta = og && porCarpeta.has(og)
-    ? og : [...porCarpeta].sort((a, b) => b[1].size - a[1].size)[0][0]
-  const ids = porCarpeta.get(carpeta)!
-
-  if (ids.size >= TOPE_FOTOS_PEGADO_EB) return html
-  const dice = fotosQueDiceTener(html)
-  if (dice > 0 ? ids.size >= dice : ids.size !== 10) return html
-
-  const ruta = [urlEscrita, urlDelAnuncio(html), urlAutoReferenciada(html)]
-    .map(u => u.match(/^https:\/\/(?:[a-z0-9-]+\.)*easybroker\.com\/.*$/i) ? u : '')
-    .find(Boolean)
-  if (!ruta) return html
-  const publica = ruta.replace(/\/agent\/(?:mls_properties|properties)\/([^/?#]+).*$/i, '/listings/$1')
-
-  const completa = await fetchUnblockerLento(publica)
-  if (!completa) return html
-  const nuevas = [...limpio(completa).matchAll(FOTO)]
-    .filter(m => m[1] === carpeta && !ids.has(m[2]))
-    .map(m => m[0])
-  return nuevas.length ? html + '\n' + nuevas.join('\n') : html
-}
-
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -2105,7 +2071,7 @@ serve(async (req) => {
       }
     }
 
-    const html = htmlPegado ? await completarFotosEb(htmlPegado, url) : await fetchHtml(url)
+    const html = htmlPegado ?? await fetchHtml(url)
 
     // ── Vinte: devuelve todos los modelos del desarrollo ──────────────────────
     const vinteModelos = parseVinteModelos(html, url)
@@ -3094,7 +3060,8 @@ serve(async (req) => {
             if (Math.min(dice, topeFinal) <= imagenes.length) return null
             return `El anuncio dice que tiene ${dice} fotos y solo se pudieron leer ${imagenes.length}. ` +
               `El portal no publica el resto en el código de la página: se cargan al abrir la galería. ` +
-              `Las que falten hay que agregarlas a mano.`
+              `Para traerlas: abre el anuncio, abre la galería y baja hasta la última foto; luego F12 → ` +
+              `Elementos → clic derecho en <html> → Copiar → Copiar outerHTML, y pega eso en "Importar pegando el código".`
           })(),
       fotosQueDiceTener: fotosQueDiceTener(html),
       // Para que la propiedad recuerde de dónde salió aunque se haya
