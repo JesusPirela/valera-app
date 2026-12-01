@@ -38,7 +38,7 @@ type Cita = {
   id: string; cliente_id: string; estado: string; fecha_cita: string | null
   notas: string | null; retro: string | null; propiedad_externa: string | null; responsable_id: string
   updated_at: string
-  clientes: { nombre: string; telefono: string | null } | null
+  clientes: { nombre: string; telefono: string | null; zona_busqueda: string | null } | null
   propiedad: { titulo: string } | null
 }
 type ClienteOpcion = { id: string; nombre: string | null }
@@ -92,7 +92,17 @@ function mensajeWhatsappCita(estado: string, nombreCliente: string, prop: string
 }
 
 const SELECT_CITA = `id, cliente_id, estado, fecha_cita, notas, retro, propiedad_externa, responsable_id, updated_at,
-  clientes ( nombre, telefono ), propiedad:propiedades ( titulo )`
+  clientes ( nombre, telefono, zona_busqueda ), propiedad:propiedades ( titulo )`
+
+function claveDia(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+function soloHora(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso); if (isNaN(d.getTime())) return ''
+  const h = d.getHours(); const ampm = h < 12 ? 'am' : 'pm'
+  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${ampm}`
+}
 
 export default function CitasAliado() {
   const c = useColors()
@@ -101,7 +111,7 @@ export default function CitasAliado() {
   const [miId, setMiId] = useState<string | null>(null)
   const [citas, setCitas] = useState<Cita[]>([])
   const [loading, setLoading] = useState(true)
-  const [vista, setVista] = useState<'lista' | 'tablero' | 'tabla'>('lista')
+  const [vista, setVista] = useState<'lista' | 'tablero' | 'tabla' | 'calendario'>('lista')
   const [busca, setBusca] = useState('')
   const [detalle, setDetalle] = useState<Cita | null>(null)
   const [dragCita, setDragCita] = useState<Cita | null>(null)
@@ -182,6 +192,20 @@ export default function CitasAliado() {
   const porEstado = useMemo(() => {
     const m = Object.fromEntries(ORDEN.map(e => [e, [] as Cita[]])) as Record<Estado, Cita[]>
     for (const ci of visibles) m[colDe(ci.estado)].push(ci)
+    return m
+  }, [visibles])
+
+  // Citas CON fecha, agrupadas por día — lo que pinta el calendario.
+  const citasPorDia = useMemo(() => {
+    const m: Record<string, Cita[]> = {}
+    for (const ci of visibles) {
+      if (!ci.fecha_cita) continue
+      const d = new Date(ci.fecha_cita)
+      if (isNaN(d.getTime())) continue
+      const k = claveDia(d)
+      ;(m[k] ??= []).push(ci)
+    }
+    for (const k in m) m[k].sort((a, b) => (a.fecha_cita ?? '').localeCompare(b.fecha_cita ?? ''))
     return m
   }, [visibles])
 
@@ -346,9 +370,9 @@ export default function CitasAliado() {
       )}
 
       <View style={st.toggleRow}>
-        {(['lista', 'tablero', 'tabla'] as const).map(v => (
+        {(['lista', 'tablero', 'tabla', 'calendario'] as const).map(v => (
           <TouchableOpacity key={v} onPress={() => setVista(v)} style={[st.toggleBtn, { borderColor: c.border }, vista === v && st.toggleOn]}>
-            <Text style={[st.toggleTxt, { color: vista === v ? '#fff' : c.textSub }]}>{v === 'lista' ? '☰ Lista' : v === 'tablero' ? '▦ Tablero' : '▤ Tabla'}</Text>
+            <Text style={[st.toggleTxt, { color: vista === v ? '#fff' : c.textSub }]}>{v === 'lista' ? '☰ Lista' : v === 'tablero' ? '▦ Tablero' : v === 'tabla' ? '▤ Tabla' : '📅 Calendario'}</Text>
           </TouchableOpacity>
         ))}
         <TextInput style={[st.busca, { color: c.text, borderColor: c.border, backgroundColor: c.card }]} value={busca} onChangeText={setBusca} placeholder="Buscar…" placeholderTextColor={c.placeholder} />
@@ -395,6 +419,8 @@ export default function CitasAliado() {
             })}
           </ScrollView>
         </ScrollView>
+      ) : vista === 'calendario' ? (
+        <VistaCalendario citasPorDia={citasPorDia} onAbrir={setDetalle} c={c} />
       ) : (
         <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
           <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ paddingBottom: 40 }}>
@@ -544,6 +570,164 @@ export default function CitasAliado() {
     </View>
   )
 }
+
+const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+
+// Calendario de mes: marca los días con cita (un punto por estado) y, al
+// tocarlos (o pasar el mouse en web), enseña quién es la cita, a qué hora y
+// en qué zona — sin tener que entrar a cada una desde la lista.
+function VistaCalendario({ citasPorDia, onAbrir, c }: {
+  citasPorDia: Record<string, Cita[]>; onAbrir: (ci: Cita) => void; c: ReturnType<typeof useColors>
+}) {
+  const [cursor, setCursor] = useState(() => new Date())
+  const [diaAbierto, setDiaAbierto] = useState<string | null>(null)
+  const [diaHover, setDiaHover] = useState<string | null>(null)
+  const esWeb = Platform.OS === 'web'
+
+  const y = cursor.getFullYear(), m = cursor.getMonth()
+  const primerDia = new Date(y, m, 1).getDay()   // 0=Dom
+  const diasMes = new Date(y, m + 1, 0).getDate()
+  const celdas: (number | null)[] = [...Array(primerDia).fill(null), ...Array.from({ length: diasMes }, (_, i) => i + 1)]
+  const hoyClave = claveDia(new Date())
+
+  function mover(dir: 1 | -1) { setCursor(new Date(y, m + dir, 1)) }
+
+  const infoDia = (clave: string) => citasPorDia[clave] ?? []
+
+  return (
+    <View style={{ flex: 1, padding: 14 }}>
+      <View style={cal.navRow}>
+        <TouchableOpacity onPress={() => mover(-1)} style={cal.navBtn}><Text style={cal.navTxt}>‹</Text></TouchableOpacity>
+        <Text style={[cal.mesTxt, { color: c.text }]}>{MESES_LARGOS[m]} {y}</Text>
+        <TouchableOpacity onPress={() => mover(1)} style={cal.navBtn}><Text style={cal.navTxt}>›</Text></TouchableOpacity>
+      </View>
+
+      <View style={[cal.grid, { backgroundColor: c.card, borderColor: c.border }]}>
+        <View style={{ flexDirection: 'row' }}>
+          {DIAS.map((d, i) => <Text key={i} style={[cal.dow, { color: c.textMute }]}>{d}</Text>)}
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {celdas.map((dd, i) => {
+            if (dd === null) return <View key={i} style={cal.cellBlank} />
+            const clave = `${y}-${String(m + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
+            const citasDia = infoDia(clave)
+            const esHoy = clave === hoyClave
+            const tieneCitas = citasDia.length > 0
+
+            const celda = (
+              <TouchableOpacity
+                style={cal.cell}
+                activeOpacity={tieneCitas ? 0.6 : 1}
+                onPress={() => { if (tieneCitas) setDiaAbierto(clave) }}
+              >
+                <View style={[cal.diaWrap, esHoy && { borderWidth: 1.5, borderColor: '#5e35b1' }]}>
+                  <Text style={{ color: esHoy ? '#5e35b1' : c.text, fontWeight: esHoy ? '800' : '500', fontSize: 13 }}>{dd}</Text>
+                </View>
+                {tieneCitas && (
+                  <View style={cal.puntos}>
+                    {citasDia.slice(0, 4).map(ci => (
+                      <View key={ci.id} style={[cal.punto, { backgroundColor: ESTADOS[colDe(ci.estado)].color }]} />
+                    ))}
+                  </View>
+                )}
+              </TouchableOpacity>
+            )
+
+            if (!esWeb || !tieneCitas) return <View key={i} style={cal.celdaWrap}>{celda}</View>
+
+            // Web: al pasar el mouse, un tooltip con cliente/hora/zona de
+            // cada cita de ese día — sin tener que hacer clic.
+            return createElement('div', {
+              key: i,
+              style: { position: 'relative', width: `${100 / 7}%` },
+              onMouseEnter: () => setDiaHover(clave),
+              onMouseLeave: () => setDiaHover(d => d === clave ? null : d),
+            },
+              celda,
+              diaHover === clave && createElement('div', {
+                style: {
+                  position: 'absolute', top: '100%', left: 0, zIndex: 50, marginTop: 4,
+                  minWidth: 220, maxWidth: 280, background: c.card, border: `1px solid ${c.border}`,
+                  borderRadius: 12, padding: 10, boxShadow: '0 6px 18px rgba(0,0,0,0.18)',
+                },
+              },
+                citasDia.map(ci => (
+                  createElement('div', { key: ci.id, style: { padding: '6px 2px', borderBottom: `1px solid ${c.border}` } },
+                    createElement('div', { style: { fontWeight: 800, fontSize: 13, color: c.text } }, ci.clientes?.nombre || 'Cliente'),
+                    createElement('div', { style: { fontSize: 11.5, color: c.textSub, marginTop: 2 } }, `🕐 ${soloHora(ci.fecha_cita)}`),
+                    (ci.propiedad?.titulo || ci.propiedad_externa) && createElement('div', { style: { fontSize: 11.5, color: c.textSub, marginTop: 1 } }, `🏠 ${ci.propiedad?.titulo || ci.propiedad_externa}`),
+                    ci.clientes?.zona_busqueda && createElement('div', { style: { fontSize: 11.5, color: c.textSub, marginTop: 1 } }, `📍 ${ci.clientes.zona_busqueda}`),
+                  )
+                ))
+              )
+            )
+          })}
+        </View>
+      </View>
+
+      <Text style={[cal.hint, { color: c.textMute }]}>
+        {esWeb ? 'Pasa el mouse sobre un día con punto para ver sus citas, o tócalo para abrirlas.' : 'Toca un día con punto para ver sus citas.'}
+      </Text>
+
+      {/* Mobile / clic: lista de las citas de ese día */}
+      <Modal visible={!!diaAbierto} transparent animationType="fade" onRequestClose={() => setDiaAbierto(null)}>
+        <TouchableOpacity style={dm.overlay} activeOpacity={1} onPress={() => setDiaAbierto(null)}>
+          <View onStartShouldSetResponder={() => true} style={[dm.sheet, { backgroundColor: c.card, maxHeight: '70%' }]}>
+            <View style={dm.handle} />
+            <Text style={[dm.titulo, { color: c.text }]}>
+              {diaAbierto ? (() => {
+                const [yy, mm, ddN] = diaAbierto.split('-').map(Number)
+                return `${ddN} de ${MESES_LARGOS[mm - 1]}`
+              })() : ''}
+            </Text>
+            <ScrollView style={{ marginTop: 8 }}>
+              {diaAbierto && infoDia(diaAbierto).map(ci => {
+                const est = ESTADOS[colDe(ci.estado)]
+                return (
+                  <TouchableOpacity key={ci.id} style={cal.filaCita} onPress={() => { setDiaAbierto(null); onAbrir(ci) }}>
+                    <View style={[cal.filaDot, { backgroundColor: est.color }]} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[cal.filaNombre, { color: c.text }]} numberOfLines={1}>{ci.clientes?.nombre || 'Cliente'}</Text>
+                      <Text style={[cal.filaSub, { color: c.textSub }]} numberOfLines={1}>
+                        🕐 {soloHora(ci.fecha_cita)}{(ci.propiedad?.titulo || ci.propiedad_externa) ? ` · 🏠 ${ci.propiedad?.titulo || ci.propiedad_externa}` : ''}
+                      </Text>
+                      {ci.clientes?.zona_busqueda ? <Text style={[cal.filaSub, { color: c.textMute }]} numberOfLines={1}>📍 {ci.clientes.zona_busqueda}</Text> : null}
+                    </View>
+                    <Text style={[cal.filaEstado, { color: est.color }]}>{est.emoji}</Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </ScrollView>
+            <TouchableOpacity style={dm.cerrar} onPress={() => setDiaAbierto(null)}>
+              <Text style={[dm.cerrarTxt, { color: c.textSub }]}>Cerrar</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    </View>
+  )
+}
+
+const cal = StyleSheet.create({
+  navRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  navBtn: { paddingHorizontal: 10, paddingVertical: 2 },
+  navTxt: { fontSize: 26, color: '#5e35b1', fontWeight: '800' },
+  mesTxt: { fontSize: 16, fontWeight: '800', flex: 1, textAlign: 'center' },
+  grid: { borderWidth: 1, borderRadius: 14, padding: 8, width: '100%' },
+  dow: { flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '700', paddingVertical: 4 },
+  celdaWrap: { width: `${100 / 7}%` },
+  cellBlank: { width: `${100 / 7}%`, height: 58 },
+  cell: { width: '100%', height: 58, alignItems: 'center', paddingTop: 5 },
+  diaWrap: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  puntos: { flexDirection: 'row', gap: 2, marginTop: 3, height: 6 },
+  punto: { width: 5, height: 5, borderRadius: 3 },
+  hint: { fontSize: 11.5, marginTop: 10, textAlign: 'center' },
+  filaCita: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#80808033' },
+  filaDot: { width: 8, height: 8, borderRadius: 4 },
+  filaNombre: { fontSize: 14.5, fontWeight: '700' },
+  filaSub: { fontSize: 12, marginTop: 2 },
+  filaEstado: { fontSize: 16 },
+})
 
 function DetalleModal({ cita, soloLectura, onClose, onMover, onGuardarRetro, c }: {
   cita: Cita; soloLectura: boolean; onClose: () => void; onMover: (ci: Cita, e: Estado) => void
