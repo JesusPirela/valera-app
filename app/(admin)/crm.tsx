@@ -6,6 +6,7 @@ import {
 import { router, useFocusEffect } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
+import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 import { getUsuarioActual } from '../../lib/sesion'
 import { normalizar } from '../../lib/texto'
 import { useColors } from '../../lib/ThemeContext'
@@ -25,6 +26,8 @@ type ClienteAdmin = {
   empresa: string | null
   estado: string
   tipo_operacion: string | null
+  es_lead_campania?: boolean
+  enviado_crm?: boolean
   created_at: string
   proximo_contacto: string | null
   responsable_id: string
@@ -138,7 +141,7 @@ export default function AdminCRM() {
     for (let desde = 0; ; desde += PAGE) {
       const { data, error } = await supabase
         .from('clientes')
-        .select('id, nombre, telefono, email, empresa, estado, tipo_operacion, created_at, proximo_contacto, responsable_id')
+        .select('id, nombre, telefono, email, empresa, estado, tipo_operacion, created_at, proximo_contacto, responsable_id, es_lead_campania, enviado_crm')
         .is('eliminado_at', null)
         .order('updated_at', { ascending: false })
         .range(desde, desde + PAGE - 1)
@@ -161,6 +164,7 @@ export default function AdminCRM() {
       id: c.id, nombre: c.nombre, telefono: c.telefono, email: c.email,
       empresa: c.empresa, estado: c.estado, tipo_operacion: c.tipo_operacion ?? null,
       created_at: c.created_at, proximo_contacto: c.proximo_contacto ?? null, responsable_id: c.responsable_id,
+      es_lead_campania: c.es_lead_campania ?? false, enviado_crm: c.enviado_crm ?? false,
       prospectador_nombre: mapaPerfiles.get(c.responsable_id) ?? 'Sin asignar',
       prospectador_email: '',
     }))
@@ -260,6 +264,41 @@ export default function AdminCRM() {
     const { data } = await supabase.from('profiles').select('id, nombre').neq('role', 'admin').order('nombre')
     setUsuariosLista((data ?? []) as UsuarioSimple[])
     setModalNuevo(true)
+  }
+
+  // ── Mover una ficha a otro CRM ──────────────────────────────────────────
+  //
+  // Son la misma tabla: mover es cambiar banderas, no copiar. La ficha
+  // conserva sus notas, su historial y sus recordatorios.
+  const [aPropietario, setAPropietario] = useState<any | null>(null)
+
+  async function moverAPropietarios(cliente: any, datos: DatosPropietario) {
+    const { error } = await supabase.from('clientes').update({
+      tipo_operacion: 'captacion',
+      prop_ubicacion: datos.prop_ubicacion,
+      prop_operacion: datos.prop_operacion,
+      propiedad_id: datos.propiedad_id,
+    }).eq('id', cliente.id)
+    setAPropietario(null)
+    if (error) {
+      const m = 'No fue posible mover la ficha: ' + error.message
+      Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
+      return
+    }
+    cargarClientes()
+  }
+
+  // Solo para fichas que SI vinieron de una campaña: se devuelven a esa
+  // bandeja quitandoles la marca de "ya enviado al CRM".
+  async function moverALeads(cliente: any) {
+    const { error } = await supabase.from('clientes')
+      .update({ enviado_crm: false, enviado_crm_at: null }).eq('id', cliente.id)
+    if (error) {
+      const m = 'No fue posible mover la ficha: ' + error.message
+      Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
+      return
+    }
+    cargarClientes()
   }
 
   async function confirmarEliminarCliente(item: ClienteAdmin) {
@@ -559,6 +598,13 @@ export default function AdminCRM() {
         <Text style={styles.btnCampanaTxt}>📣 Leads de Campaña</Text>
       </TouchableOpacity>
 
+      {/* Cartera de propietarios: el tercer CRM. Gente que TIENE un
+          inmueble y lo quiere vender o rentar, al revés del resto de esta
+          pantalla. */}
+      <TouchableOpacity style={[styles.btnCampana, { backgroundColor: '#8a5a1f' }]} onPress={() => router.push('/(admin)/propietarios')}>
+        <Text style={styles.btnCampanaTxt}>🏡 Cartera de propietarios</Text>
+      </TouchableOpacity>
+
       {/* Botón chats de WhatsApp */}
       <TouchableOpacity style={[styles.btnCampana, { backgroundColor: '#25D366' }]} onPress={() => router.push('/(admin)/chats')}>
         <Text style={styles.btnCampanaTxt}>💬 Chats de WhatsApp</Text>
@@ -755,6 +801,24 @@ export default function AdminCRM() {
                             <Ionicons name="call-outline" size={12} color="#1a6470" />
                             <Text style={styles.actionCallText}>Llamar</Text>
                           </TouchableOpacity>
+                          {item.tipo_operacion !== 'captacion' && (
+                            <TouchableOpacity
+                              style={styles.actionMover}
+                              onPress={() => setAPropietario(item)}
+                            >
+                              <Ionicons name="home-outline" size={12} color="#8a5a1f" />
+                              <Text style={styles.actionMoverText}>A propietarios</Text>
+                            </TouchableOpacity>
+                          )}
+                          {item.es_lead_campania && item.enviado_crm && (
+                            <TouchableOpacity
+                              style={styles.actionMover}
+                              onPress={() => moverALeads(item)}
+                            >
+                              <Ionicons name="megaphone-outline" size={12} color="#7c3aed" />
+                              <Text style={[styles.actionMoverText, { color: '#7c3aed' }]}>A leads</Text>
+                            </TouchableOpacity>
+                          )}
                           <TouchableOpacity
                             style={styles.actionDelete}
                             onPress={() => confirmarEliminarCliente(item)}
@@ -1002,6 +1066,18 @@ export default function AdminCRM() {
           </View>
         </View>
       </Modal>
+
+      {aPropietario ? (
+        <PropietarioForm
+          titulo="Mover a la cartera de propietarios"
+          inicial={{ nombre: aPropietario.nombre ?? '', telefono: aPropietario.telefono ?? '' }}
+          /* El nombre y el teléfono ya están en la ficha: si hay que
+             corregirlos, se hace en el expediente. */
+          bloquearPersona
+          onCerrar={() => setAPropietario(null)}
+          onGuardar={(datos) => moverAPropietarios(aPropietario, datos)}
+        />
+      ) : null}
     </View>
   )
 }
@@ -1213,6 +1289,12 @@ const styles = StyleSheet.create({
 
   // Acciones rápidas (papelera + exportar)
   accionesRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
+  actionMover: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1,
+    borderColor: '#e2e8f0', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5,
+  },
+  // Medido sobre blanco: 5.4:1.
+  actionMoverText: { fontSize: 11, fontWeight: '700', color: '#8a5a1f' },
   btnAccion: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
     borderWidth: 1.5, borderRadius: 10, paddingVertical: 9,

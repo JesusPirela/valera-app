@@ -6,6 +6,7 @@ import {
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
+import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 import { getUsuarioActual } from '../../lib/sesion'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { normalizar } from '../../lib/texto'
@@ -369,11 +370,15 @@ const SORT_LABELS: Record<SortBy, string> = {
 }
 
 type ColoresCard = ReturnType<typeof import('../../lib/ThemeContext').useColors>
-const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onChatbot, onEditar, soloLectura, enChatbot }: {
+const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onChatbot, onEditar, soloLectura, enChatbot, onMoverPropietarios, onMoverLeads }: {
   item: Cliente
   c: ColoresCard
   darkMode: boolean
   userRole: string | null
+  /** Mover la ficha a la cartera de propietarios. Solo gerente y admin. */
+  onMoverPropietarios?: (cliente: any) => void
+  /** Devolverla a la bandeja de campaña, si de ahi vino. */
+  onMoverLeads?: (cliente: any) => void
   onChatbot: (item: Cliente) => void
   /** Abre el popup del campo indicado sin salir del CRM. */
   onEditar: (item: Cliente, col: string) => void
@@ -623,6 +628,34 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
             <Ionicons name="create-outline" size={14} color={darkMode ? '#fbbf24' : '#a16207'} />
             <Text style={[s.actionEditTxt, darkMode && { color: '#fbbf24' }]}>Editar</Text>
           </TouchableOpacity>
+          {/* Mover a otro CRM. Los tres son la misma tabla con banderas
+              distintas, asi que la ficha conserva notas e historial. */}
+          {onMoverPropietarios && item.tipo_operacion !== 'captacion' && !soloLectura && (
+            <TouchableOpacity
+              style={[s.actionEdit, { backgroundColor: '#f6efe4', borderColor: '#d9c3a0' },
+                      darkMode && { backgroundColor: '#2a2114', borderColor: '#8a5a1f' }]}
+              onPress={() => onMoverPropietarios(item)}
+              accessibilityLabel={`Mover ${item.nombre} a la cartera de propietarios`}
+            >
+              <Ionicons name="home-outline" size={14} color={darkMode ? '#d9a441' : '#8a5a1f'} />
+              <Text style={[s.actionEditTxt, { color: '#8a5a1f' }, darkMode && { color: '#d9a441' }]}>
+                A propietarios
+              </Text>
+            </TouchableOpacity>
+          )}
+          {onMoverLeads && item.es_lead_campania && item.enviado_crm && !soloLectura && (
+            <TouchableOpacity
+              style={[s.actionEdit, { backgroundColor: '#f3eefb', borderColor: '#c9b6e8' },
+                      darkMode && { backgroundColor: '#241a33', borderColor: '#6a3fa0' }]}
+              onPress={() => onMoverLeads(item)}
+              accessibilityLabel={`Devolver ${item.nombre} a la bandeja de campaña`}
+            >
+              <Ionicons name="megaphone-outline" size={14} color={darkMode ? '#c084fc' : '#6d28d9'} />
+              <Text style={[s.actionEditTxt, { color: '#6d28d9' }, darkMode && { color: '#c084fc' }]}>
+                A leads
+              </Text>
+            </TouchableOpacity>
+          )}
           {puedeEnviarClienteAChatbot(userRole) && (
             enChatbot ? (
               // Ya se mandó: gris y sin acción, para no mandarlo dos veces por
@@ -707,6 +740,46 @@ export default function CRM() {
       }
     })
   }, [])
+  // ── Mover una ficha a otro CRM ──────────────────────────────────────────
+  //
+  // Los tres CRM del gerente son la MISMA tabla con banderas distintas:
+  //   leads de campaña -> es_lead_campania y enviado_crm = false
+  //   clientes         -> lo demas
+  //   propietarios     -> tipo_operacion = 'captacion'
+  // Mover es cambiar esos campos; la ficha conserva notas, recordatorios e
+  // historial, que es justo lo que se perderia si fueran tablas separadas.
+  const [aPropietario, setAPropietario] = useState<any | null>(null)
+  const puedeMover = userRole === 'gerente' || userRole === 'admin'
+
+  async function moverAPropietarios(cliente: any, datos: DatosPropietario) {
+    const { error } = await supabase.from('clientes').update({
+      tipo_operacion: 'captacion',
+      prop_ubicacion: datos.prop_ubicacion,
+      prop_operacion: datos.prop_operacion,
+      propiedad_id: datos.propiedad_id,
+    }).eq('id', cliente.id)
+    setAPropietario(null)
+    if (error) {
+      const m = 'No fue posible mover la ficha: ' + error.message
+      Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
+      return
+    }
+    queryClient.invalidateQueries({ queryKey: ['clientes'] })
+  }
+
+  // Solo para fichas que SI vinieron de una campaña: a un cliente capturado a
+  // mano no se le puede inventar un origen que nunca tuvo.
+  async function moverALeads(cliente: any) {
+    const { error } = await supabase.from('clientes')
+      .update({ enviado_crm: false, enviado_crm_at: null }).eq('id', cliente.id)
+    if (error) {
+      const m = 'No fue posible mover la ficha: ' + error.message
+      Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
+      return
+    }
+    queryClient.invalidateQueries({ queryKey: ['clientes'] })
+  }
+
   function toggleVista() {
     setVistaExcel(prev => {
       const next = !prev
@@ -1642,10 +1715,12 @@ export default function CRM() {
   const renderCliente = useCallback(({ item }: { item: Cliente }) => (
     <ClienteCard
       item={item} c={c} darkMode={darkMode} userRole={userRole} onChatbot={abrirModalChatbot} soloLectura={soloLectura}
+      onMoverPropietarios={puedeMover ? setAPropietario : undefined}
+      onMoverLeads={puedeMover ? moverALeads : undefined}
       onEditar={abrirEdicion}
       enChatbot={telefonosChatbot.has((item.telefono ?? '').replace(/\D/g, '').slice(-10))}
     />
-  ), [c, darkMode, userRole, abrirModalChatbot, abrirEdicion, soloLectura, telefonosChatbot])
+  ), [c, darkMode, userRole, abrirModalChatbot, abrirEdicion, soloLectura, telefonosChatbot, puedeMover])
 
   // Header que se desplaza con el scroll en vista lista.
   // Se usa View en lugar de Fragment porque ListHeaderComponent necesita un único nodo raíz.
@@ -2287,6 +2362,18 @@ export default function CRM() {
                     {!busqueda && !estadoFiltro && (
                       <Text style={s.emptySub}>Agrega tu primer lead con el botón "Nuevo lead"</Text>
                     )}
+
+      {aPropietario ? (
+        <PropietarioForm
+          titulo="Mover a la cartera de propietarios"
+          inicial={{ nombre: aPropietario.nombre ?? '', telefono: aPropietario.telefono ?? '' }}
+          /* El nombre y el teléfono ya están en la ficha: si hay que
+             corregirlos, se hace editando al cliente. */
+          bloquearPersona
+          onCerrar={() => setAPropietario(null)}
+          onGuardar={(datos) => moverAPropietarios(aPropietario, datos)}
+        />
+      ) : null}
                   </View>
                 )
             }

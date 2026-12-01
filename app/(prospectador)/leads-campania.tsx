@@ -12,6 +12,7 @@ import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import { registrarContacto } from '../../lib/gamification'
 import { abrirWhatsApp } from './crm'
+import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 
 // Marca de "ya vistos" para el popup que molesta: al abrir esta tabla se
 // registran todos los ids actuales como vistos, así el popup deja de insistir.
@@ -256,17 +257,49 @@ export default function LeadsCampania() {
     setNotaModal(null)
   }
 
+  // El lead que se esta pasando a la cartera de propietarios, mientras se
+  // completan los datos del inmueble que la campaña no trae.
+  const [aPropietario, setAPropietario] = useState<Lead | null>(null)
+
   // Mandar un lead al CRM normal: aparece allá, sale de "Activos" y queda en
   // "Historial". El cliente NO se borra; solo se marca enviado_crm.
   function enviarACrm(l: Lead) {
     patchLead(l.id, { enviado_crm: true, enviado_crm_at: new Date().toISOString() })
     qc.invalidateQueries({ queryKey: ['clientes'] }) // que el CRM normal lo tome
   }
+  // Pasarlo a la CARTERA DE PROPIETARIOS: es la misma ficha, marcada como
+  // captación y con lo del inmueble. Sale de "Activos" igual que al mandarlo
+  // al CRM de clientes, porque ya quedo clasificado.
+  function enviarAPropietarios(l: Lead, datos: DatosPropietario) {
+    patchLead(l.id, {
+      tipo_operacion: 'captacion',
+      prop_ubicacion: datos.prop_ubicacion,
+      prop_operacion: datos.prop_operacion,
+      propiedad_id: datos.propiedad_id,
+      enviado_crm: true,
+      enviado_crm_at: new Date().toISOString(),
+    } as any)
+    qc.invalidateQueries({ queryKey: ['clientes'] })
+    setAPropietario(null)
+  }
+
   // Deshacer: regresarlo al apartado de campaña (sale del CRM normal).
   function regresarACampania(l: Lead) {
     patchLead(l.id, { enviado_crm: false, enviado_crm_at: null })
     qc.invalidateQueries({ queryKey: ['clientes'] })
   }
+
+  const FormPropietario = aPropietario ? (
+    <PropietarioForm
+      titulo="Mover a la cartera de propietarios"
+      inicial={{ nombre: aPropietario.nombre, telefono: aPropietario.telefono }}
+      // El nombre y el teléfono vienen del lead y no se editan aquí: si están
+      // mal, se corrigen en el expediente.
+      bloquearPersona
+      onCerrar={() => setAPropietario(null)}
+      onGuardar={(datos) => enviarAPropietarios(aPropietario, datos)}
+    />
+  ) : null
 
   const HeaderCell = ({ col, label, w }: { col: SortCol; label: string; w: number }) => (
     <TouchableOpacity style={[styles.th, { width: w }]} onPress={() => toggleSort(col)} activeOpacity={0.7}>
@@ -471,10 +504,20 @@ export default function LeadsCampania() {
                   </View>
                   <View style={[styles.td, { width: 160, alignItems: 'center' }]}>
                     {tab === 'activos' ? (
-                      <TouchableOpacity style={styles.enviarBtn} onPress={() => enviarACrm(l)} activeOpacity={0.85}>
-                        <Ionicons name="arrow-redo" size={15} color="#fff" />
-                        <Text style={styles.enviarTxt}>A mi CRM</Text>
-                      </TouchableOpacity>
+                      <View style={{ gap: 6, alignItems: 'stretch' }}>
+                        <TouchableOpacity style={styles.enviarBtn} onPress={() => enviarACrm(l)} activeOpacity={0.85}>
+                          <Ionicons name="arrow-redo" size={15} color="#fff" />
+                          <Text style={styles.enviarTxt}>A clientes</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.enviarBtn, { backgroundColor: '#8a5a1f' }]}
+                          onPress={() => setAPropietario(l)}
+                          activeOpacity={0.85}
+                        >
+                          <Ionicons name="home" size={15} color="#fff" />
+                          <Text style={styles.enviarTxt}>A propietarios</Text>
+                        </TouchableOpacity>
+                      </View>
                     ) : (
                       <View style={{ alignItems: 'center', gap: 3 }}>
                         <Text style={styles.enviadoTxt}>✓ En tu CRM</Text>
@@ -517,6 +560,8 @@ export default function LeadsCampania() {
           </View>
         </View>
       </Modal>
+
+      {FormPropietario}
     </View>
   )
 }
