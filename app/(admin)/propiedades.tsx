@@ -26,6 +26,7 @@ import { useSupervisorBlock } from '../../hooks/useSupervisorBlock'
 import { useScrollHorizontalConRueda } from '../../hooks/useScrollHorizontalConRueda'
 import { EstadoPropiedad, esCerrada, esBorrador, etiquetaEstado, colorEstado } from '../../lib/estado-propiedad'
 import { puedeVerPublicaciones } from '../../lib/permisos'
+import { olvidarPropiedad, refrescarPropiedades } from '../../lib/queryClient'
 
 type Propiedad = {
   id: string
@@ -477,7 +478,12 @@ export default function AdminPropiedades() {
       if (errorImagenes) { Alert.alert('Error', `No se pudieron borrar las imágenes: ${errorImagenes.message}`); return }
       const { error } = await supabase.from('propiedades').delete().eq('id', id)
       if (error) Alert.alert('Error', `No se pudo borrar la propiedad: ${error.message}`)
-      else setPropiedades((prev) => prev.filter((p) => p.id !== id))
+      else {
+        setPropiedades((prev) => prev.filter((p) => p.id !== id))
+        // Tambien del cache del catalogo, que esta en localStorage y
+        // sobrevive a un Ctrl+Shift+R.
+        olvidarPropiedad(id)
+      }
     }
     run()
   }
@@ -576,6 +582,9 @@ export default function AdminPropiedades() {
     setModalEstadoMasivo(false)
     const ids = Array.from(seleccionados)
     await supabase.from('propiedades').update({ estado: nuevoEstado }).in('id', ids)
+    // El feed solo trae disponible/vendida/rentada: un cambio de estado
+    // mete o saca la propiedad del catalogo de los demas.
+    refrescarPropiedades()
     setPropiedades(prev => prev.map(p =>
       seleccionados.has(p.id) ? { ...p, estado: nuevoEstado } : p
     ))
@@ -596,6 +605,7 @@ export default function AdminPropiedades() {
     setAplicandoMasivo(true)
     const ids = Array.from(seleccionados)
     await supabase.from('propiedades').update({ es_inventario: true }).in('id', ids)
+    refrescarPropiedades()
     setPropiedades(prev => prev.map(p =>
       seleccionados.has(p.id) ? { ...p, es_inventario: true } : p
     ))

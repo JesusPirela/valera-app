@@ -19,6 +19,7 @@ import { opcionesConteo } from '../../lib/conteos'
 import { extraerLinkMaps } from '../../lib/maps-link'
 import { ubicacionDesdeLink } from '../../lib/maps-resolver'
 import { COLONIAS } from '../../lib/colonias'
+import { refrescarPropiedades } from '../../lib/queryClient'
 
 const RECAMARAS_RANGO = [0, 10] as const
 const BANOS_RANGO = [0, 10] as const
@@ -220,6 +221,9 @@ export default function AliadoNuevaPropiedad() {
       }
 
       alerta('✓ Propiedad publicada')
+      // Sin esto la propiedad recien publicada no sale en el catalogo
+      // hasta que la lista cacheada cumpla sus 5 minutos.
+      refrescarPropiedades()
       router.replace('/(aliado)/mis-propiedades')
     } catch (e: any) {
       alerta('Error: ' + (e?.message ?? 'No se pudo guardar.'))

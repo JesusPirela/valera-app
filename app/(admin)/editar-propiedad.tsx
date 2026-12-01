@@ -37,6 +37,7 @@ import { useSupervisorBlock } from '../../hooks/useSupervisorBlock'
 import CensorEditorModal from '../../components/CensorEditorModal'
 import * as Clipboard from 'expo-clipboard'
 import { EstadoPropiedad } from '../../lib/estado-propiedad'
+import { olvidarPropiedad } from '../../lib/queryClient'
 
 type ImagenExistente = { id: string; url: string; orden: number }
 // Lista unificada de imágenes (existentes + nuevas) en su orden final de visualización.
@@ -981,6 +982,9 @@ export default function EditarPropiedad() {
         Platform.OS === 'web' ? window.alert(m) : Alert.alert('Error', m)
         return
       }
+      // Si no, al regresar el catalogo la sigue enseñando: la lista que
+      // hay en pantalla viene del cache, no del servidor.
+      olvidarPropiedad(id)
       const volver = () => router.canGoBack() ? router.back() : router.replace('/(admin)/propiedades')
       if (Platform.OS === 'web') { window.alert('✓ Propiedad eliminada'); volver() }
       else Alert.alert('✓ Eliminada', 'La propiedad se eliminó correctamente.', [{ text: 'OK', onPress: volver }])

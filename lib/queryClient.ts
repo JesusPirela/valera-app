@@ -11,7 +11,10 @@ import { AppState, Platform } from 'react-native'
 // b7 (28/ago): fuerza un hash de bundle NUEVO (el build reusó el nombre bc13ba05
 // de una versión vieja congelada → navegadores servían el JS viejo cacheado como
 // immutable). Cambiar este archivo cambia el nombre del bundle y todos lo re-bajan.
-const CACHE_BUSTER = '7'
+// b8 (30/nov): tira el cache viejo de propiedades. Habia listas guardadas con
+// propiedades ya borradas y sin las recien publicadas; sin esto el arreglo no
+// se nota hasta que cada lista cumpla sus 5 minutos.
+const CACHE_BUSTER = '8'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -112,4 +115,75 @@ export function parchearListasClientes(actualizar: (lista: any[]) => any[]): voi
     // como si fuera el CRM completo durante los 30 min de staleTime.
     (old) => (Array.isArray(old) ? actualizar(old) : old),
   )
+}
+
+// ── Borrar una propiedad tiene que borrarla de la pantalla, no solo del servidor ─
+//
+// Lo que pasaba: se borraba una propiedad y SEGUIA saliendo en el catalogo.
+// Ni recargando con Ctrl+Shift+R se iba, y eso desconcierta con razon: la
+// recarga dura del navegador tira el cache de archivos, pero NO toca
+// localStorage, que es justo donde vive el cache de React Query persistido.
+// Al arrancar se rehidrata la misma lista de antes, con la propiedad borrada
+// dentro, y como la lista tiene staleTime de 5 minutos no se vuelve a pedir.
+//
+// Las pantallas que borran actualizaban su propio useState (o ni eso: editar
+// una propiedad borra y se regresa) y nunca tocaban ese cache. Esto lo saca de
+// todas partes de una vez:
+//
+//   1. De cualquier lista de propiedades que haya en cache, sea cual sea el
+//      sufijo de la llave (el feed va con ['prospectador-propiedades', vistaComo]
+//      y cambia de sufijo cuando un admin mira como otro rol).
+//   2. Del detalle, que tambien se persiste a disco para poder abrir una
+//      propiedad sin red — si no, el link seguia abriendo una ficha fantasma.
+//   3. Marca las listas como viejas para que la siguiente vez se pidan de
+//      verdad, pero SIN disparar el refetch ahora mismo: la lista son ~1500
+//      propiedades y no hace falta volver a bajarlas para quitar una fila.
+//
+// Lo que esto NO arregla: en el telefono de OTRA persona la propiedad sigue a
+// la vista hasta que su lista cumpla los 5 minutos y se vuelva a pedir. Para
+// que se cayera al instante en todos lados haria falta un canal en vivo.
+const LISTAS_PROPIEDADES = new Set(['prospectador-propiedades', 'admin-propiedades'])
+
+export function olvidarPropiedad(id: string): void {
+  if (!id) return
+
+  queryClient.setQueriesData<any>(
+    { predicate: (q) => Array.isArray(q.queryKey) && LISTAS_PROPIEDADES.has(String(q.queryKey[0])) },
+    (old: any) => {
+      // Solo se toca lo que YA esta en cache; no se inventa una lista vacia.
+      if (!old) return old
+      if (Array.isArray(old)) return old.filter((p: any) => p?.id !== id)
+      if (Array.isArray(old.propiedades)) {
+        return { ...old, propiedades: old.propiedades.filter((p: any) => p?.id !== id) }
+      }
+      return old
+    },
+  )
+
+  queryClient.removeQueries({
+    predicate: (q) => Array.isArray(q.queryKey)
+      && q.queryKey[0] === 'detalle-propiedad'
+      && q.queryKey[1] === id,
+  })
+
+  queryClient.invalidateQueries({
+    predicate: (q) => Array.isArray(q.queryKey) && LISTAS_PROPIEDADES.has(String(q.queryKey[0])),
+    refetchType: 'none',
+  })
+}
+
+// Y publicar una propiedad tiene que hacerla aparecer, por lo mismo: las tres
+// pantallas de alta (admin, aliado y la de aliado dentro del feed) guardaban en
+// el servidor y se regresaban al catalogo, que seguia siendo la lista de hace
+// un rato. La propiedad recien publicada no salia hasta que la lista cumplia
+// sus 5 minutos, y la recarga dura del navegador no la traia porque el cache
+// vive en localStorage.
+//
+// Aqui si se pide de verdad: la propiedad nueva no se puede "insertar a mano"
+// en el cache porque la lista trae campos que arma el servidor (la agencia, la
+// primera foto, el conteo de publicadores) y el orden va mezclado.
+export function refrescarPropiedades(): void {
+  queryClient.invalidateQueries({
+    predicate: (q) => Array.isArray(q.queryKey) && LISTAS_PROPIEDADES.has(String(q.queryKey[0])),
+  })
 }

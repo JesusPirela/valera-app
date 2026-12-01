@@ -17,6 +17,7 @@ import { useColors } from '../../lib/ThemeContext'
 import { ThumbImage } from '../../components/ThumbImage'
 import { useSupervisorBlock } from '../../hooks/useSupervisorBlock'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
+import { olvidarPropiedad, refrescarPropiedades } from '../../lib/queryClient'
 
 type InvProp = {
   id: string
@@ -102,6 +103,9 @@ export default function Inventario() {
         .eq('id', p.id)
       if (error) { Alert.alert('Error', `No se pudo publicar: ${error.message}`); return }
       setItems((prev) => prev.filter((x) => x.id !== p.id))
+      // Ahora si sale en el catalogo: hay que pedir la lista de nuevo,
+      // porque la que esta en pantalla viene del cache.
+      refrescarPropiedades()
     }
     const msg = `"${p.titulo}" pasará al catálogo y será visible para los prospectadores. ¿Continuar?`
     if (Platform.OS === 'web') { if (window.confirm(msg)) run() }
@@ -117,6 +121,7 @@ export default function Inventario() {
       const { error } = await supabase.from('propiedades').delete().eq('id', p.id)
       if (error) { Alert.alert('Error', `No se pudo borrar: ${error.message}`); return }
       setItems((prev) => prev.filter((x) => x.id !== p.id))
+      olvidarPropiedad(p.id)
     }
     const msg = `¿Eliminar "${p.titulo}" del inventario? Esta acción no se puede deshacer.`
     if (Platform.OS === 'web') { if (window.confirm(msg)) run() }

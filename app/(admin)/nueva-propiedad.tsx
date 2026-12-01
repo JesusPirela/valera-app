@@ -34,6 +34,7 @@ import ToggleSwitch from '../../components/ToggleSwitch'
 import { useSupervisorBlock } from '../../hooks/useSupervisorBlock'
 import CensorEditorModal from '../../components/CensorEditorModal'
 import { EstadoPropiedad } from '../../lib/estado-propiedad'
+import { refrescarPropiedades } from '../../lib/queryClient'
 
 function generarUUID(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -959,6 +960,9 @@ export default function NuevaPropiedad() {
       setCreadaId(propiedadId)
       // Regresar solo a la lista tras guardar (como pidió el usuario).
       setTimeout(() => {
+        // El catalogo al que se regresa es la lista cacheada: sin esto la
+        // propiedad recien publicada no sale hasta pasados 5 minutos.
+        refrescarPropiedades()
         router.canGoBack() ? router.back() : router.replace('/(admin)/propiedades')
       }, 1500)
     } catch (err: any) {

@@ -21,6 +21,7 @@ import { opcionesConteo } from '../../lib/conteos'
 import { extraerLinkMaps } from '../../lib/maps-link'
 import { ubicacionDesdeLink } from '../../lib/maps-resolver'
 import { COLONIAS } from '../../lib/colonias'
+import { refrescarPropiedades } from '../../lib/queryClient'
 
 const RECAMARAS_RANGO = [0, 10] as const
 const BANOS_RANGO = [0, 10] as const
@@ -306,6 +307,9 @@ export default function AliadoNuevaPropiedadProspectador() {
 
       queryClient.invalidateQueries({ queryKey: ['prospectador-propiedades'] })
       alerta('✓ Propiedad publicada')
+      // Sin esto se regresa al catalogo y la propiedad recien publicada
+      // no esta: lo que se ve es la lista cacheada de hace un rato.
+      refrescarPropiedades()
       router.replace('/(prospectador)/propiedades')
     } catch (e: any) {
       alerta('Error: ' + (e?.message ?? 'No se pudo guardar.'))
