@@ -595,11 +595,12 @@ function VistaCalendario({ citasPorDia, onAbrir, c }: {
   const infoDia = (clave: string) => citasPorDia[clave] ?? []
 
   return (
-    <View style={{ flex: 1, padding: 14 }}>
+    <View style={{ flex: 1, padding: 14, alignItems: 'center' }}>
+      <View style={{ width: '100%', maxWidth: 440 }}>
       <View style={cal.navRow}>
-        <TouchableOpacity onPress={() => mover(-1)} style={cal.navBtn}><Text style={cal.navTxt}>‹</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => mover(-1)} style={[cal.navBtn, { backgroundColor: c.card, borderColor: c.border }]}><Text style={cal.navTxt}>‹</Text></TouchableOpacity>
         <Text style={[cal.mesTxt, { color: c.text }]}>{MESES_LARGOS[m]} {y}</Text>
-        <TouchableOpacity onPress={() => mover(1)} style={cal.navBtn}><Text style={cal.navTxt}>›</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => mover(1)} style={[cal.navBtn, { backgroundColor: c.card, borderColor: c.border }]}><Text style={cal.navTxt}>›</Text></TouchableOpacity>
       </View>
 
       <View style={[cal.grid, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -620,8 +621,12 @@ function VistaCalendario({ citasPorDia, onAbrir, c }: {
                 activeOpacity={tieneCitas ? 0.6 : 1}
                 onPress={() => { if (tieneCitas) setDiaAbierto(clave) }}
               >
-                <View style={[cal.diaWrap, esHoy && { borderWidth: 1.5, borderColor: '#5e35b1' }]}>
-                  <Text style={{ color: esHoy ? '#5e35b1' : c.text, fontWeight: esHoy ? '800' : '500', fontSize: 13 }}>{dd}</Text>
+                <View style={[
+                  cal.diaWrap,
+                  esHoy && { backgroundColor: '#5e35b1' },
+                  !esHoy && tieneCitas && { backgroundColor: c.border },
+                ]}>
+                  <Text style={{ color: esHoy ? '#fff' : c.text, fontWeight: esHoy || tieneCitas ? '800' : '500', fontSize: 14 }}>{dd}</Text>
                 </View>
                 {tieneCitas && (
                   <View style={cal.puntos}>
@@ -668,6 +673,7 @@ function VistaCalendario({ citasPorDia, onAbrir, c }: {
       <Text style={[cal.hint, { color: c.textMute }]}>
         {esWeb ? 'Pasa el mouse sobre un día con punto para ver sus citas, o tócalo para abrirlas.' : 'Toca un día con punto para ver sus citas.'}
       </Text>
+      </View>
 
       {/* Mobile / clic: lista de las citas de ese día */}
       <Modal visible={!!diaAbierto} transparent animationType="fade" onRequestClose={() => setDiaAbierto(null)}>
@@ -709,19 +715,22 @@ function VistaCalendario({ citasPorDia, onAbrir, c }: {
 }
 
 const cal = StyleSheet.create({
-  navRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  navBtn: { paddingHorizontal: 10, paddingVertical: 2 },
-  navTxt: { fontSize: 26, color: '#5e35b1', fontWeight: '800' },
-  mesTxt: { fontSize: 16, fontWeight: '800', flex: 1, textAlign: 'center' },
-  grid: { borderWidth: 1, borderRadius: 14, padding: 8, width: '100%' },
-  dow: { flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '700', paddingVertical: 4 },
+  navRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14, justifyContent: 'center' },
+  navBtn: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  navTxt: { fontSize: 20, color: '#5e35b1', fontWeight: '800' },
+  mesTxt: { fontSize: 17, fontWeight: '900', minWidth: 150, textAlign: 'center' },
+  grid: {
+    borderWidth: 1, borderRadius: 18, padding: 10, width: '100%',
+    ...Platform.select({ web: { boxShadow: '0 2px 14px rgba(0,0,0,0.08)' } as any, default: { elevation: 1 } }),
+  },
+  dow: { flex: 1, textAlign: 'center', fontSize: 11.5, fontWeight: '800', paddingVertical: 6, textTransform: 'uppercase', letterSpacing: 0.4 },
   celdaWrap: { width: `${100 / 7}%` },
-  cellBlank: { width: `${100 / 7}%`, height: 58 },
-  cell: { width: '100%', height: 58, alignItems: 'center', paddingTop: 5 },
-  diaWrap: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  puntos: { flexDirection: 'row', gap: 2, marginTop: 3, height: 6 },
-  punto: { width: 5, height: 5, borderRadius: 3 },
-  hint: { fontSize: 11.5, marginTop: 10, textAlign: 'center' },
+  cellBlank: { width: `${100 / 7}%`, height: 54 },
+  cell: { width: '100%', height: 54, alignItems: 'center', paddingTop: 4 },
+  diaWrap: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  puntos: { flexDirection: 'row', gap: 3, marginTop: 4, height: 8, alignItems: 'center' },
+  punto: { width: 7, height: 7, borderRadius: 3.5 },
+  hint: { fontSize: 11.5, marginTop: 12, textAlign: 'center', lineHeight: 16 },
   filaCita: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#80808033' },
   filaDot: { width: 8, height: 8, borderRadius: 4 },
   filaNombre: { fontSize: 14.5, fontWeight: '700' },
