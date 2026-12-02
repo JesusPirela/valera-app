@@ -60,10 +60,14 @@ export default function SelectorEtapa({
       {/* ── El botón, hecho para ir sobre el encabezado de color ──
           Era un chip chico con una flechita y se leía como etiqueta, no como
           algo que se toca: en un celular nadie adivinaba que ahí se cambia el
-          estado. Ahora lleva las tres señas de un control: un rótulo que dice
-          QUÉ es, borde visible, y la flecha dentro de su propio círculo. Y
-          mide 48 px de alto, que es el mínimo que Apple y Google piden para
-          algo que se toca con el dedo.
+          estado. Se arregla con la FORMA, no escribiendo "toca aquí": borde
+          claro, sombra que lo despega del encabezado, y la flecha dentro de su
+          propio círculo. Las tres cosas juntas son lo que hace que algo se lea
+          como botón. El rótulo "ESTADO" se queda porque dice QUÉ es, que es
+          otra cosa; sin él, "Por perfilar" suelto no se entiende.
+
+          Mide 48 px de alto, el mínimo que Apple y Google piden para algo que
+          se toca con el dedo.
 
           Velo NEGRO y no blanco: medido sobre el ámbar (#a07020, el estado más
           claro de los once), un fondo blanco translúcido dejaba el texto en
@@ -79,16 +83,20 @@ export default function SelectorEtapa({
           flexDirection: 'row', alignItems: 'center', gap: 10,
           alignSelf: 'center', minHeight: 48,
           backgroundColor: 'rgba(0,0,0,0.28)',
-          borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.55)',
-          borderRadius: 13, paddingLeft: 12, paddingRight: sePuede ? 7 : 12, paddingVertical: 6,
+          borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.72)',
+          borderRadius: 13, paddingLeft: 13, paddingRight: sePuede ? 7 : 13, paddingVertical: 6,
+          // La sombra es la otra mitad del truco: lo despega del encabezado y
+          // deja de parecer una mancha pintada encima.
+          shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 7,
+          shadowOffset: { width: 0, height: 3 }, elevation: 4,
         }}
       >
         <View style={{ flexShrink: 1 }}>
           <Text style={{
             color: '#fff', fontSize: 9.5, fontWeight: '800',
-            letterSpacing: 0.7, opacity: 0.9, marginBottom: 1,
+            letterSpacing: 0.9, opacity: 0.9, marginBottom: 1,
           }}>
-            ESTADO · TOCA PARA CAMBIAR
+            ESTADO
           </Text>
           <Text style={{ color: '#fff', fontSize: 15, fontWeight: '800' }} numberOfLines={1}>
             {actual.label}
@@ -96,11 +104,14 @@ export default function SelectorEtapa({
         </View>
         {sePuede ? (
           <View style={{
-            width: 26, height: 26, borderRadius: 13,
-            backgroundColor: 'rgba(255,255,255,0.28)',
+            width: 28, height: 28, borderRadius: 14,
+            backgroundColor: 'rgba(255,255,255,0.92)',
             alignItems: 'center', justifyContent: 'center',
           }}>
-            <Ionicons name="chevron-down" size={16} color="#fff" />
+            {/* El círculo va casi blanco y la flecha del color del estado: un
+                contraste invertido se lee como "aquí se abre algo", que es lo
+                que hay que decir sin palabras. */}
+            <Ionicons name="chevron-down" size={17} color={actual.color} />
           </View>
         ) : null}
       </TouchableOpacity>
