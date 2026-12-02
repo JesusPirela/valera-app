@@ -1,31 +1,38 @@
-// El estado de seguimiento de un cliente: un botón grande que se toca y se
-// cambia ahí mismo.
+// El estado de seguimiento de un cliente: un chip que se toca y se cambia.
 //
-// Antes fue una fila de chips numerados (parecía línea del tiempo) y después
-// un embudo que se iba cerrando. Ninguno gustó, y el motivo es el mismo: las
-// dos enseñaban todos los estados a la vez, cuando lo único que importa de un
-// cliente es en cuál está. Los otros son ruido hasta que lo vas a mover.
+// Historia corta, porque explica por qué quedó así: primero fue una fila de
+// chips numerados (parecía línea del tiempo), después un embudo que se iba
+// cerrando, después un botón enorme con el número de etapa, y al final ese
+// botón enorme vivía al fondo de la ficha repitiendo un color que el
+// encabezado ya estaba mostrando.
 //
-// SIN NÚMEROS, a propósito. Antes el botón decía "2" en un círculo y "2 de 10"
-// debajo, y la lista numeraba del 1 al 10. Eso hacía pensar que es un proceso
-// por el que se avanza, y no lo es: un cliente no pasa "del 2 al 3", está en
-// uno y ya. Ahora lo único que distingue un estado de otro es su COLOR.
+// Ahora es un chip chico que va DENTRO del encabezado, a la izquierda del
+// nombre. El encabezado ya está pintado del color del estado, así que el
+// estado ya se está diciendo; el chip solo lo pone en palabras y deja
+// cambiarlo.
+//
+// SIN NÚMEROS Y SIN PUNTOS. El número hacía pensar que es un proceso de diez
+// pasos por el que se avanza, y no lo es: un cliente está en un estado y ya.
+// Los puntos de color que los sustituyeron tampoco aportaban, porque la lista
+// ya pinta cada opción de su color. Lo único que distingue un estado de otro
+// es el COLOR.
 import { useState } from 'react'
-import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { View, Text, TouchableOpacity, ActivityIndicator, Modal, ScrollView } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useColors } from '../lib/ThemeContext'
+import { legibleSobre } from '../lib/color'
 
 type Estado = { label: string; color: string; bg: string }
 
 export default function SelectorEtapa({
   etapas, estados, valor, onCambiar, deshabilitado = false,
 }: {
-  /** Las etapas en orden. */
+  /** Los estados, en el orden en que se listan. No es un orden a recorrer. */
   etapas: string[]
   /** Clave → etiqueta y color. */
   estados: Record<string, Estado>
   valor: string | null | undefined
-  /** Si se pasa, el botón abre la lista y cambia la etapa. */
+  /** Si se pasa, el chip abre la lista y cambia el estado. */
   onCambiar?: (etapa: string) => Promise<void> | void
   deshabilitado?: boolean
 }) {
@@ -34,7 +41,7 @@ export default function SelectorEtapa({
   const [guardando, setGuardando] = useState<string | null>(null)
 
   const info = (e: string | null | undefined): Estado =>
-    (e && estados[e]) || { label: e || 'Sin etapa', color: '#64748b', bg: '#f1f5f9' }
+    (e && estados[e]) || { label: e || 'Sin estado', color: '#1a6470', bg: '#e6eff1' }
 
   const actual = info(valor)
   const sePuede = !!onCambiar && !deshabilitado
@@ -49,109 +56,96 @@ export default function SelectorEtapa({
   }
 
   return (
-    <View>
-      {/* ── El botón grande ── */}
+    <>
+      {/* ── El chip, hecho para ir sobre el encabezado de color ──
+          Velo NEGRO y no blanco: medido sobre el ámbar (#a07020, el estado más
+          claro de los once), un fondo blanco translúcido dejaba el texto en
+          3.1:1. Con el negro al 22% el blanco mide 6.46:1. */}
       <TouchableOpacity
-        activeOpacity={sePuede ? 0.85 : 1}
-        onPress={() => sePuede && setAbierto(v => !v)}
+        activeOpacity={sePuede ? 0.75 : 1}
+        onPress={() => sePuede && setAbierto(true)}
+        disabled={!sePuede}
+        accessibilityRole="button"
+        accessibilityLabel={`Estado de seguimiento: ${actual.label}${sePuede ? '. Toca para cambiarlo' : ''}`}
         style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 14,
-          borderRadius: 16,
-          paddingVertical: 18,
-          paddingHorizontal: 18,
-          backgroundColor: actual.color,
-          // Un realce suave para que se lea como botón y no como etiqueta.
-          shadowColor: actual.color,
-          shadowOpacity: 0.35,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 5 },
-          elevation: 4,
+          flexDirection: 'row', alignItems: 'center', gap: 5,
+          alignSelf: 'flex-start',
+          backgroundColor: 'rgba(0,0,0,0.22)',
+          borderRadius: 11, paddingHorizontal: 10, paddingVertical: 5,
         }}
       >
-        {/* Antes aquí iba el número de la etapa. Ahora es solo una marca: el
-            color ya dice cuál es, el número sobraba y además mentía diciendo
-            que había un orden que recorrer. */}
-        <View style={{
-          width: 46, height: 46, borderRadius: 23,
-          backgroundColor: 'rgba(255,255,255,0.22)',
-          alignItems: 'center', justifyContent: 'center',
-        }}>
-          <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: '#fff' }} />
-        </View>
-
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 1, color: 'rgba(255,255,255,0.8)' }}>
-            ESTADO DE SEGUIMIENTO
-          </Text>
-          <Text style={{ fontSize: 20, fontWeight: '900', color: '#fff', marginTop: 2 }} numberOfLines={1}>
-            {actual.label}
-          </Text>
-          {sePuede ? (
-            <Text style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.75)', marginTop: 2 }}>
-              toca para cambiarlo
-            </Text>
-          ) : null}
-        </View>
-
-        {sePuede ? (
-          <Ionicons name={abierto ? 'chevron-up' : 'chevron-down'} size={22} color="rgba(255,255,255,0.9)" />
-        ) : null}
+        <Text style={{ color: '#fff', fontSize: 12.5, fontWeight: '800' }} numberOfLines={1}>
+          {actual.label}
+        </Text>
+        {sePuede ? <Ionicons name="chevron-down" size={13} color="#fff" /> : null}
       </TouchableOpacity>
 
-      {/* ── Las demás, solo cuando se piden ── */}
-      {abierto ? (
-        <View style={{
-          marginTop: 10, borderRadius: 14, borderWidth: 1,
-          borderColor: c.border, backgroundColor: c.card, overflow: 'hidden',
-        }}>
-          {etapas.map((e, i) => {
-            const it = info(e)
-            const esta = e === valor
-            const cargando = guardando === e
-            return (
-              <TouchableOpacity
-                key={e}
-                activeOpacity={0.7}
-                disabled={!!guardando}
-                onPress={() => elegir(e)}
-                style={{
-                  flexDirection: 'row', alignItems: 'center', gap: 11,
-                  paddingVertical: 13, paddingHorizontal: 14,
-                  borderTopWidth: i === 0 ? 0 : 1, borderTopColor: c.divider,
-                  backgroundColor: esta ? it.color + '1f' : 'transparent',
-                  opacity: guardando && !cargando ? 0.45 : 1,
-                }}
-              >
-                {/* Punto de color, no número: la lista no es un orden a seguir. */}
-                <View style={{
-                  width: 26, height: 26, borderRadius: 13,
-                  alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: esta ? it.color : it.color + '26',
-                }}>
-                  <View style={{
-                    width: 10, height: 10, borderRadius: 5,
-                    backgroundColor: esta ? '#fff' : it.color,
-                  }} />
-                </View>
-                <Text style={{
-                  flex: 1, fontSize: 14.5,
-                  fontWeight: esta ? '800' : '600',
-                  color: esta ? it.color : c.text,
-                }} numberOfLines={1}>
-                  {it.label}
-                </Text>
-                {cargando
-                  ? <ActivityIndicator size="small" color={it.color} />
-                  : esta
-                    ? <Ionicons name="checkmark-circle" size={19} color={it.color} />
-                    : null}
-              </TouchableOpacity>
-            )
-          })}
+      {/* ── La lista, en un cuadro ──
+          En un cuadro y no colgando del chip: el chip vive dentro del
+          encabezado y una lista desplegada ahí se recortaría contra el borde.
+          Además es como se edita ya todo lo demás de la ficha. */}
+      <Modal visible={abierto} transparent animationType="fade" onRequestClose={() => setAbierto(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 22 }}>
+          <View style={{
+            width: '100%', maxWidth: 430, alignSelf: 'center',
+            borderRadius: 18, padding: 18, backgroundColor: c.card,
+          }}>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: c.text, marginBottom: 10 }}>
+              Estado de seguimiento
+            </Text>
+
+            <ScrollView style={{ maxHeight: 400 }}>
+              {etapas.map((e, i) => {
+                const it = info(e)
+                const esta = e === valor
+                const cargando = guardando === e
+                // Los once colores se eligieron para fondo blanco; sobre la
+                // tarjeta oscura hay que subirles el brillo o no se leen.
+                // legibleSobre() lo calcula: 4.5:1 para el texto y 3:1 para la
+                // barra, que es un elemento gráfico y no texto.
+                const tinta = legibleSobre(it.color, c.card, 4.5)
+                const barra = legibleSobre(it.color, c.card, 3)
+                return (
+                  <TouchableOpacity
+                    key={e}
+                    activeOpacity={0.7}
+                    disabled={!!guardando}
+                    onPress={() => elegir(e)}
+                    style={{
+                      flexDirection: 'row', alignItems: 'center', gap: 11,
+                      paddingVertical: 12, paddingRight: 12,
+                      borderTopWidth: i === 0 ? 0 : 1, borderTopColor: c.divider,
+                      opacity: guardando && !cargando ? 0.45 : 1,
+                    }}
+                  >
+                    {/* Solo el color: una barra. Ni número ni punto. */}
+                    <View style={{ width: 5, height: 24, borderRadius: 3, backgroundColor: barra }} />
+                    <Text
+                      style={{ flex: 1, fontSize: 15, fontWeight: esta ? '800' : '600', color: esta ? tinta : c.text }}
+                      numberOfLines={1}
+                    >
+                      {it.label}
+                    </Text>
+                    {cargando
+                      ? <ActivityIndicator size="small" color={tinta} />
+                      : esta
+                        ? <Ionicons name="checkmark-circle" size={19} color={tinta} />
+                        : null}
+                  </TouchableOpacity>
+                )
+              })}
+            </ScrollView>
+
+            <TouchableOpacity
+              style={{ alignItems: 'center', paddingVertical: 12, marginTop: 4 }}
+              onPress={() => setAbierto(false)}
+              disabled={!!guardando}
+            >
+              <Text style={{ fontSize: 15, fontWeight: '800', color: c.textSub }}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      ) : null}
-    </View>
+      </Modal>
+    </>
   )
 }

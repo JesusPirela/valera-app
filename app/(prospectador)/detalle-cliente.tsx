@@ -128,9 +128,6 @@ function formatFechaHora(fechaISO: string) {
   })
 }
 
-function iniciales(nombre: string) {
-  return nombre.split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')
-}
 
 
 // ── SectionTitle ─────────────────────────────────────────
@@ -892,7 +889,6 @@ export default function DetalleCliente() {
   const info = ESTADOS[cliente.estado] ?? { label: cliente.estado, color: '#1a6470', bg: '#e6eff1' }
   const recPendientes = recordatorios.filter((r) => !r.completado)
   const recCompletados = recordatorios.filter((r) => r.completado)
-  const initials = iniciales(cliente.nombre)
   const waDefault = `Hola ${cliente.nombre}, soy tu asesor de Valera Real Estate. Te contacto para dar seguimiento a tu búsqueda de propiedad. ¿Tienes un momento para platicar?`
 
   return (
@@ -903,46 +899,24 @@ export default function DetalleCliente() {
       )}
 
       {/* ── Encabezado ────────────────────────────────── */}
-      {/* Antes era un bloque de unos 300 px: avatar de 92, el nombre centrado
-          debajo, la píldora del estado y una franja de tres contadores. Ocupaba
-          una pantalla de celular entera para decir un nombre. Ahora es UNA fila
-          de ~80 px y lo demás pasó a la segunda línea, que se acomoda sola si
-          no cabe. Los contadores siguen aquí porque son lo único del bloque que
-          no se repetía más abajo. */}
+      {/* El estado de seguimiento vive AQUÍ, no en un bloque aparte al fondo.
+          Ese bloque repetía el color que este encabezado ya está pintando y
+          obligaba a bajar para cambiar algo que se mira aquí arriba.
+
+          Dos renglones y no uno: con el estado a la izquierda y "Editar" a la
+          derecha, en un celular al nombre le quedaban unos 150 px y se cortaba
+          a media palabra. Así el nombre tiene todo el ancho y queda centrado
+          de verdad. */}
       <View style={[styles.hero, { backgroundColor: info.color }]}>
         <View style={styles.heroFila}>
-          <View style={styles.heroAvatar}>
-            <Text style={styles.heroAvatarText}>{initials}</Text>
-          </View>
-
-          <View style={styles.heroCentro}>
-            <Text style={styles.heroNombre} numberOfLines={1}>{cliente.nombre}</Text>
-            {/* Franja oscura detrás: medido, el blanco al 82% sobre el ámbar
-                (#a07020, el más claro de los once estados) da 3.5:1 y reprueba.
-                Con este velo negro al 22% el mismo blanco mide 6.4:1. */}
-            <View style={styles.heroMeta}>
-              <View style={styles.heroPunto} />
-              <Text style={styles.heroMetaFuerte} numberOfLines={1}>{info.label}</Text>
-              {cliente.empresa ? (
-                <Text style={styles.heroMetaTxt} numberOfLines={1}>· {cliente.empresa}</Text>
-              ) : null}
-              <Text style={styles.heroMetaTxt}>
-                · {interacciones.length} {interacciones.length === 1 ? 'actividad' : 'actividades'}
-              </Text>
-              {recPendientes.length > 0 ? (
-                <Text style={styles.heroMetaTxt}>
-                  · {recPendientes.length} {recPendientes.length === 1 ? 'pendiente' : 'pendientes'}
-                </Text>
-              ) : null}
-              {cliente.recibido_de_nombre ? (
-                <Text style={styles.heroMetaTxt} numberOfLines={1}>· 📥 era de {cliente.recibido_de_nombre}</Text>
-              ) : null}
-              {cliente.donado_por_nombre ? (
-                <Text style={styles.heroMetaTxt} numberOfLines={1}>· 🎁 donado por {cliente.donado_por_nombre}</Text>
-              ) : null}
-            </View>
-          </View>
-
+          <SelectorEtapa
+            etapas={ETAPAS_CLIENTE}
+            estados={ESTADOS}
+            valor={cliente.estado}
+            deshabilitado={soloLectura}
+            onCambiar={cambiarEtapa}
+          />
+          <View style={{ flex: 1 }} />
           {!soloLectura && (
             <TouchableOpacity
               style={styles.heroEditBtn}
@@ -953,6 +927,26 @@ export default function DetalleCliente() {
               <Text style={styles.heroEditText}>Editar</Text>
             </TouchableOpacity>
           )}
+        </View>
+
+        <Text style={styles.heroNombre} numberOfLines={2}>{cliente.nombre}</Text>
+
+        <View style={styles.heroMeta}>
+          {cliente.empresa ? <Text style={styles.heroMetaTxt} numberOfLines={1}>{cliente.empresa}</Text> : null}
+          <Text style={styles.heroMetaTxt}>
+            {interacciones.length} {interacciones.length === 1 ? 'actividad' : 'actividades'}
+          </Text>
+          {recPendientes.length > 0 ? (
+            <Text style={styles.heroMetaTxt}>
+              · {recPendientes.length} {recPendientes.length === 1 ? 'pendiente' : 'pendientes'}
+            </Text>
+          ) : null}
+          {cliente.recibido_de_nombre ? (
+            <Text style={styles.heroMetaTxt} numberOfLines={1}>· 📥 era de {cliente.recibido_de_nombre}</Text>
+          ) : null}
+          {cliente.donado_por_nombre ? (
+            <Text style={styles.heroMetaTxt} numberOfLines={1}>· 🎁 donado por {cliente.donado_por_nombre}</Text>
+          ) : null}
         </View>
       </View>
 
@@ -1093,19 +1087,6 @@ export default function DetalleCliente() {
             {cliente.notas || (soloLectura ? 'Sin notas.' : 'Toca para escribir una nota…')}
           </Text>
         </TouchableOpacity>
-      </View>
-
-      {/* ── Estado de seguimiento ─────────────────────── */}
-      {/* Sin título de sección: el botón ya lo dice dentro, y repetirlo encima
-          solo robaba espacio. */}
-      <View style={styles.section}>
-        <SelectorEtapa
-          etapas={ETAPAS_CLIENTE}
-          estados={ESTADOS}
-          valor={cliente.estado}
-          deshabilitado={soloLectura}
-          onCambiar={cambiarEtapa}
-        />
       </View>
 
       {/* ── Mensajes rápidos ─────────────────────────── */}
@@ -1756,48 +1737,43 @@ const styles = StyleSheet.create({
 
   // Hero
   hero: {
-    paddingTop: 14,
+    paddingTop: 12,
     paddingBottom: 14,
     paddingHorizontal: 16,
     borderBottomLeftRadius: 20,
     borderBottomRightRadius: 20,
   },
-  heroFila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  heroCentro: { flex: 1, minWidth: 0, gap: 5 },
+  heroFila: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   roBanner: { backgroundColor: '#1a6470', paddingVertical: 9, paddingHorizontal: 14, alignItems: 'center' },
   roBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
   // Velo NEGRO y no blanco. Medido sobre el ámbar, el fondo blanco al 20% que
   // traía dejaba el texto en 3.07:1, por debajo del 4.5:1 que WCAG pide a este
   // tamaño. Aclarar el fondo sobre un color ya claro es justo lo contrario de
-  // lo que hace falta. Con el negro al 22% mide 6.4:1.
+  // lo que hace falta. Con el negro al 22% mide 6.46:1.
   heroEditBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 5,
     backgroundColor: 'rgba(0,0,0,0.22)', borderRadius: 20,
-    paddingHorizontal: 12, paddingVertical: 7,
+    paddingHorizontal: 12, paddingVertical: 6,
   },
   heroEditText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  heroAvatar: {
-    width: 48, height: 48, borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)',
-    alignItems: 'center', justifyContent: 'center',
+  // 20 px y en negrita: a 18 el nombre dejaría de contar como "texto grande"
+  // para WCAG y le exigirían 4.5:1 en vez de 3:1. Sobre el ámbar, el más claro
+  // de los once estados, el blanco mide 4.34:1 — pasa como grande, no como
+  // normal. Y ya no hay avatar con iniciales: repetía la inicial del nombre
+  // que está justo al lado y descentraba la fila.
+  heroNombre: {
+    fontSize: 20, fontWeight: '800', color: '#fff',
+    textAlign: 'center', marginTop: 8,
   },
-  heroAvatarText: { fontSize: 17, fontWeight: '800', color: '#fff' },
-  // 19 y no 18: a 18 px en negrita el nombre deja de contar como "texto
-  // grande" para WCAG y entonces le exigirían 4.5:1 en vez de 3:1. Sobre el
-  // ámbar, el más claro de los once estados, el blanco da 4.35:1 — pasa como
-  // texto grande y no como texto normal.
-  heroNombre: { fontSize: 19, fontWeight: '800', color: '#fff' },
-  // `flexWrap`: en un celular angosto la segunda línea no cabe de un tirón, y
-  // sin esto el estado o los contadores se cortaban a la mitad.
+  // Lleva su propio velo oscuro, igual que el chip del estado. A 11.5 px
+  // WCAG pide 4.5:1 y el blanco a pelo sobre el ámbar da 4.34:1 — se queda
+  // corto. Con el velo mide 6.46:1.
   heroMeta: {
     flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
-    columnGap: 5, rowGap: 2, alignSelf: 'flex-start',
-    backgroundColor: 'rgba(0,0,0,0.22)',
-    borderRadius: 11, paddingHorizontal: 9, paddingVertical: 4,
+    justifyContent: 'center', columnGap: 5, rowGap: 2, marginTop: 6,
+    alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.22)',
+    borderRadius: 11, paddingHorizontal: 10, paddingVertical: 4,
   },
-  heroPunto: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff', marginRight: 1 },
-  heroMetaFuerte: { color: '#fff', fontSize: 11.5, fontWeight: '800' },
   heroMetaTxt: { color: '#fff', fontSize: 11.5, fontWeight: '600' },
 
   // Action buttons
