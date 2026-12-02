@@ -6,6 +6,7 @@ import {
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
+import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 import { useColors } from '../../lib/ThemeContext'
 import { ESTADOS } from '../(prospectador)/crm'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
@@ -96,6 +97,36 @@ function formatFechaHora(fechaISO: string) {
 }
 
 export default function AdminDetalleCliente() {
+  // ── Mover esta ficha a la cartera de propietarios ───────────────────────
+  //
+  // Los tres CRM son la misma tabla con banderas distintas: mover es cambiar
+  // campos, asi que la ficha conserva notas, historial y citas.
+  const [moviendoAProp, setMoviendoAProp] = useState(false)
+
+  function avisarMover(mensaje: string) {
+    if (Platform.OS === 'web') window.alert(mensaje)
+    else Alert.alert('', mensaje)
+  }
+
+  async function moverAPropietarios(id: string, nombre: string, datos: DatosPropietario) {
+    // `select('id')` no es adorno: si la ficha no es tuya, la regla de la base
+    // filtra la actualizacion y NO devuelve error, devuelve cero filas. Sin
+    // esto no pasaba nada y tampoco avisaba.
+    const { data, error } = await supabase.from('clientes').update({
+      tipo_operacion: 'captacion',
+      prop_ubicacion: datos.prop_ubicacion,
+      prop_operacion: datos.prop_operacion,
+      propiedad_id: datos.propiedad_id,
+    }).eq('id', id).select('id')
+    setMoviendoAProp(false)
+    if (error) { avisarMover('No fue posible mover la ficha: ' + error.message); return }
+    if (!data || data.length === 0) {
+      avisarMover('No se movió nada. Esta ficha es de otra persona y solo quien la lleva puede moverla.')
+      return
+    }
+    avisarMover(`${nombre || 'La ficha'} pasó a la cartera de propietarios.`)
+    router.replace('/(admin)/propietarios' as any)
+  }
   const c = useColors()
   const { id } = useLocalSearchParams<{ id: string }>()
 
@@ -291,6 +322,12 @@ export default function AdminDetalleCliente() {
             <Ionicons name="call-outline" size={14} color="#1a6470" />
             <Text style={styles.qaCallText}>Llamar</Text>
           </TouchableOpacity>
+          {cliente.tipo_operacion !== 'captacion' && (
+            <TouchableOpacity style={styles.qaProp} onPress={() => setMoviendoAProp(true)}>
+              <Ionicons name="home-outline" size={14} color="#8a5a1f" />
+              <Text style={styles.qaPropText}>A propietarios</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -627,6 +664,19 @@ export default function AdminDetalleCliente() {
       )}
 
       <View style={{ height: 40 }} />
+
+      {/* Mover esta ficha a la cartera de propietarios. */}
+      {moviendoAProp ? (
+        <PropietarioForm
+          titulo="Mover a la cartera de propietarios"
+          inicial={{ nombre: cliente.nombre ?? '', telefono: cliente.telefono ?? '' }}
+          /* El nombre y el teléfono ya están en la ficha: si hay que
+             corregirlos, se hace editando al cliente. */
+          bloquearPersona
+          onCerrar={() => setMoviendoAProp(false)}
+          onGuardar={(datos) => moverAPropietarios(cliente.id, cliente.nombre, datos)}
+        />
+      ) : null}
     </ScrollView>
   )
 }
@@ -656,6 +706,10 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#cde8ed',
   },
   qaCallText: { fontSize: 12, fontWeight: '700', color: '#1a6470' },
+  qaProp: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderColor: '#d9c3a0',
+            backgroundColor: '#f6efe4', borderRadius: 9, paddingHorizontal: 10, paddingVertical: 7 },
+  // Medido sobre #f6efe4: 5.1:1.
+  qaPropText: { fontSize: 12, fontWeight: '700', color: '#7a4f16' },
 
   readonlyBanner: {
     backgroundColor: '#fff8e1', borderRadius: 10,

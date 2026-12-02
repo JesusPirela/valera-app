@@ -5,6 +5,7 @@ import {
 } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { supabase } from '../../lib/supabase'
+import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 import DateTimePicker from '../../components/SelectorFechaHora'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
@@ -743,6 +744,39 @@ export default function DetalleCliente() {
     else Alert.alert('¡Donado!', ok, [{ text: 'OK', onPress: volver }])
   }
 
+  // ── Mover esta ficha a la cartera de propietarios ───────────────────────
+  //
+  // Los tres CRM son la misma tabla con banderas distintas, asi que mover es
+  // cambiar campos: la ficha conserva sus notas, su historial y sus citas.
+  const [moviendo, setMoviendo] = useState(false)
+  const puedeMover = userRole === 'gerente' || userRole === 'admin'
+
+  function avisarMover(mensaje: string) {
+    if (Platform.OS === 'web') window.alert(mensaje)
+    else Alert.alert('', mensaje)
+  }
+
+  async function moverAPropietarios(datos: DatosPropietario) {
+    if (!cliente) return
+    // `select('id')` no es adorno: si la ficha no es tuya, la regla de la
+    // base filtra la actualizacion y NO devuelve error, devuelve cero filas.
+    // Sin esto no pasaba nada y tampoco avisaba.
+    const { data, error } = await supabase.from('clientes').update({
+      tipo_operacion: 'captacion',
+      prop_ubicacion: datos.prop_ubicacion,
+      prop_operacion: datos.prop_operacion,
+      propiedad_id: datos.propiedad_id,
+    }).eq('id', cliente.id).select('id')
+    setMoviendo(false)
+    if (error) { avisarMover('No fue posible mover la ficha: ' + error.message); return }
+    if (!data || data.length === 0) {
+      avisarMover('No se movió nada. Esta ficha es de otra persona y solo quien la lleva puede moverla.')
+      return
+    }
+    avisarMover(`${cliente.nombre || 'La ficha'} pasó a la cartera de propietarios.`)
+    router.replace('/(admin)/propietarios' as any)
+  }
+
   function abrirWhatsApp(msg: string) {
     if (!cliente) return
     let phone = cliente.telefono.replace(/\D/g, '')
@@ -877,6 +911,15 @@ export default function DetalleCliente() {
             <Text style={styles.actionBtnTxt} numberOfLines={1}>
               {citaPendiente ? 'Reagendar' : 'Agendar cita'}
             </Text>
+          </TouchableOpacity>
+        )}
+        {puedeMover && !soloLectura && cliente.tipo_operacion !== 'captacion' && (
+          <TouchableOpacity
+            style={[styles.actionBtn, { backgroundColor: '#8a5a1f' }]}
+            onPress={() => setMoviendo(true)}
+          >
+            <Ionicons name="home-outline" size={20} color="#fff" />
+            <Text style={styles.actionBtnTxt} numberOfLines={1}>A propietarios</Text>
           </TouchableOpacity>
         )}
         {puedeEnviarClienteAChatbot(userRole) && (
@@ -1502,6 +1545,19 @@ export default function DetalleCliente() {
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      {/* Mover esta ficha a la cartera de propietarios. */}
+      {moviendo && cliente ? (
+        <PropietarioForm
+          titulo="Mover a la cartera de propietarios"
+          inicial={{ nombre: cliente.nombre ?? '', telefono: cliente.telefono ?? '' }}
+          /* El nombre y el teléfono ya están en la ficha: si hay que
+             corregirlos, se hace editando al cliente. */
+          bloquearPersona
+          onCerrar={() => setMoviendo(false)}
+          onGuardar={moverAPropietarios}
+        />
+      ) : null}
     </ScrollView>
   )
 }

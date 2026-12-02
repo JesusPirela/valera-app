@@ -751,33 +751,44 @@ export default function CRM() {
   const [aPropietario, setAPropietario] = useState<any | null>(null)
   const puedeMover = userRole === 'gerente' || userRole === 'admin'
 
+  function avisar(mensaje: string) {
+    if (Platform.OS === 'web') window.alert(mensaje)
+    else Alert.alert('', mensaje)
+  }
+
+  // `select('id')` no es adorno: si la ficha no es tuya, la regla de la base
+  // filtra la actualización y Supabase NO devuelve error — devuelve cero
+  // filas. Sin esto, mover a un cliente ajeno no hacía nada y no avisaba.
   async function moverAPropietarios(cliente: any, datos: DatosPropietario) {
-    const { error } = await supabase.from('clientes').update({
+    const { data, error } = await supabase.from('clientes').update({
       tipo_operacion: 'captacion',
       prop_ubicacion: datos.prop_ubicacion,
       prop_operacion: datos.prop_operacion,
       propiedad_id: datos.propiedad_id,
-    }).eq('id', cliente.id)
+    }).eq('id', cliente.id).select('id')
     setAPropietario(null)
-    if (error) {
-      const m = 'No fue posible mover la ficha: ' + error.message
-      Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
+    if (error) { avisar('No fue posible mover la ficha: ' + error.message); return }
+    if (!data || data.length === 0) {
+      avisar('No se movió nada. Esta ficha es de otra persona y solo quien la lleva puede moverla.')
       return
     }
     queryClient.invalidateQueries({ queryKey: ['clientes'] })
+    avisar(`${cliente.nombre || 'La ficha'} pasó a tu cartera de propietarios.`)
   }
 
   // Solo para fichas que SI vinieron de una campaña: a un cliente capturado a
   // mano no se le puede inventar un origen que nunca tuvo.
   async function moverALeads(cliente: any) {
-    const { error } = await supabase.from('clientes')
-      .update({ enviado_crm: false, enviado_crm_at: null }).eq('id', cliente.id)
-    if (error) {
-      const m = 'No fue posible mover la ficha: ' + error.message
-      Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
+    const { data, error } = await supabase.from('clientes')
+      .update({ enviado_crm: false, enviado_crm_at: null })
+      .eq('id', cliente.id).select('id')
+    if (error) { avisar('No fue posible mover la ficha: ' + error.message); return }
+    if (!data || data.length === 0) {
+      avisar('No se movió nada. Esta ficha es de otra persona y solo quien la lleva puede moverla.')
       return
     }
     queryClient.invalidateQueries({ queryKey: ['clientes'] })
+    avisar(`${cliente.nombre || 'La ficha'} regresó a la bandeja de leads de campaña.`)
   }
 
   function toggleVista() {
@@ -957,6 +968,12 @@ export default function CRM() {
           .from('clientes')
           .select('id, nombre, telefono, email, empresa, fuente_lead, estado, tipo_operacion, proximo_contacto, created_at, updated_at, nivel_interes, notas, zona_busqueda, presupuesto, tipo_credito, es_lead_campania, enviado_crm, responsable_id, donado_por_nombre, recibido_de_nombre, recordatorios(id, titulo, fecha_hora, completado)')
           .is('eliminado_at', null)
+          // Los tres CRM del gerente son conjuntos SEPARADOS: una ficha está
+          // en uno o en otro, nunca en dos. Un propietario vive en su cartera
+          // y un lead sin clasificar vive en su bandeja; si salieran también
+          // aquí, moverlos no se notaría y parecería que no pasó nada.
+          .or('tipo_operacion.is.null,tipo_operacion.neq.captacion')
+          .or('es_lead_campania.is.null,es_lead_campania.eq.false,enviado_crm.eq.true')
           // El 'id' como desempate hace el orden TOTAL: sin él, dos clientes con
           // el mismo updated_at pueden caer en dos páginas a la vez (duplicados
           // en la lista) o en ninguna (clientes que desaparecen).
@@ -1656,7 +1673,7 @@ export default function CRM() {
     { id: 'presupuesto', label: 'Presupuesto',    flex: 1.2, mw: 0, filterable: true },
     { id: 'fecha',       label: 'Prox. seguim.',  flex: 1.5, mw: 0, sortable: true },
     { id: 'notas',       label: 'Notas',          flex: 2.5, mw: 0 },
-    { id: 'acciones',    label: '',               flex: 0.3, mw: 0 },
+    { id: 'acciones',    label: '',               flex: 0.5, mw: 70 },
   ] : [
     { id: 'nombre',       label: 'Nombre',        flex: 0, mw: 130 },
     { id: 'telefono',    label: 'Teléfono',       flex: 0, mw: 124 },
@@ -1667,7 +1684,7 @@ export default function CRM() {
     { id: 'presupuesto', label: 'Presupuesto',    flex: 0, mw: 105, filterable: true },
     { id: 'fecha',       label: 'Prox. seguim.',  flex: 0, mw: 105, sortable: true },
     { id: 'notas',       label: 'Notas',          flex: 0, mw: 230 },
-    { id: 'acciones',    label: '',               flex: 0, mw: 44 },
+    { id: 'acciones',    label: '',               flex: 0, mw: 74 },
   ]
 
   function cStyle(col: TCol) {
@@ -2269,7 +2286,20 @@ export default function CRM() {
                       )
                     case 'acciones':
                       return (
-                        <View key={col.id} style={[s.excelTdCell, cs, { justifyContent: 'center', alignItems: 'center' }]}>
+                        <View key={col.id} style={[s.excelTdCell, cs, { justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 10 }]}>
+                          {/* Mover a la cartera de propietarios, también desde
+                              la tabla: quien trabaja en vista de Excel no
+                              deberia tener que cambiarse a la de tarjetas. */}
+                          {puedeMover && !soloLectura && (
+                            <TouchableOpacity
+                              onPress={() => setAPropietario(item)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              activeOpacity={0.6}
+                              accessibilityLabel={`Mover ${item.nombre} a la cartera de propietarios`}
+                            >
+                              <Ionicons name="home-outline" size={17} color="#8a5a1f" />
+                            </TouchableOpacity>
+                          )}
                           <TouchableOpacity
                             onPress={() => eliminarClienteTabla(item)}
                             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -2362,18 +2392,6 @@ export default function CRM() {
                     {!busqueda && !estadoFiltro && (
                       <Text style={s.emptySub}>Agrega tu primer lead con el botón "Nuevo lead"</Text>
                     )}
-
-      {aPropietario ? (
-        <PropietarioForm
-          titulo="Mover a la cartera de propietarios"
-          inicial={{ nombre: aPropietario.nombre ?? '', telefono: aPropietario.telefono ?? '' }}
-          /* El nombre y el teléfono ya están en la ficha: si hay que
-             corregirlos, se hace editando al cliente. */
-          bloquearPersona
-          onCerrar={() => setAPropietario(null)}
-          onGuardar={(datos) => moverAPropietarios(aPropietario, datos)}
-        />
-      ) : null}
                   </View>
                 )
             }
@@ -2805,6 +2823,19 @@ export default function CRM() {
           </View>
         </View>
       </Modal>
+
+      {/* Mover esta ficha a la cartera de propietarios. */}
+      {aPropietario ? (
+        <PropietarioForm
+          titulo="Mover a la cartera de propietarios"
+          inicial={{ nombre: aPropietario.nombre ?? '', telefono: aPropietario.telefono ?? '' }}
+          /* El nombre y el teléfono ya están en la ficha: si hay que
+             corregirlos, se hace editando al cliente. */
+          bloquearPersona
+          onCerrar={() => setAPropietario(null)}
+          onGuardar={(datos) => moverAPropietarios(aPropietario, datos)}
+        />
+      ) : null}
     </>
   )
 }
