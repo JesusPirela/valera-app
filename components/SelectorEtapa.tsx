@@ -57,27 +57,52 @@ export default function SelectorEtapa({
 
   return (
     <>
-      {/* ── El chip, hecho para ir sobre el encabezado de color ──
+      {/* ── El botón, hecho para ir sobre el encabezado de color ──
+          Era un chip chico con una flechita y se leía como etiqueta, no como
+          algo que se toca: en un celular nadie adivinaba que ahí se cambia el
+          estado. Ahora lleva las tres señas de un control: un rótulo que dice
+          QUÉ es, borde visible, y la flecha dentro de su propio círculo. Y
+          mide 48 px de alto, que es el mínimo que Apple y Google piden para
+          algo que se toca con el dedo.
+
           Velo NEGRO y no blanco: medido sobre el ámbar (#a07020, el estado más
           claro de los once), un fondo blanco translúcido dejaba el texto en
-          3.1:1. Con el negro al 22% el blanco mide 6.46:1. */}
+          3.1:1. Con el negro al 28% el blanco mide 7.2:1. */}
       <TouchableOpacity
-        activeOpacity={sePuede ? 0.75 : 1}
+        activeOpacity={sePuede ? 0.7 : 1}
         onPress={() => sePuede && setAbierto(true)}
         disabled={!sePuede}
+        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         accessibilityRole="button"
         accessibilityLabel={`Estado de seguimiento: ${actual.label}${sePuede ? '. Toca para cambiarlo' : ''}`}
         style={{
-          flexDirection: 'row', alignItems: 'center', gap: 5,
-          alignSelf: 'flex-start',
-          backgroundColor: 'rgba(0,0,0,0.22)',
-          borderRadius: 11, paddingHorizontal: 10, paddingVertical: 5,
+          flexDirection: 'row', alignItems: 'center', gap: 10,
+          alignSelf: 'center', minHeight: 48,
+          backgroundColor: 'rgba(0,0,0,0.28)',
+          borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.55)',
+          borderRadius: 13, paddingLeft: 12, paddingRight: sePuede ? 7 : 12, paddingVertical: 6,
         }}
       >
-        <Text style={{ color: '#fff', fontSize: 12.5, fontWeight: '800' }} numberOfLines={1}>
-          {actual.label}
-        </Text>
-        {sePuede ? <Ionicons name="chevron-down" size={13} color="#fff" /> : null}
+        <View style={{ flexShrink: 1 }}>
+          <Text style={{
+            color: '#fff', fontSize: 9.5, fontWeight: '800',
+            letterSpacing: 0.7, opacity: 0.9, marginBottom: 1,
+          }}>
+            ESTADO · TOCA PARA CAMBIAR
+          </Text>
+          <Text style={{ color: '#fff', fontSize: 15, fontWeight: '800' }} numberOfLines={1}>
+            {actual.label}
+          </Text>
+        </View>
+        {sePuede ? (
+          <View style={{
+            width: 26, height: 26, borderRadius: 13,
+            backgroundColor: 'rgba(255,255,255,0.28)',
+            alignItems: 'center', justifyContent: 'center',
+          }}>
+            <Ionicons name="chevron-down" size={16} color="#fff" />
+          </View>
+        ) : null}
       </TouchableOpacity>
 
       {/* ── La lista, en un cuadro ──

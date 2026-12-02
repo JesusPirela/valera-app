@@ -909,14 +909,6 @@ export default function DetalleCliente() {
           de verdad. */}
       <View style={[styles.hero, { backgroundColor: info.color }]}>
         <View style={styles.heroFila}>
-          <SelectorEtapa
-            etapas={ETAPAS_CLIENTE}
-            estados={ESTADOS}
-            valor={cliente.estado}
-            deshabilitado={soloLectura}
-            onCambiar={cambiarEtapa}
-          />
-          <View style={{ flex: 1 }} />
           {!soloLectura && (
             <TouchableOpacity
               style={styles.heroEditBtn}
@@ -931,22 +923,33 @@ export default function DetalleCliente() {
 
         <Text style={styles.heroNombre} numberOfLines={2}>{cliente.nombre}</Text>
 
-        <View style={styles.heroMeta}>
-          {cliente.empresa ? <Text style={styles.heroMetaTxt} numberOfLines={1}>{cliente.empresa}</Text> : null}
-          <Text style={styles.heroMetaTxt}>
-            {interacciones.length} {interacciones.length === 1 ? 'actividad' : 'actividades'}
-          </Text>
-          {recPendientes.length > 0 ? (
-            <Text style={styles.heroMetaTxt}>
-              · {recPendientes.length} {recPendientes.length === 1 ? 'pendiente' : 'pendientes'}
-            </Text>
-          ) : null}
-          {cliente.recibido_de_nombre ? (
-            <Text style={styles.heroMetaTxt} numberOfLines={1}>· 📥 era de {cliente.recibido_de_nombre}</Text>
-          ) : null}
-          {cliente.donado_por_nombre ? (
-            <Text style={styles.heroMetaTxt} numberOfLines={1}>· 🎁 donado por {cliente.donado_por_nombre}</Text>
-          ) : null}
+        {/* Los contadores de actividades y pendientes se quitaron de aquí: ya
+            se ven en sus propias secciones más abajo y lo único que hacían era
+            ocupar el sitio donde ahora va el botón del estado. Esta línea solo
+            sale cuando hay algo que de verdad no se dice en otro lado. */}
+        {(cliente.empresa || cliente.recibido_de_nombre || cliente.donado_por_nombre) ? (
+          <View style={styles.heroMeta}>
+            {cliente.empresa ? <Text style={styles.heroMetaTxt} numberOfLines={1}>{cliente.empresa}</Text> : null}
+            {cliente.recibido_de_nombre ? (
+              <Text style={styles.heroMetaTxt} numberOfLines={1}>📥 era de {cliente.recibido_de_nombre}</Text>
+            ) : null}
+            {cliente.donado_por_nombre ? (
+              <Text style={styles.heroMetaTxt} numberOfLines={1}>🎁 donado por {cliente.donado_por_nombre}</Text>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* El botón del estado va AQUÍ, debajo del nombre y centrado: arriba a
+            la izquierda nadie entendía que se podía tocar. Queda grande pero
+            por debajo del nombre, que sigue siendo lo primero que se lee. */}
+        <View style={styles.heroEstado}>
+          <SelectorEtapa
+            etapas={ETAPAS_CLIENTE}
+            estados={ESTADOS}
+            valor={cliente.estado}
+            deshabilitado={soloLectura}
+            onCambiar={cambiarEtapa}
+          />
         </View>
       </View>
 
@@ -1743,7 +1746,8 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 20,
     borderBottomRightRadius: 20,
   },
-  heroFila: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heroFila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 30 },
+  heroEstado: { alignItems: 'center', marginTop: 10 },
   roBanner: { backgroundColor: '#1a6470', paddingVertical: 9, paddingHorizontal: 14, alignItems: 'center' },
   roBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
   // Velo NEGRO y no blanco. Medido sobre el ámbar, el fondo blanco al 20% que
@@ -1770,7 +1774,7 @@ const styles = StyleSheet.create({
   // corto. Con el velo mide 6.46:1.
   heroMeta: {
     flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
-    justifyContent: 'center', columnGap: 5, rowGap: 2, marginTop: 6,
+    justifyContent: 'center', columnGap: 7, rowGap: 2, marginTop: 5,
     alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.22)',
     borderRadius: 11, paddingHorizontal: 10, paddingVertical: 4,
   },
