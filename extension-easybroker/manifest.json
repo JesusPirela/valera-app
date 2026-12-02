@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Enviar a Valera",
+  "version": "1.0.0",
+  "description": "Importa a Valera App el anuncio de EasyBroker que tienes abierto.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.easybroker.com/*", "https://easybroker.com/*"],
+      "js": ["easybroker.js"]
+    },
+    {
+      "matches": ["https://valeraapp.valerarealestate.com/*"],
+      "js": ["valera.js"]
+    }
+  ]
+}

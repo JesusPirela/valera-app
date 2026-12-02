@@ -408,6 +408,27 @@ export default function NuevaPropiedad() {
     return () => clearTimeout(t)
   }, [urlImport])
 
+  // La extensión "Enviar a Valera" (extension-easybroker/) entrega aquí el
+  // código del anuncio que se abrió en EasyBroker; se importa igual que si se
+  // hubiera pegado.
+  const importarRef = useRef<(html?: string) => Promise<void>>()
+  useEffect(() => {
+    if (Platform.OS !== 'web') return
+    const recibir = (e: MessageEvent) => {
+      if (e.source !== window) return
+      if (e.data?.tipo === 'valera-hay-anuncio') {
+        window.postMessage({ tipo: 'valera-lista-para-importar' }, window.location.origin)
+        return
+      }
+      if (e.data?.tipo !== 'valera-importar-anuncio') return
+      if (typeof e.data.html !== 'string' || e.data.html.length < 500) return
+      importarRef.current?.(e.data.html)
+    }
+    window.addEventListener('message', recibir)
+    window.postMessage({ tipo: 'valera-lista-para-importar' }, window.location.origin)
+    return () => window.removeEventListener('message', recibir)
+  }, [])
+
   async function importarDesdeUrl(pastedHtml?: string) {
     const url = urlImport.trim()
     if (!pastedHtml && (!url || !/^https?:\/\//i.test(url))) {
@@ -492,6 +513,8 @@ export default function NuevaPropiedad() {
       setImportando(false)
     }
   }
+
+  importarRef.current = importarDesdeUrl
 
   async function seleccionarImagenes() {
     if (Platform.OS !== 'web') {

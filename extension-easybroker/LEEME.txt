@@ -1,0 +1,20 @@
+ENVIAR A VALERA — extensión para importar anuncios de EasyBroker
+
+INSTALAR (una vez por computadora; Chrome, Edge u Opera GX)
+1. En la barra de direcciones abre:
+     Chrome:   chrome://extensions
+     Edge:     edge://extensions
+     Opera GX: opera://extensions
+2. Activa "Modo de desarrollador".
+3. Clic en "Cargar descomprimida" y elige ESTA carpeta (extension-easybroker).
+4. Listo. Si el navegador avisa sobre extensiones en modo desarrollador, se puede ignorar.
+
+USAR
+1. Inicia sesión en Valera App en ese mismo navegador.
+2. Abre el anuncio en EasyBroker y presiona el botón verde "Enviar a Valera" (abajo a la derecha).
+3. Se abre "Nueva propiedad" con los datos llenos. Revisa y guarda.
+   Si te pide iniciar sesión, entra y abre "Nueva propiedad" antes de 10 minutos.
+
+ACTUALIZAR
+Si cambia algún archivo de esta carpeta, vuelve a la página de extensiones y presiona
+el botón de recargar de "Enviar a Valera".
