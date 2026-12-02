@@ -19,7 +19,9 @@ import { router, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
+import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
+import EditorTextoGrande from '../../components/EditorTextoGrande'
 import { leerPrecio } from '../../lib/precio'
 import { leerArchivo } from '../../lib/leer-archivo'
 import { mensajeDeEdge } from '../../lib/edge'
@@ -136,6 +138,10 @@ export default function EditarPropiedad() {
   // BORRA las lineas que la IA no puede respaldar con este texto, asi que
   // tiene que haber camino de regreso si se llevo algo que si era cierto.
   const [textoAntesDeIA, setTextoAntesDeIA] = useState<string | null>(null)
+  // El recuadro de la descripcion es chico a proposito (el formulario es
+  // largo), pero una descripcion normal tiene catorce renglones y ahi no se
+  // puede trabajar. Este boton la abre a pantalla completa.
+  const [ampliado, setAmpliado] = useState(false)
   const [verImagen, setVerImagen] = useState<string | null>(null)
   const [borrando, setBorrando] = useState(false)
   const [publicandoEb, setPublicandoEb] = useState(false)
@@ -1483,6 +1489,15 @@ export default function EditarPropiedad() {
 
         <View style={styles.labelRow}>
           <Text style={[styles.label, { marginTop: 0, marginBottom: 0 }]}>Descripción</Text>
+          <View style={{ flex: 1 }} />
+          <TouchableOpacity
+            style={styles.btnAmpliar}
+            onPress={() => setAmpliado(true)}
+            accessibilityLabel="Ampliar la descripción para editarla cómodamente"
+          >
+            <Ionicons name="expand-outline" size={14} color="#fff" />
+            <Text style={styles.btnAmpliarTxt}>Ampliar</Text>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.btnIA} onPress={handleMejorarDescripcion} disabled={mejorando}>
             {mejorando
               ? <ActivityIndicator size="small" color="#fff" />
@@ -1501,6 +1516,16 @@ export default function EditarPropiedad() {
           maxLength={5000}
           textAlignVertical="top"
         />
+        <EditorTextoGrande
+          visible={ampliado}
+          titulo="Descripción de la propiedad"
+          valor={descripcion}
+          onCambiar={v => { setDescripcion(v); setMejorandoMsg(''); setTextoAntesDeIA(null) }}
+          onCerrar={() => setAmpliado(false)}
+          placeholder="Detalles de la propiedad..."
+          maxLength={5000}
+        />
+
         {mejorandoMsg ? (
           <Text style={{ fontSize: 12, marginTop: 4, marginBottom: 4, color: mejorandoMsg.startsWith('✓') ? '#4caf50' : '#ef5350' }}>
             {mejorandoMsg}
@@ -1753,7 +1778,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
   },
-  textArea: { height: 100, paddingTop: 12 },
+  // 160 y no 100: con 100 px se veian tres renglones de una descripcion
+  // que normalmente tiene catorce. Para mas que eso esta "Ampliar".
+  textArea: { height: 160, paddingTop: 12 },
   imagenPicker: {
     borderRadius: 10,
     borderWidth: 2,
@@ -1822,6 +1849,13 @@ const styles = StyleSheet.create({
     minWidth: 36,
   },
   btnIAText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  // Blanco sobre #1a6470, el teal de la marca: 6.1:1.
+  btnAmpliar: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: '#1a6470', borderRadius: 8,
+    paddingHorizontal: 10, paddingVertical: 4, marginRight: 6,
+  },
+  btnAmpliarTxt: { color: '#fff', fontSize: 12, fontWeight: '700' },
   button: {
     backgroundColor: '#1a6470',
     borderRadius: 12,
