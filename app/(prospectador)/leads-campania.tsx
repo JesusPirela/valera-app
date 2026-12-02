@@ -224,21 +224,40 @@ export default function LeadsCampania() {
     }
   }
 
-  function contactarWhatsApp(l: Lead) {
+  // Apuntar el toque. Es lo único que de verdad tiene que pasar para que el
+  // lead cuente como atendido: el semáforo, la cadencia de 5 y el reloj de 24h
+  // del chatbot leen estos contadores, no si se abrió WhatsApp.
+  function apuntarToque(l: Lead, canal: 'whatsapp' | 'llamada') {
     marcarPrimerContacto(l)
-    patchLead(l.id, { wa_count: (l.wa_count ?? 0) + 1 })
-    abrirWhatsApp(l.telefono, l.nombre)
+    patchLead(l.id, canal === 'whatsapp'
+      ? { wa_count: (l.wa_count ?? 0) + 1 }
+      : { call_count: (l.call_count ?? 0) + 1 })
     if (!soloLectura) getUsuarioActual().then(({ data: { user } }) => {
-      if (user) registrarContacto(user.id, l.id, 'whatsapp').catch(() => {})
+      if (user) registrarContacto(user.id, l.id, canal).catch(() => {})
     })
   }
+
+  function contactarWhatsApp(l: Lead) {
+    apuntarToque(l, 'whatsapp')
+    abrirWhatsApp(l.telefono, l.nombre)
+  }
   function contactarLlamada(l: Lead) {
-    marcarPrimerContacto(l)
-    patchLead(l.id, { call_count: (l.call_count ?? 0) + 1 })
+    apuntarToque(l, 'llamada')
     llamar(l.telefono)
-    if (!soloLectura) getUsuarioActual().then(({ data: { user } }) => {
-      if (user) registrarContacto(user.id, l.id, 'llamada').catch(() => {})
-    })
+  }
+
+  // "Ya lo contacté" — el mismo registro, sin abrir WhatsApp ni el teléfono.
+  //
+  // Nace de que al cliente muchas veces se le habla fuera de la app (desde
+  // WhatsApp Web, o marcando directo del celular), y entonces había que volver
+  // aquí y tocar el botón solo para que quedara apuntado. Eso abría otra vez
+  // la conversación con el cliente, que es justo lo que no se quería.
+  const [contactoManual, setContactoManual] = useState<Lead | null>(null)
+
+  function confirmarContactoManual(canal: 'whatsapp' | 'llamada') {
+    if (!contactoManual) return
+    apuntarToque(contactoManual, canal)
+    setContactoManual(null)
   }
 
   // Confirmación manual de respuesta — ni WhatsApp personal ni llamada pasan
@@ -416,6 +435,7 @@ export default function LeadsCampania() {
                 <HeaderCell col="ingreso" label="Ingresó" w={140} />
                 <View style={[styles.th, { width: 92 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>WhatsApp</Text></View>
                 <View style={[styles.th, { width: 88 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Llamar</Text></View>
+                <View style={[styles.th, { width: 152 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Ya lo contacté</Text></View>
                 <View style={[styles.th, { width: 130 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>¿Te contestó?</Text></View>
                 <View style={[styles.th, { width: 150 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Notas</Text></View>
                 <View style={[styles.th, { width: 160 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>{tab === 'activos' ? 'Mandar al CRM' : 'Enviado'}</Text></View>
@@ -469,6 +489,18 @@ export default function LeadsCampania() {
                   </View>
                   <View style={[styles.td, { width: 88, alignItems: 'center' }]}>
                     <AccionBtn icon="call" color="#2563eb" count={l.call_count ?? 0} onPress={() => contactarLlamada(l)} />
+                  </View>
+                  <View style={[styles.td, { width: 152, alignItems: 'center' }]}>
+                    <TouchableOpacity
+                      style={[styles.yaBtn, soloLectura && { opacity: 0.4 }]}
+                      onPress={() => setContactoManual(l)}
+                      disabled={soloLectura}
+                      activeOpacity={0.8}
+                      accessibilityLabel={`Apuntar que ya contacté a ${l.nombre}, sin abrir WhatsApp`}
+                    >
+                      <Ionicons name="checkmark-circle" size={15} color="#fff" />
+                      <Text style={styles.yaBtnTxt} numberOfLines={1}>Ya lo contacté</Text>
+                    </TouchableOpacity>
                   </View>
                   <View style={[styles.td, { width: 130, alignItems: 'center' }]}>
                     <View style={styles.respuestaRow}>
@@ -537,6 +569,41 @@ export default function LeadsCampania() {
         </ScrollView>
       )}
 
+      {/* "Ya lo contacté": se pregunta por dónde, porque WhatsApp y llamada
+          son contadores distintos y el semáforo los lee por separado. */}
+      <Modal visible={!!contactoManual} transparent animationType="fade" onRequestClose={() => setContactoManual(null)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { backgroundColor: c.card }]}>
+            <Text style={[styles.modalTit, { color: c.text }]}>
+              ¿Cómo contactaste a {contactoManual?.nombre}?
+            </Text>
+            <Text style={[styles.modalSub, { color: c.textMute }]}>
+              Queda apuntado igual que si lo hubieras hecho desde la app. No se le
+              manda nada al cliente.
+            </Text>
+            <TouchableOpacity
+              style={[styles.medioBtn, { borderColor: '#16a34a', backgroundColor: c.bg }]}
+              onPress={() => confirmarContactoManual('whatsapp')}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="logo-whatsapp" size={20} color="#16a34a" />
+              <Text style={[styles.medioTxt, { color: c.text }]}>Por WhatsApp o mensaje</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.medioBtn, { borderColor: '#2563eb', backgroundColor: c.bg }]}
+              onPress={() => confirmarContactoManual('llamada')}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="call" size={20} color="#2563eb" />
+              <Text style={[styles.medioTxt, { color: c.text }]}>Por llamada</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.medioCancelar} onPress={() => setContactoManual(null)}>
+              <Text style={[styles.modalBtnTxt, { color: c.textSub }]}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal de notas */}
       <Modal visible={!!notaModal} transparent animationType="fade" onRequestClose={() => setNotaModal(null)}>
         <View style={styles.modalBg}>
@@ -584,6 +651,10 @@ const styles = StyleSheet.create({
   tabTxt: { fontSize: 13, fontWeight: '800' },
   enviarBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#7c3aed', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   enviarTxt: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  // Blanco sobre #0f766e: 5.5:1, igual en claro y en oscuro porque el botón
+  // lleva su propio fondo y no depende del de la fila.
+  yaBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#0f766e', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9 },
+  yaBtnTxt: { color: '#fff', fontSize: 12.5, fontWeight: '800' },
   enviadoTxt: { fontSize: 13, fontWeight: '800', color: '#16a34a' },
   enviadoFecha: { fontSize: 11 },
   deshacerTxt: { fontSize: 12, fontWeight: '700', color: '#7c3aed', textDecorationLine: 'underline' },
@@ -626,6 +697,10 @@ const styles = StyleSheet.create({
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 24 },
   modalCard: { width: '100%', maxWidth: 420, borderRadius: 18, padding: 20 },
   modalTit: { fontSize: 16, fontWeight: '800', marginBottom: 12 },
+  modalSub: { fontSize: 13, lineHeight: 18, marginTop: -6, marginBottom: 14 },
+  medioBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 13, marginBottom: 10 },
+  medioTxt: { fontSize: 14.5, fontWeight: '700' },
+  medioCancelar: { alignItems: 'center', paddingVertical: 10, marginTop: 2 },
   modalInput: { borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 15, minHeight: 110, textAlignVertical: 'top' },
   modalBtn: { borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
   modalBtnTxt: { fontSize: 15, fontWeight: '800' },
