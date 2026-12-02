@@ -9,8 +9,8 @@ import { useFocusEffect, router, useLocalSearchParams } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
-import { useColors } from '../../lib/ThemeContext'
-import { registrarContacto } from '../../lib/gamification'
+import { useColors, useTheme } from '../../lib/ThemeContext'
+import { registrarContacto, sincronizarMisionesDiarias } from '../../lib/gamification'
 import { abrirWhatsApp } from './crm'
 import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 
@@ -126,6 +126,7 @@ function normalizar(s: string | null): string {
 
 export default function LeadsCampania() {
   const c = useColors()
+  const { darkMode } = useTheme()
   const qc = useQueryClient()
   // ?verUid=<id> → ver el CRM de campaña de OTRA persona, en solo lectura.
   const { verUid } = useLocalSearchParams<{ verUid?: string }>()
@@ -258,6 +259,40 @@ export default function LeadsCampania() {
     if (!contactoManual) return
     apuntarToque(contactoManual, canal)
     setContactoManual(null)
+  }
+
+  // Un rojo fijo no sirve: #b91c1c mide 6.5:1 sobre la tarjeta blanca pero
+  // 2.6:1 sobre la oscura, y #f87171 justo al revés. Por eso depende del tema.
+  const rojoQuitar = darkMode ? '#f87171' : '#b91c1c'
+
+  // Quitar un toque: para cuando se tocó el botón por error.
+  //
+  // Hay que deshacer las TRES cosas que deja un toque, no solo el número: el
+  // contador, la interacción (que es lo que cuenta para misiones y racha) y,
+  // si no queda ningún toque, el reloj de 24 h del chatbot — si ese se
+  // quedara puesto, seguiría corriendo por un contacto que nunca pasó.
+  async function quitarToque(canal: 'whatsapp' | 'llamada') {
+    const l = contactoManual
+    if (!l || soloLectura) return
+    const wa = canal === 'whatsapp' ? Math.max(0, (l.wa_count ?? 0) - 1) : (l.wa_count ?? 0)
+    const call = canal === 'llamada' ? Math.max(0, (l.call_count ?? 0) - 1) : (l.call_count ?? 0)
+    const patch: Partial<Lead> = canal === 'whatsapp' ? { wa_count: wa } : { call_count: call }
+    if (wa === 0 && call === 0) patch.primer_contacto_at = null
+    patchLead(l.id, patch)
+    setContactoManual(null)
+
+    const { data: { user } } = await getUsuarioActual()
+    if (!user) return
+    const tipo = canal === 'llamada' ? 'llamada' : 'mensaje'
+    // La regla de la base deja a cada quien borrar sus propias interacciones,
+    // así que esto no necesita función aparte.
+    const { data: filas } = await supabase.from('interacciones')
+      .select('id').eq('cliente_id', l.id).eq('user_id', user.id).eq('tipo', tipo)
+      .order('created_at', { ascending: false }).limit(1)
+    const idInter = filas?.[0]?.id
+    if (idInter) await supabase.from('interacciones').delete().eq('id', idInter)
+    // Las misiones se RECALCULAN desde la base, así que el avance baja solo.
+    sincronizarMisionesDiarias(user.id).catch(() => {})
   }
 
   // Confirmación manual de respuesta — ni WhatsApp personal ni llamada pasan
@@ -597,6 +632,31 @@ export default function LeadsCampania() {
               <Ionicons name="call" size={20} color="#2563eb" />
               <Text style={[styles.medioTxt, { color: c.text }]}>Por llamada</Text>
             </TouchableOpacity>
+            {/* Deshacer. Va aquí y no como botón aparte en la tabla porque es
+                el mismo sitio donde se apuntó: quien se equivocó vuelve a
+                tocar el mismo botón. Y sirve siempre, no solo justo después. */}
+            {((contactoManual?.wa_count ?? 0) > 0 || (contactoManual?.call_count ?? 0) > 0) ? (
+              <View style={[styles.errorZona, { borderTopColor: c.border }]}>
+                <Text style={[styles.errorTit, { color: c.textSub }]}>
+                  ¿Le diste por error? Lleva{' '}
+                  {(contactoManual?.wa_count ?? 0) > 0 ? `${contactoManual?.wa_count} por WhatsApp` : ''}
+                  {(contactoManual?.wa_count ?? 0) > 0 && (contactoManual?.call_count ?? 0) > 0 ? ' y ' : ''}
+                  {(contactoManual?.call_count ?? 0) > 0 ? `${contactoManual?.call_count} ${contactoManual?.call_count === 1 ? 'llamada' : 'llamadas'}` : ''}.
+                </Text>
+                {(contactoManual?.wa_count ?? 0) > 0 ? (
+                  <TouchableOpacity style={styles.quitarBtn} onPress={() => quitarToque('whatsapp')} activeOpacity={0.7}>
+                    <Ionicons name="arrow-undo" size={15} color={rojoQuitar} />
+                    <Text style={[styles.quitarTxt, { color: rojoQuitar }]}>Quitar uno de WhatsApp</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {(contactoManual?.call_count ?? 0) > 0 ? (
+                  <TouchableOpacity style={styles.quitarBtn} onPress={() => quitarToque('llamada')} activeOpacity={0.7}>
+                    <Ionicons name="arrow-undo" size={15} color={rojoQuitar} />
+                    <Text style={[styles.quitarTxt, { color: rojoQuitar }]}>Quitar una llamada</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
             <TouchableOpacity style={styles.medioCancelar} onPress={() => setContactoManual(null)}>
               <Text style={[styles.modalBtnTxt, { color: c.textSub }]}>Cancelar</Text>
             </TouchableOpacity>
@@ -701,6 +761,11 @@ const styles = StyleSheet.create({
   medioBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 13, marginBottom: 10 },
   medioTxt: { fontSize: 14.5, fontWeight: '700' },
   medioCancelar: { alignItems: 'center', paddingVertical: 10, marginTop: 2 },
+  errorZona: { borderTopWidth: 1, marginTop: 6, paddingTop: 12, gap: 8 },
+  errorTit: { fontSize: 12.5, lineHeight: 17 },
+  quitarBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 7 },
+  // El color lo pone el componente según el tema (ver rojoQuitar).
+  quitarTxt: { fontSize: 13.5, fontWeight: '700' },
   modalInput: { borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 15, minHeight: 110, textAlignVertical: 'top' },
   modalBtn: { borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
   modalBtnTxt: { fontSize: 15, fontWeight: '800' },
