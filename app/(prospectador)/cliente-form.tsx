@@ -726,7 +726,7 @@ export default function ClienteForm() {
       {/* ── Campos comunes (solo si hay tipo seleccionado) ── */}
       {tipoOperacion && (
         <>
-          <Text style={styles.sectionTitle}>Etapa de venta</Text>
+          <Text style={styles.sectionTitle}>Estado de seguimiento</Text>
           <ChipSelector
             label="Estado"
             options={ETAPAS_CLIENTE.map((e) => ({

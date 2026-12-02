@@ -62,6 +62,7 @@ type Cliente = {
   empresa: string | null; fuente_lead: string; estado: string
   tipo_operacion: string | null; tipo_credito: string | null; presupuesto: string | null
   zona_busqueda: string | null; notas: string | null; proximo_contacto: string | null
+  nivel_interes: string | null
   created_at: string; responsable_id: string
   donado_por_nombre?: string | null
   recibido_de_nombre?: string | null
@@ -88,6 +89,10 @@ const FUENTE_LABELS: Record<string, string> = {
   grupo_fb: 'Grupo FB', otro: 'Otro', referido: 'Referido',
   redes_sociales: 'Redes sociales', sitio_web: 'Sitio web',
   llamada_fria: 'Llamada fría', evento: 'Evento',
+}
+
+const INTERES_LABELS: Record<string, string> = {
+  alto: '🔥 Alto', medio: '🌡️ Medio', bajo: '❄️ Bajo',
 }
 
 const CREDITO_LABELS: Record<string, string> = {
@@ -148,18 +153,36 @@ const stStyles = StyleSheet.create({
 })
 
 // ── InfoRow ──────────────────────────────────────────────
-function InfoRow({ icon, label, value, isLast, accentColor }: {
+// Un renglón de la ficha. Si recibe `onEditar`, se toca y se edita ahí mismo:
+// antes había que subir hasta "Editar", abrir el formulario entero y buscar el
+// campo para cambiar una zona o un teléfono.
+function InfoRow({ icon, label, value, isLast, accentColor, onEditar }: {
   icon: string; label: string; value: string; isLast?: boolean; accentColor: string
+  onEditar?: () => void
 }) {
   const c = useColors()
-  return (
-    <View style={[irStyles.row, !isLast && [irStyles.rowBorder, { borderBottomColor: c.border }]]}>
+  const cuerpo = (
+    <>
       <View style={[irStyles.iconWrap, { backgroundColor: accentColor + '18' }]}>
         <Ionicons name={icon as any} size={14} color={accentColor} />
       </View>
       <Text style={[irStyles.label, { color: c.textMute }]} numberOfLines={1}>{label}</Text>
       <Text style={[irStyles.value, { color: c.text }]} numberOfLines={2}>{value}</Text>
-    </View>
+      {onEditar ? <Ionicons name="pencil" size={12} color={c.textMute} /> : null}
+    </>
+  )
+  const estilo = [irStyles.row, !isLast && [irStyles.rowBorder, { borderBottomColor: c.border }]]
+  if (!onEditar) return <View style={estilo}>{cuerpo}</View>
+  return (
+    <TouchableOpacity
+      style={estilo}
+      onPress={onEditar}
+      activeOpacity={0.6}
+      accessibilityRole="button"
+      accessibilityLabel={`Cambiar ${label}`}
+    >
+      {cuerpo}
+    </TouchableOpacity>
   )
 }
 const irStyles = StyleSheet.create({
@@ -171,6 +194,25 @@ const irStyles = StyleSheet.create({
   label: { fontSize: 12, width: 96 },
   value: { flex: 1, fontSize: 13, fontWeight: '600' },
 })
+
+const OPCIONES_INTERES = Object.entries(INTERES_LABELS).map(([value, label]) => ({ value, label }))
+const OPCIONES_FUENTE = Object.entries(FUENTE_LABELS).map(([value, label]) => ({ value, label }))
+const OPCIONES_CREDITO = Object.entries(CREDITO_LABELS).map(([value, label]) => ({ value, label }))
+const OPCIONES_OPERACION = [
+  { value: 'venta', label: 'Venta' },
+  { value: 'renta', label: 'Renta' },
+  { value: 'captacion', label: 'Captación' },
+]
+
+/** Un campo de la ficha abierto para cambiarlo. */
+type CampoEditable = {
+  /** La columna en `clientes`. */
+  campo: string
+  label: string
+  tipo: 'texto' | 'telefono' | 'numero' | 'multilinea' | 'opciones'
+  /** Solo para `opciones`. */
+  opciones?: { value: string; label: string }[]
+}
 
 // ── Pantalla principal ───────────────────────────────────
 export default function DetalleCliente() {
@@ -751,6 +793,47 @@ export default function DetalleCliente() {
   const [moviendo, setMoviendo] = useState(false)
   const puedeMover = userRole === 'gerente' || userRole === 'admin'
 
+  // ── Editar la ficha tocándola ───────────────────────────────────────────
+  //
+  // Cada renglón de "Información" y las notas se abren aquí. Antes había que
+  // ir al botón "Editar" de arriba, que abre el formulario completo, para
+  // cambiar una zona.
+  const [editando, setEditando] = useState<CampoEditable | null>(null)
+  const [borrador, setBorrador] = useState('')
+  const [guardandoCampo, setGuardandoCampo] = useState(false)
+
+  function abrirCampo(campo: CampoEditable, valorActual: string | null | undefined) {
+    if (soloLectura) return
+    setBorrador(valorActual ?? '')
+    setEditando(campo)
+  }
+
+  async function guardarCampo(valor?: string) {
+    if (!editando || soloLectura) return
+    const nuevo = (valor ?? borrador).trim()
+    setGuardandoCampo(true)
+    // Se pide la fila de vuelta: un UPDATE que RLS rechaza NO da error, da
+    // cero filas. Sin esto, tocar la ficha de otra persona no hacía nada y
+    // tampoco avisaba — el mismo tropiezo que ya se arregló en cambiarEtapa.
+    const { data: tocadas, error } = await supabase
+      .from('clientes')
+      .update({ [editando.campo]: nuevo || null, updated_at: new Date().toISOString() })
+      .eq('id', id as string)
+      .select('id')
+    setGuardandoCampo(false)
+    if (error || !tocadas || tocadas.length === 0) {
+      const msg = error
+        ? `No se pudo guardar ${editando.label}: ` + error.message
+        : 'No tienes permiso para cambiar la ficha de este cliente.'
+      if (Platform.OS === 'web') window.alert('⚠ ' + msg)
+      else Alert.alert('Error', msg)
+      return
+    }
+    setEditando(null)
+    queryClient.invalidateQueries({ queryKey: ['clientes'] })
+    await refetch()
+  }
+
   function avisarMover(mensaje: string) {
     if (Platform.OS === 'web') window.alert(mensaje)
     else Alert.alert('', mensaje)
@@ -803,11 +886,13 @@ export default function DetalleCliente() {
     </View>
   )
 
-  const info = ESTADOS[cliente.estado] ?? { label: cliente.estado, color: '#555', bg: '#eee' }
+  // Si el estado no está en el catálogo (quedan 2 fichas con 'interesado',
+  // de antes), se usa el teal de la marca y no un gris muerto: un color apagado
+  // hace pensar que la ficha está rota, cuando solo es un valor viejo.
+  const info = ESTADOS[cliente.estado] ?? { label: cliente.estado, color: '#1a6470', bg: '#e6eff1' }
   const recPendientes = recordatorios.filter((r) => !r.completado)
   const recCompletados = recordatorios.filter((r) => r.completado)
   const initials = iniciales(cliente.nombre)
-  const estadoIdx = ETAPAS_CLIENTE.indexOf(cliente.estado)
   const waDefault = `Hola ${cliente.nombre}, soy tu asesor de Valera Real Estate. Te contacto para dar seguimiento a tu búsqueda de propiedad. ¿Tienes un momento para platicar?`
 
   return (
@@ -817,59 +902,57 @@ export default function DetalleCliente() {
         <View style={styles.roBanner}><Text style={styles.roBannerTxt}>👁 Cliente de otra persona — solo lectura</Text></View>
       )}
 
-      {/* ── Hero ──────────────────────────────────────── */}
+      {/* ── Encabezado ────────────────────────────────── */}
+      {/* Antes era un bloque de unos 300 px: avatar de 92, el nombre centrado
+          debajo, la píldora del estado y una franja de tres contadores. Ocupaba
+          una pantalla de celular entera para decir un nombre. Ahora es UNA fila
+          de ~80 px y lo demás pasó a la segunda línea, que se acomoda sola si
+          no cabe. Los contadores siguen aquí porque son lo único del bloque que
+          no se repetía más abajo. */}
       <View style={[styles.hero, { backgroundColor: info.color }]}>
-        <View style={styles.heroTopRow}>
-          <View />
+        <View style={styles.heroFila}>
+          <View style={styles.heroAvatar}>
+            <Text style={styles.heroAvatarText}>{initials}</Text>
+          </View>
+
+          <View style={styles.heroCentro}>
+            <Text style={styles.heroNombre} numberOfLines={1}>{cliente.nombre}</Text>
+            {/* Franja oscura detrás: medido, el blanco al 82% sobre el ámbar
+                (#a07020, el más claro de los once estados) da 3.5:1 y reprueba.
+                Con este velo negro al 22% el mismo blanco mide 6.4:1. */}
+            <View style={styles.heroMeta}>
+              <View style={styles.heroPunto} />
+              <Text style={styles.heroMetaFuerte} numberOfLines={1}>{info.label}</Text>
+              {cliente.empresa ? (
+                <Text style={styles.heroMetaTxt} numberOfLines={1}>· {cliente.empresa}</Text>
+              ) : null}
+              <Text style={styles.heroMetaTxt}>
+                · {interacciones.length} {interacciones.length === 1 ? 'actividad' : 'actividades'}
+              </Text>
+              {recPendientes.length > 0 ? (
+                <Text style={styles.heroMetaTxt}>
+                  · {recPendientes.length} {recPendientes.length === 1 ? 'pendiente' : 'pendientes'}
+                </Text>
+              ) : null}
+              {cliente.recibido_de_nombre ? (
+                <Text style={styles.heroMetaTxt} numberOfLines={1}>· 📥 era de {cliente.recibido_de_nombre}</Text>
+              ) : null}
+              {cliente.donado_por_nombre ? (
+                <Text style={styles.heroMetaTxt} numberOfLines={1}>· 🎁 donado por {cliente.donado_por_nombre}</Text>
+              ) : null}
+            </View>
+          </View>
+
           {!soloLectura && (
-          <TouchableOpacity
-            style={styles.heroEditBtn}
-            onPress={() => router.push(`/(prospectador)/cliente-form?id=${id}`)}
-          >
-            <Ionicons name="create-outline" size={16} color="rgba(255,255,255,0.95)" />
-            <Text style={styles.heroEditText}>Editar</Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.heroEditBtn}
+              onPress={() => router.push(`/(prospectador)/cliente-form?id=${id}`)}
+              accessibilityLabel="Editar la ficha completa"
+            >
+              <Ionicons name="create-outline" size={16} color="#fff" />
+              <Text style={styles.heroEditText}>Editar</Text>
+            </TouchableOpacity>
           )}
-        </View>
-
-        <View style={styles.heroBody}>
-          <View style={styles.heroAvatarRing}>
-            <View style={[styles.heroAvatar, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-              <Text style={styles.heroAvatarText}>{initials}</Text>
-            </View>
-          </View>
-          <Text style={styles.heroNombre}>{cliente.nombre}</Text>
-          {cliente.empresa ? <Text style={styles.heroEmpresa}>{cliente.empresa}</Text> : null}
-          {cliente.recibido_de_nombre ? (
-            <View style={styles.heroDonado}>
-              <Text style={styles.heroDonadoText}>📥 Era de {cliente.recibido_de_nombre}</Text>
-            </View>
-          ) : null}
-          {cliente.donado_por_nombre ? (
-            <View style={styles.heroDonado}>
-              <Text style={styles.heroDonadoText}>🎁 Donado por {cliente.donado_por_nombre}</Text>
-            </View>
-          ) : null}
-          <View style={styles.heroBadge}>
-            <Text style={styles.heroBadgeText}>{info.label}</Text>
-          </View>
-        </View>
-
-        <View style={styles.heroStatsBar}>
-          <View style={styles.heroStatItem}>
-            <Text style={styles.heroStatNum}>{interacciones.length}</Text>
-            <Text style={styles.heroStatLbl}>Actividades</Text>
-          </View>
-          <View style={styles.heroStatSep} />
-          <View style={styles.heroStatItem}>
-            <Text style={styles.heroStatNum}>{recPendientes.length}</Text>
-            <Text style={styles.heroStatLbl}>Pendientes</Text>
-          </View>
-          <View style={styles.heroStatSep} />
-          <View style={styles.heroStatItem}>
-            <Text style={styles.heroStatNum}>{estadoIdx >= 0 ? `${estadoIdx + 1}/${ETAPAS_CLIENTE.length}` : '—'}</Text>
-            <Text style={styles.heroStatLbl}>Etapa</Text>
-          </View>
         </View>
       </View>
 
@@ -968,29 +1051,53 @@ export default function DetalleCliente() {
         <View style={{ marginBottom: 12 }}>
           <SectionTitle icon="person-circle-outline" label="Información" accentColor={info.color} />
         </View>
+        {/* Todos los renglones se tocan y se cambian ahí mismo. Los que antes
+            solo salían si había dato (Email, Busca en, Crédito) ahora salen
+            siempre: si están vacíos no se podían llenar sin entrar a Editar. */}
         <View style={[styles.infoCard, { backgroundColor: c.card }]}>
-          <InfoRow icon="call-outline"       label="Teléfono"    value={cliente.telefono}                                                         accentColor={info.color} />
-          {cliente.email          ? <InfoRow icon="mail-outline"   label="Email"       value={cliente.email}                                      accentColor={info.color} /> : null}
-          <InfoRow icon="megaphone-outline"   label="Fuente"      value={FUENTE_LABELS[cliente.fuente_lead] ?? cliente.fuente_lead}               accentColor={info.color} />
-          {cliente.tipo_operacion ? <InfoRow icon="home-outline"   label="Busca en"    value={cliente.tipo_operacion === 'venta' ? 'Venta' : 'Renta'} accentColor={info.color} /> : null}
-          <InfoRow icon="map-outline"    label="Zona"        value={cliente.zona_busqueda ?? '—'}                                accentColor={info.color} />
-          {cliente.tipo_credito   ? <InfoRow icon="card-outline"   label="Crédito"     value={CREDITO_LABELS[cliente.tipo_credito] ?? cliente.tipo_credito} accentColor={info.color} /> : null}
-          <InfoRow icon="cash-outline"   label="Presupuesto" value={cliente.presupuesto ?? '—'} isLast                          accentColor={info.color} />
+          <InfoRow icon="call-outline" label="Teléfono" value={cliente.telefono} accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'telefono', label: 'el teléfono', tipo: 'telefono' }, cliente.telefono)} />
+          <InfoRow icon="mail-outline" label="Email" value={cliente.email || '—'} accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'email', label: 'el email', tipo: 'texto' }, cliente.email)} />
+          <InfoRow icon="flame-outline" label="Interés" value={INTERES_LABELS[cliente.nivel_interes ?? ''] ?? '—'} accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'nivel_interes', label: 'el nivel de interés', tipo: 'opciones', opciones: OPCIONES_INTERES }, cliente.nivel_interes)} />
+          <InfoRow icon="megaphone-outline" label="Fuente" value={FUENTE_LABELS[cliente.fuente_lead] ?? cliente.fuente_lead ?? '—'} accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'fuente_lead', label: 'la fuente', tipo: 'opciones', opciones: OPCIONES_FUENTE }, cliente.fuente_lead)} />
+          <InfoRow icon="home-outline" label="Busca en" value={cliente.tipo_operacion === 'venta' ? 'Venta' : cliente.tipo_operacion === 'renta' ? 'Renta' : cliente.tipo_operacion === 'captacion' ? 'Captación' : '—'} accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'tipo_operacion', label: 'lo que busca', tipo: 'opciones', opciones: OPCIONES_OPERACION }, cliente.tipo_operacion)} />
+          <InfoRow icon="map-outline" label="Zona" value={cliente.zona_busqueda || '—'} accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'zona_busqueda', label: 'la zona', tipo: 'texto' }, cliente.zona_busqueda)} />
+          <InfoRow icon="card-outline" label="Crédito" value={CREDITO_LABELS[cliente.tipo_credito ?? ''] ?? '—'} accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'tipo_credito', label: 'el crédito', tipo: 'opciones', opciones: OPCIONES_CREDITO }, cliente.tipo_credito)} />
+          <InfoRow icon="cash-outline" label="Presupuesto" value={cliente.presupuesto || '—'} isLast accentColor={info.color}
+            onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'presupuesto', label: 'el presupuesto', tipo: 'texto' }, cliente.presupuesto)} />
         </View>
-        {cliente.notas ? (
-          <View style={[styles.notasCard, { backgroundColor: c.card, borderLeftColor: info.color }]}>
-            <View style={styles.notasHeader}>
-              <Ionicons name="document-text-outline" size={14} color={info.color} />
-              <Text style={[styles.notasLabel, { color: info.color }]}>Notas</Text>
-            </View>
-            <Text style={[styles.notasText, { color: c.text }]}>{cliente.notas}</Text>
+
+        {/* La tarjeta de notas sale SIEMPRE, aunque estén vacías: si solo
+            aparecía cuando ya había algo escrito, no había dónde tocar para
+            escribir la primera. */}
+        <TouchableOpacity
+          style={[styles.notasCard, { backgroundColor: c.card, borderLeftColor: info.color }]}
+          onPress={() => abrirCampo({ campo: 'notas', label: 'las notas', tipo: 'multilinea' }, cliente.notas)}
+          disabled={soloLectura}
+          activeOpacity={0.6}
+          accessibilityRole="button"
+          accessibilityLabel="Cambiar las notas de este cliente"
+        >
+          <View style={styles.notasHeader}>
+            <Ionicons name="document-text-outline" size={14} color={info.color} />
+            <Text style={[styles.notasLabel, { color: info.color }]}>Notas</Text>
+            {!soloLectura ? <Ionicons name="pencil" size={11} color={c.textMute} /> : null}
           </View>
-        ) : null}
+          <Text style={[styles.notasText, { color: cliente.notas ? c.text : c.textMute }]}>
+            {cliente.notas || (soloLectura ? 'Sin notas.' : 'Toca para escribir una nota…')}
+          </Text>
+        </TouchableOpacity>
       </View>
 
-      {/* ── Etapa de venta ───────────────────────────── */}
-      {/* Sin título de sección: el botón ya dice "ETAPA DE VENTA" dentro, y
-          repetirlo encima solo robaba espacio. */}
+      {/* ── Estado de seguimiento ─────────────────────── */}
+      {/* Sin título de sección: el botón ya lo dice dentro, y repetirlo encima
+          solo robaba espacio. */}
       <View style={styles.section}>
         <SelectorEtapa
           etapas={ETAPAS_CLIENTE}
@@ -1558,6 +1665,85 @@ export default function DetalleCliente() {
           onGuardar={moverAPropietarios}
         />
       ) : null}
+
+      {/* ── Cambiar un campo de la ficha ───────────────── */}
+      <Modal visible={!!editando} transparent animationType="fade" onRequestClose={() => setEditando(null)}>
+        <View style={edit.fondo}>
+          <View style={[edit.tarjeta, { backgroundColor: c.card }]}>
+            <Text style={[edit.titulo, { color: c.text }]}>
+              Cambiar {editando?.label}
+            </Text>
+
+            {editando?.tipo === 'opciones' ? (
+              /* Las opciones se guardan al tocarlas: pedir después un
+                 "Guardar" sería un paso de más para elegir de una lista. */
+              <ScrollView style={{ maxHeight: 330 }}>
+                {(editando.opciones ?? []).map(o => {
+                  const puesta = borrador === o.value
+                  return (
+                    <TouchableOpacity
+                      key={o.value}
+                      style={[edit.opcion, { borderColor: puesta ? info.color : c.border, backgroundColor: puesta ? info.color + '1f' : 'transparent' }]}
+                      onPress={() => { setBorrador(o.value); guardarCampo(o.value) }}
+                      disabled={guardandoCampo}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[edit.opcionTxt, { color: c.text, fontWeight: puesta ? '800' : '600' }]}>{o.label}</Text>
+                      {puesta ? <Ionicons name="checkmark-circle" size={18} color={info.color} /> : null}
+                    </TouchableOpacity>
+                  )
+                })}
+                {/* Dejar el campo en blanco es un valor válido: un cliente
+                    puede no tener nivel de interés todavía. */}
+                <TouchableOpacity
+                  style={[edit.opcion, { borderColor: c.border }]}
+                  onPress={() => { setBorrador(''); guardarCampo('') }}
+                  disabled={guardandoCampo}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[edit.opcionTxt, { color: c.textMute }]}>Dejar sin definir</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            ) : (
+              <TextInput
+                style={[
+                  edit.campo,
+                  { color: c.text, borderColor: c.border, backgroundColor: c.bg },
+                  editando?.tipo === 'multilinea' && { height: 150, textAlignVertical: 'top' },
+                ]}
+                value={borrador}
+                onChangeText={setBorrador}
+                multiline={editando?.tipo === 'multilinea'}
+                keyboardType={editando?.tipo === 'telefono' ? 'phone-pad' : editando?.tipo === 'numero' ? 'numeric' : 'default'}
+                placeholder="Déjalo en blanco para borrarlo"
+                placeholderTextColor={c.textMute}
+                autoFocus
+              />
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={[edit.boton, { backgroundColor: c.border, flex: 1 }]}
+                onPress={() => setEditando(null)}
+                disabled={guardandoCampo}
+              >
+                <Text style={[edit.botonTxt, { color: c.text }]}>Cancelar</Text>
+              </TouchableOpacity>
+              {editando?.tipo !== 'opciones' ? (
+                <TouchableOpacity
+                  style={[edit.boton, { backgroundColor: info.color, flex: 1 }]}
+                  onPress={() => guardarCampo()}
+                  disabled={guardandoCampo}
+                >
+                  {guardandoCampo
+                    ? <ActivityIndicator color="#fff" />
+                    : <Text style={[edit.botonTxt, { color: '#fff' }]}>Guardar</Text>}
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   )
 }
@@ -1570,57 +1756,49 @@ const styles = StyleSheet.create({
 
   // Hero
   hero: {
-    paddingTop: 24,
-    paddingHorizontal: 20,
-    paddingBottom: 0,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
+    paddingTop: 14,
+    paddingBottom: 14,
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
   },
-  heroTopRow: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 16 },
+  heroFila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroCentro: { flex: 1, minWidth: 0, gap: 5 },
   roBanner: { backgroundColor: '#1a6470', paddingVertical: 9, paddingHorizontal: 14, alignItems: 'center' },
   roBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
+  // Velo NEGRO y no blanco. Medido sobre el ámbar, el fondo blanco al 20% que
+  // traía dejaba el texto en 3.07:1, por debajo del 4.5:1 que WCAG pide a este
+  // tamaño. Aclarar el fondo sobre un color ya claro es justo lo contrario de
+  // lo que hace falta. Con el negro al 22% mide 6.4:1.
   heroEditBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20,
-    paddingHorizontal: 12, paddingVertical: 6,
+    backgroundColor: 'rgba(0,0,0,0.22)', borderRadius: 20,
+    paddingHorizontal: 12, paddingVertical: 7,
   },
-  heroEditText: { color: 'rgba(255,255,255,0.95)', fontSize: 13, fontWeight: '600' },
-  heroBody: { alignItems: 'center', paddingBottom: 20 },
-  heroAvatarRing: {
-    width: 92, height: 92, borderRadius: 46,
-    borderWidth: 3, borderColor: 'rgba(255,255,255,0.55)',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 14,
-  },
+  heroEditText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   heroAvatar: {
-    width: 82, height: 82, borderRadius: 41,
+    width: 48, height: 48, borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)',
     alignItems: 'center', justifyContent: 'center',
   },
-  heroAvatarText: { fontSize: 30, fontWeight: '800', color: '#fff' },
-  heroNombre: { fontSize: 22, fontWeight: '800', color: '#fff', textAlign: 'center', marginBottom: 4 },
-  heroEmpresa: { fontSize: 13, color: 'rgba(255,255,255,0.75)', marginBottom: 10 },
-  heroBadge: {
-    backgroundColor: 'rgba(255,255,255,0.22)', borderRadius: 20,
-    paddingHorizontal: 14, paddingVertical: 5,
+  heroAvatarText: { fontSize: 17, fontWeight: '800', color: '#fff' },
+  // 19 y no 18: a 18 px en negrita el nombre deja de contar como "texto
+  // grande" para WCAG y entonces le exigirían 4.5:1 en vez de 3:1. Sobre el
+  // ámbar, el más claro de los once estados, el blanco da 4.35:1 — pasa como
+  // texto grande y no como texto normal.
+  heroNombre: { fontSize: 19, fontWeight: '800', color: '#fff' },
+  // `flexWrap`: en un celular angosto la segunda línea no cabe de un tirón, y
+  // sin esto el estado o los contadores se cortaban a la mitad.
+  heroMeta: {
+    flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
+    columnGap: 5, rowGap: 2, alignSelf: 'flex-start',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+    borderRadius: 11, paddingHorizontal: 9, paddingVertical: 4,
   },
-  heroBadgeText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  heroDonado: {
-    backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: 12,
-    paddingHorizontal: 12, paddingVertical: 5, marginBottom: 8,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)',
-  },
-  heroDonadoText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
-
-  // Stats strip (bottom of hero)
-  heroStatsBar: {
-    flexDirection: 'row', justifyContent: 'space-around',
-    backgroundColor: 'rgba(0,0,0,0.15)',
-    marginHorizontal: -20, paddingVertical: 14,
-    borderBottomLeftRadius: 28, borderBottomRightRadius: 28,
-  },
-  heroStatItem: { alignItems: 'center', flex: 1 },
-  heroStatNum: { fontSize: 18, fontWeight: '800', color: '#fff' },
-  heroStatLbl: { fontSize: 10, color: 'rgba(255,255,255,0.75)', marginTop: 2, fontWeight: '600' },
-  heroStatSep: { width: 1, backgroundColor: 'rgba(255,255,255,0.25)', marginVertical: 6 },
+  heroPunto: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff', marginRight: 1 },
+  heroMetaFuerte: { color: '#fff', fontSize: 11.5, fontWeight: '800' },
+  heroMetaTxt: { color: '#fff', fontSize: 11.5, fontWeight: '600' },
 
   // Action buttons
   armarTitulo: {
@@ -1812,4 +1990,15 @@ const modal = StyleSheet.create({
   chatbotSub: { fontSize: 14, color: '#6b8082', marginBottom: 12 },
   chatbotInfo: { fontSize: 13, color: '#6b8082', textAlign: 'center', marginBottom: 4, lineHeight: 19 },
   chatbotError: { color: '#c0392b', fontSize: 13, fontWeight: '600', marginBottom: 8, textAlign: 'center' },
+})
+
+const edit = StyleSheet.create({
+  fondo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 22 },
+  tarjeta: { width: '100%', maxWidth: 430, borderRadius: 18, padding: 20, alignSelf: 'center' },
+  titulo: { fontSize: 16, fontWeight: '800', marginBottom: 12 },
+  campo: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 11, fontSize: 15 },
+  opcion: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 8 },
+  opcionTxt: { fontSize: 14.5 },
+  boton: { borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
+  botonTxt: { fontSize: 15, fontWeight: '800' },
 })

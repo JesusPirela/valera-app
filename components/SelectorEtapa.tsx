@@ -1,15 +1,15 @@
-// La etapa de venta de un cliente: un botón grande que se toca y se cambia
-// ahí mismo.
+// El estado de seguimiento de un cliente: un botón grande que se toca y se
+// cambia ahí mismo.
 //
 // Antes fue una fila de chips numerados (parecía línea del tiempo) y después
 // un embudo que se iba cerrando. Ninguno gustó, y el motivo es el mismo: las
-// dos enseñaban las DIEZ etapas todo el tiempo, cuando lo único que importa
-// de un cliente es en cuál está. Las otras nueve son ruido hasta el momento
-// en que lo vas a mover.
+// dos enseñaban todos los estados a la vez, cuando lo único que importa de un
+// cliente es en cuál está. Los otros son ruido hasta que lo vas a mover.
 //
-// Así que ahora se ve una sola cosa grande —la etapa de ahora, con su color—
-// y las demás salen solo al tocarla. Y se cambia desde aquí, sin entrar a
-// Editar.
+// SIN NÚMEROS, a propósito. Antes el botón decía "2" en un círculo y "2 de 10"
+// debajo, y la lista numeraba del 1 al 10. Eso hacía pensar que es un proceso
+// por el que se avanza, y no lo es: un cliente no pasa "del 2 al 3", está en
+// uno y ya. Ahora lo único que distingue un estado de otro es su COLOR.
 import { useState } from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -37,7 +37,6 @@ export default function SelectorEtapa({
     (e && estados[e]) || { label: e || 'Sin etapa', color: '#64748b', bg: '#f1f5f9' }
 
   const actual = info(valor)
-  const pos = etapas.indexOf(valor ?? '')
   const sePuede = !!onCambiar && !deshabilitado
 
   async function elegir(etapa: string) {
@@ -71,26 +70,27 @@ export default function SelectorEtapa({
           elevation: 4,
         }}
       >
+        {/* Antes aquí iba el número de la etapa. Ahora es solo una marca: el
+            color ya dice cuál es, el número sobraba y además mentía diciendo
+            que había un orden que recorrer. */}
         <View style={{
           width: 46, height: 46, borderRadius: 23,
           backgroundColor: 'rgba(255,255,255,0.22)',
           alignItems: 'center', justifyContent: 'center',
         }}>
-          <Text style={{ fontSize: 17, fontWeight: '900', color: '#fff' }}>
-            {pos >= 0 ? pos + 1 : '–'}
-          </Text>
+          <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: '#fff' }} />
         </View>
 
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 1, color: 'rgba(255,255,255,0.8)' }}>
-            ETAPA DE VENTA
+            ESTADO DE SEGUIMIENTO
           </Text>
           <Text style={{ fontSize: 20, fontWeight: '900', color: '#fff', marginTop: 2 }} numberOfLines={1}>
             {actual.label}
           </Text>
-          {pos >= 0 ? (
+          {sePuede ? (
             <Text style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.75)', marginTop: 2 }}>
-              {pos + 1} de {etapas.length}{sePuede ? '  ·  toca para cambiarla' : ''}
+              toca para cambiarlo
             </Text>
           ) : null}
         </View>
@@ -124,15 +124,16 @@ export default function SelectorEtapa({
                   opacity: guardando && !cargando ? 0.45 : 1,
                 }}
               >
+                {/* Punto de color, no número: la lista no es un orden a seguir. */}
                 <View style={{
                   width: 26, height: 26, borderRadius: 13,
                   alignItems: 'center', justifyContent: 'center',
                   backgroundColor: esta ? it.color : it.color + '26',
                 }}>
-                  <Text style={{
-                    fontSize: 11.5, fontWeight: '800',
-                    color: esta ? '#fff' : it.color,
-                  }}>{i + 1}</Text>
+                  <View style={{
+                    width: 10, height: 10, borderRadius: 5,
+                    backgroundColor: esta ? '#fff' : it.color,
+                  }} />
                 </View>
                 <Text style={{
                   flex: 1, fontSize: 14.5,

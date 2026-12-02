@@ -72,6 +72,7 @@ const TIPO_CREDITO_LABEL: Record<string, string> = {
 export const ESTADOS: Record<string, { label: string; color: string; bg: string }> = {
   primer_contacto:    { label: 'Primer contacto',        color: '#9a7018', bg: '#fdf8e6' }, // trigo dorado
   por_perfilar:       { label: 'Por perfilar',           color: '#7a5230', bg: '#f8ede0' }, // caoba
+  buscando_opciones:  { label: 'Buscando opciones',     color: '#1e5a8a', bg: '#e8f1f8' }, // azul
   no_contesta:        { label: 'No contesta',            color: '#6b7280', bg: '#f2f3f5' }, // pizarra
   cita_por_agendar:   { label: 'Cita por agendar',      color: '#bf4e1a', bg: '#fef2e8' }, // teja
   cita_a_futuro:      { label: 'Cita a futuro',         color: '#a07020', bg: '#fefae6' }, // ámbar
@@ -83,7 +84,7 @@ export const ESTADOS: Record<string, { label: string; color: string; bg: string 
 }
 
 export const ORDEN_ESTADOS = [
-  'primer_contacto', 'por_perfilar', 'no_contesta', 'cita_por_agendar',
+  'primer_contacto', 'por_perfilar', 'buscando_opciones', 'no_contesta', 'cita_por_agendar',
   'cita_a_futuro', 'cita_agendada', 'seguimiento_cierre', 'compro', 'compro_externo', 'descartado',
 ]
 
@@ -110,9 +111,12 @@ const RAZONES_DESCARTE = [
   { value: 'otro',            label: 'Otro' },
 ]
 
-// Etapas de venta seleccionables al crear/editar un cliente. Es la lista
-// canónica usada en el formulario y en la pantalla de detalle: incluye TODAS
-// las etapas (primer contacto, cita a futuro, etc.) para que coincidan.
+// Los estados de seguimiento de un cliente. Es la lista canónica que usan el
+// formulario y la pantalla de detalle.
+//
+// El orden es solo para que la lista salga siempre igual: NO es un proceso ni
+// una numeración. Un cliente no "avanza del 2 al 3" — está en uno, y ya. Por
+// eso ni el selector ni la ficha muestran números (ver SelectorEtapa).
 export const ETAPAS_CLIENTE = ORDEN_ESTADOS
 
 function estadoInfo(e: string) {
@@ -126,7 +130,7 @@ function estadoInfo(e: string) {
 // texto ("Seg. de cierre" era la peor, 1.76:1). Lo mismo pasaba con los
 // numeros de los KPIs y con el teal de la marca usado como icono o texto
 // sobre la tarjeta (2.46:1).
-// Lo que sigue conserva el TONO -el color significa una etapa de venta, no es
+// Lo que sigue conserva el TONO -el color significa un estado de seguimiento, no es
 // decoracion- y solo le sube el brillo lo justo. En modo claro casi nada
 // cambia: 5 de 11 pildoras, un 2-4% mas oscuras.
 // Se cachea porque se llama una vez por fila y la aritmetica en HSL puede
