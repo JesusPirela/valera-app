@@ -14,7 +14,7 @@ import { AppState, Platform } from 'react-native'
 // b8 (30/nov): tira el cache viejo de propiedades. Habia listas guardadas con
 // propiedades ya borradas y sin las recien publicadas; sin esto el arreglo no
 // se nota hasta que cada lista cumpla sus 5 minutos.
-const CACHE_BUSTER = '8'
+const CACHE_BUSTER = '9'
 
 export const queryClient = new QueryClient({
   defaultOptions: {

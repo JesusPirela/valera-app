@@ -131,6 +131,10 @@ export default function EditarPropiedad() {
   const [guardadoOk, setGuardadoOk] = useState(false)
   const [mejorando, setMejorando] = useState(false)
   const [mejorandoMsg, setMejorandoMsg] = useState('')
+  // El texto que el asesor tenia antes de pedir la IA. La funcion ahora
+  // BORRA las lineas que la IA no puede respaldar con este texto, asi que
+  // tiene que haber camino de regreso si se llevo algo que si era cierto.
+  const [textoAntesDeIA, setTextoAntesDeIA] = useState<string | null>(null)
   const [verImagen, setVerImagen] = useState<string | null>(null)
   const [borrando, setBorrando] = useState(false)
   const [publicandoEb, setPublicandoEb] = useState(false)
@@ -738,8 +742,12 @@ export default function EditarPropiedad() {
       }
       if ((data as any)?.error) throw new Error((data as any).error)
       if (!data?.texto) throw new Error('La IA no devolvió texto. Intenta de nuevo.')
+      const quitadas: string[] = Array.isArray((data as any)?.quitadas) ? (data as any).quitadas : []
+      setTextoAntesDeIA(body.descripcion ?? '')
       setDescripcion(data.texto)
-      setMejorandoMsg('✓ Descripción mejorada')
+      setMejorandoMsg(quitadas.length
+        ? `✓ Descripción mejorada. Se quitaron ${quitadas.length} línea${quitadas.length > 1 ? 's' : ''} que la IA agregó sin que estuvieran en tu texto.`
+        : '✓ Descripción mejorada')
     } catch (err: any) {
       const msg: string = err.message || 'Error al mejorar con IA'
       setMejorandoMsg('✗ ' + msg)
@@ -1486,7 +1494,7 @@ export default function EditarPropiedad() {
           placeholder="Detalles de la propiedad..."
           placeholderTextColor={c.placeholder}
           value={descripcion}
-          onChangeText={v => { setDescripcion(v); setMejorandoMsg('') }}
+          onChangeText={v => { setDescripcion(v); setMejorandoMsg(''); setTextoAntesDeIA(null) }}
           multiline
           numberOfLines={4}
           maxLength={5000}
@@ -1496,6 +1504,22 @@ export default function EditarPropiedad() {
           <Text style={{ fontSize: 12, marginTop: 4, marginBottom: 4, color: mejorandoMsg.startsWith('✓') ? '#4caf50' : '#ef5350' }}>
             {mejorandoMsg}
           </Text>
+        ) : null}
+        {textoAntesDeIA !== null ? (
+          <TouchableOpacity
+            style={{ alignSelf: 'flex-start', marginBottom: 6, paddingVertical: 4 }}
+            onPress={() => {
+              setDescripcion(textoAntesDeIA)
+              setTextoAntesDeIA(null)
+              setMejorandoMsg('')
+            }}
+          >
+            {/* `c.text` a proposito: es el color de texto del tema, el mismo que
+                ya se mide contra este fondo en claro y en oscuro. */}
+            <Text style={{ fontSize: 12, fontWeight: '700', color: c.text, textDecorationLine: 'underline' }}>
+              Deshacer y volver a mi texto
+            </Text>
+          </TouchableOpacity>
         ) : null}
 
         <Text style={styles.label}>Asesor de contacto</Text>

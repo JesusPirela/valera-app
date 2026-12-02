@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { quitarInventado } from './sin-inventar.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -208,6 +209,9 @@ DATOS (usa estos números exactos, no inventes):
 6. EMOJIS — regla crítica: cada emoji debe representar visualmente lo que dice su línea (🍳 cocina, 🛋️ sala, 🌳 jardín, 🚗 estacionamiento, 🏊 alberca, 🏋️ gimnasio, 🔒 seguridad, etc.). NUNCA uses el mismo emoji más de una vez en toda la descripción, salvo 🛏️ cuando hay varias recámaras distintas. Varía los emojis; no pongas ✨ o 🏠 repetidamente.
 7. TRATO DE USTED en todo el texto. Nada de "descubre", "ven", "tu hogar": va "descubra", "venga", "su hogar". Es un anuncio formal, no un mensaje entre amigos.
 8. Si abajo aparece la línea "🏷️ Modelo: …", CONSÉRVALA TAL CUAL y EXACTAMENTE en su lugar: justo DEBAJO de la línea del precio. No la muevas al final ni a otra sección, no la borres ni la modifiques.
+9. NO INVENTES NADA. Cada espacio, acabado, instalación o amenidad que escribas tiene que estar dicho en la "Descripción original". Si la descripción original no menciona cocina, no escribas cocina. Si no menciona jardín, no escribas jardín. Si no menciona clóset, no escribas clóset. NO completes la lista con lo que suele traer una propiedad así, NO deduzcas "lo típico" y NO rellenes para que el anuncio se vea más largo: una descripción corta y verdadera está bien, una larga con cosas supuestas se rechaza y se borra.
+10. En la sección de ubicación (📍) puedes hablar de la zona que aparece arriba en "Zona", pero NO afirmes qué hay cerca (escuelas, plazas comerciales, restaurantes, avenidas, hospitales, parques) si la descripción original no lo dice. Habla del carácter de la zona, no de un inventario de lo que la rodea.
+11. En la sección ✨ describe el carácter y para quién es, con lo que ya se sabe. No le atribuyas espacios, acabados ni amenidades que no estén en la descripción original.
 
 Responde ÚNICAMENTE con la descripción en este formato exacto:
 
@@ -218,34 +222,41 @@ ${lineasDatos.length ? '\n' + lineasDatos.join('\n') : ''}${m2 ? `\n📐 Constru
 
 ✨ [2-3 oraciones atractivas: qué hace especial esta propiedad, para quién es ideal. Sin números, sin nombres de inmobiliarias/personas, sin comisiones]
 
+${tipo !== 'terreno' ? `[INSTRUCCIÓN CRÍTICA: las TRES secciones de lista que siguen (espacios, equipamiento y amenidades) se escriben SOLO con lo que la descripción original menciona, y se omiten por completo si no menciona nada de eso. Omitir una sección significa no escribir ni su encabezado ni una sola línea debajo: se pasa directo a la siguiente. NUNCA inventes una línea para que una sección no quede vacía, y NUNCA escribas un encabezado sin líneas. Si la descripción original no describe la propiedad, lo correcto es pasar del ✨ directo al 📍.]
+
+[SI la descripción original menciona espacios interiores, escribe exactamente:
 ${t.distribucion}
 
-[Lista de espacios interiores, un emoji por línea. Basarte en la descripción original e inferir espacios típicos:
-🛋️ Sala y comedor integrados
-🍳 Cocina integral
-🛏️ Recámara principal con clóset y baño completo
-🛏️ Recámara secundaria
-🚿 Baño completo
-🧺 Área de lavado
-🚗 Cajón(es) de estacionamiento]
-${tipo !== 'terreno' ? `[INSTRUCCIÓN CRÍTICA: Las siguientes dos secciones (Equipamiento y Amenidades) SOLO aparecen si hay información real en la descripción original. Si no hay datos, NO escribas el encabezado ni nada relacionado con esa sección. Elimínala completamente del texto.]
+(una línea por espacio, cada una con un emoji que represente ESE espacio, y SOLO los espacios que la descripción original nombra)
+(línea en blanco)]
 
-[SI hay equipamiento mencionado en la descripción original, escribe exactamente:
+[SI la descripción original menciona equipamiento o instalaciones, escribe exactamente:
 ${t.equipo}
 
-🛗 (elemento)
-...
+(una línea por elemento, SOLO los que la descripción original nombra)
 (línea en blanco)]
 
-[SI hay amenidades mencionadas en la descripción original, escribe exactamente:
+[SI la descripción original menciona amenidades, escribe exactamente:
 ${t.amenidades}
 
-🏊 (elemento)
-...
+(una línea por amenidad, SOLO las que la descripción original nombra)
 (línea en blanco)]
-` : ''}📍 [2-3 oraciones sobre ubicación: fraccionamiento/colonia, conectividad, qué tiene cerca. Sin números, sin nombres de inmobiliarias/personas, sin teléfonos]
+` : ''}📍 [2-3 oraciones sobre la ubicación, con el carácter y el ambiente de la zona que aparece en "Zona". Si la descripción original nombra el fraccionamiento/colonia, vialidades o lugares cercanos, puedes retomarlos; si NO los nombra, no los inventes ni listes qué hay cerca. Sin números, sin nombres de inmobiliarias/personas, sin teléfonos]
 
 📲 ${cierreResuelto}`
+
+    // El modelo NO es la última palabra. Antes de devolver nada se comprueba
+    // que cada línea de las listas hable de algo que el asesor escribió; lo
+    // que no tiene respaldo se borra. Así, aunque un modelo desobedezca la
+    // regla 9 (o lo cambien por otro mañana), la ficha no afirma nada que
+    // nadie dijo.
+    const entregar = (texto: string, modelo: string): Response => {
+      const r = quitarInventado(texto, descripcion ?? '', [t.distribucion, t.equipo, t.amenidades])
+      if (r.quitadas.length) {
+        console.warn(`[mejorar-descripcion] ${modelo}: ${r.quitadas.length} linea(s) sin respaldo en la descripcion original -> ${r.quitadas.join(' | ')}`)
+      }
+      return new Response(JSON.stringify({ texto: r.texto, modelo, quitadas: r.quitadas }), { headers: CORS })
+    }
 
     const errores: string[] = []
 
@@ -253,7 +264,7 @@ ${t.amenidades}
     if (openrouterKey) {
       for (const mdl of MODELOS_OPENROUTER) {
         const r = await llamarOpenRouter(openrouterKey, mdl, prompt)
-        if (r.ok) return new Response(JSON.stringify({ texto: r.texto, modelo: mdl }), { headers: CORS })
+        if (r.ok) return entregar(r.texto!, mdl)
         errores.push(`openrouter/${mdl}: ${r.err}`)
         console.warn(`[mejorar-descripcion] openrouter ${mdl} fallo (${r.status}): ${r.err}`)
       }
@@ -263,7 +274,7 @@ ${t.amenidades}
     if (groqKey) {
       for (const mdl of MODELOS_GROQ) {
         const r = await llamarGroq(groqKey, mdl, prompt)
-        if (r.ok) return new Response(JSON.stringify({ texto: r.texto, modelo: `groq/${mdl}` }), { headers: CORS })
+        if (r.ok) return entregar(r.texto!, `groq/${mdl}`)
         errores.push(`groq/${mdl}: ${r.err}`)
         console.warn(`[mejorar-descripcion] groq ${mdl} fallo (${r.status}): ${r.err}`)
       }
@@ -273,7 +284,7 @@ ${t.amenidades}
     if (geminiKey) {
       for (const mdl of MODELOS_GEMINI) {
         const g = await llamarGemini(geminiKey, mdl, prompt)
-        if (g.ok) return new Response(JSON.stringify({ texto: g.texto, modelo: `gemini/${mdl}` }), { headers: CORS })
+        if (g.ok) return entregar(g.texto!, `gemini/${mdl}`)
         errores.push(`gemini/${mdl}: ${g.err}`)
         console.warn(`[mejorar-descripcion] gemini ${mdl} fallo: ${g.err}`)
       }
