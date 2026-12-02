@@ -13,6 +13,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase } from '../../lib/supabase'
+import { leerPrecio } from '../../lib/precio'
 import { leerArchivo } from '../../lib/leer-archivo'
 import { useColors } from '../../lib/ThemeContext'
 import PillSelector from '../../components/ui/PillSelector'
@@ -239,7 +240,7 @@ export default function AliadoNuevaPropiedadProspectador() {
 
   async function guardar() {
     if (!titulo.trim() || !direccion.trim()) { alerta('El título y la dirección son obligatorios.'); return }
-    const precioNum = precio ? parseFloat(precio) : null
+    const precioNum = leerPrecio(precio)
     if (precio && isNaN(precioNum!)) { alerta('El precio debe ser un número válido.'); return }
 
     setGuardando(true)

@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../../lib/supabase'
+import { leerPrecio } from '../../lib/precio'
 import { leerArchivo } from '../../lib/leer-archivo'
 import { mensajeDeEdge } from '../../lib/edge'
 import { thumb } from '../../lib/img'
@@ -853,7 +854,7 @@ export default function EditarPropiedad() {
       Alert.alert('Error', 'El título y la dirección son obligatorios.')
       return
     }
-    const precioNum = precio ? parseFloat(precio) : null
+    const precioNum = leerPrecio(precio)
     if (precio && isNaN(precioNum!)) {
       Alert.alert('Error', 'El precio debe ser un número válido.')
       return

@@ -19,6 +19,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../../lib/supabase'
+import { leerPrecio } from '../../lib/precio'
 import { leerArchivo } from '../../lib/leer-archivo'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
@@ -837,7 +838,7 @@ export default function NuevaPropiedad() {
     // pantalla pero NO se bloquea el guardado: pegar el código tiene que
     // bastar. Antes el link se exigía antes de importar y había que pegar dos
     // veces; eso es justo lo que se vino a quitar.
-    const precioNum = precio ? parseFloat(precio) : null
+    const precioNum = leerPrecio(precio)
     if (precio && isNaN(precioNum!)) {
       Alert.alert('Error', 'El precio debe ser un número válido.')
       return
