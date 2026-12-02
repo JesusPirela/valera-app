@@ -8,6 +8,8 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { useColors } from '../lib/ThemeContext'
+import BotonesPosponer from './BotonesPosponer'
+import { popupPospuesto, reactivarPopup } from '../lib/posponer'
 
 type Anuncio = {
   id: string; titulo: string; cuerpo: string; prioridad: 'normal' | 'alta' | 'critica'
@@ -24,8 +26,11 @@ export default function AnunciosPopup() {
   const cargar = useCallback(async () => {
     const { data } = await supabase.rpc('get_mi_anuncio_pendiente')
     const a = (data ?? [])[0] as Anuncio | undefined
-    if (a && !saliendo.has(a.id)) setAnuncio(a)
-    else setAnuncio(null)
+    if (!a || saliendo.has(a.id)) { setAnuncio(null); return }
+    // El silencio es por AVISO, no por popup: si pospusiste el de la reunión
+    // del viernes y luego publican otro urgente, ese sí sale.
+    if (await popupPospuesto('anuncios', a.id)) { setAnuncio(null); return }
+    setAnuncio(a)
   }, [saliendo])
 
   useEffect(() => { cargar() }, [cargar])
@@ -40,6 +45,7 @@ export default function AnunciosPopup() {
     if (!anuncio) return
     setGuardando(true)
     await supabase.rpc('marcar_anuncio_visto', { p_anuncio_id: anuncio.id })
+    await reactivarPopup('anuncios', anuncio.id)
     setSaliendo(prev => new Set(prev).add(anuncio.id))
     setGuardando(false)
     setAnuncio(null)
@@ -49,6 +55,7 @@ export default function AnunciosPopup() {
     if (!anuncio) return
     setGuardando(true)
     await supabase.rpc('confirmar_anuncio', { p_anuncio_id: anuncio.id, p_confirmacion: valor })
+    await reactivarPopup('anuncios', anuncio.id)
     setSaliendo(prev => new Set(prev).add(anuncio.id))
     setGuardando(false)
     setAnuncio(null)
@@ -120,9 +127,6 @@ export default function AnunciosPopup() {
                     <Text style={[s.btnSecTxt, { color: '#c0392b' }]}>No podré</Text>
                   </TouchableOpacity>
                 </View>
-                <TouchableOpacity style={s.luego} onPress={luego}>
-                  <Text style={[s.luegoTxt, { color: c.textMute }]}>Responder luego</Text>
-                </TouchableOpacity>
               </>
             ) : (
               <TouchableOpacity
@@ -133,6 +137,14 @@ export default function AnunciosPopup() {
                 <Text style={s.btnTxt}>Entendido</Text>
               </TouchableOpacity>
             )}
+            {/* Fuera del if: tanto una reunión por confirmar como un aviso
+                normal se pueden posponer. El silencio guarda el id del aviso,
+                así que vale para este y no para los que vengan. */}
+            <BotonesPosponer
+              popup="anuncios"
+              sufijo={anuncio.id}
+              onPospuesto={() => { setAnuncio(null) }}
+            />
           </View>
         </View>
       </View>

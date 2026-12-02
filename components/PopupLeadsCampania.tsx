@@ -4,6 +4,8 @@ import { router, usePathname } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../lib/supabase'
 import { getUsuarioActual } from '../lib/sesion'
+import BotonesPosponer from './BotonesPosponer'
+import { popupPospuesto, reactivarPopup } from '../lib/posponer'
 
 const SEEN_KEY = 'lc_seen_v1'
 // Solo insiste con leads llegados en los últimos 14 días para no revivir la
@@ -22,14 +24,16 @@ export default function PopupLeadsCampania() {
   const pathname = usePathname()
   const [nuevos, setNuevos] = useState<Nuevo[]>([])
   const [visible, setVisible] = useState(false)
-  // Si el usuario toca "Después", no re-molestar hasta el próximo arranque.
-  const pospuesto = useRef(false)
+  // Antes esto era un useRef: el "Después" duraba lo que durara la pestaña
+  // abierta y el popup volvía a salir al recargar. Ahora el posponer vive en
+  // el almacenamiento del navegador con la fecha en que vuelve.
   const revisandoRef = useRef(false)
 
   const revisar = useCallback(async () => {
-    if (pospuesto.current || revisandoRef.current) return
+    if (revisandoRef.current) return
     revisandoRef.current = true
     try {
+      if (await popupPospuesto('leads-campania')) return
       const { data: { user } } = await getUsuarioActual()
       if (!user) return
       const desde = new Date(Date.now() - DIAS * 86400_000).toISOString()
@@ -73,12 +77,11 @@ export default function PopupLeadsCampania() {
   }, [revisar])
 
   function verAhora() {
+    // Si va a atenderlos, el silencio ya no aplica: que vuelva a avisar en
+    // cuanto lleguen leads nuevos.
+    reactivarPopup('leads-campania')
     setVisible(false)
     router.push('/(prospectador)/leads-campania')
-  }
-  function despues() {
-    pospuesto.current = true
-    setVisible(false)
   }
 
   // No taparse a sí mismo si el usuario ya está en la tabla.
@@ -86,7 +89,7 @@ export default function PopupLeadsCampania() {
   if (!visible || nuevos.length === 0) return null
 
   return (
-    <Modal transparent visible animationType="fade" onRequestClose={despues}>
+    <Modal transparent visible animationType="fade" onRequestClose={() => setVisible(false)}>
       <View style={styles.overlay}>
         <View style={styles.card}>
           <View style={styles.iconWrap}><Text style={{ fontSize: 30 }}>📣</Text></View>
@@ -114,9 +117,9 @@ export default function PopupLeadsCampania() {
           <TouchableOpacity style={styles.btnPrim} onPress={verAhora} activeOpacity={0.85}>
             <Text style={styles.btnPrimTxt}>📋 Atender ahora</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.btnGhost} onPress={despues} activeOpacity={0.7}>
-            <Text style={styles.btnGhostTxt}>Después</Text>
-          </TouchableOpacity>
+          {/* Esta tarjeta es blanca fija (no sigue el tema), así que el color
+              del texto se pasa a mano: morado oscuro sobre #fff. */}
+          <BotonesPosponer popup="leads-campania" color="#4c1d95" onPospuesto={() => setVisible(false)} />
         </View>
       </View>
     </Modal>

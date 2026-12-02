@@ -2,15 +2,20 @@
 // Lista las citas pendientes del asesor; al tocar una abre el wizard de 3
 // preguntas y, al guardar, la quita de la lista.
 //
-// ⚠️ DORMIDO A PROPÓSITO: este componente NO está montado en ningún layout
-// todavía (para no molestar a los usuarios, como se pidió). Para activarlo,
-// montarlo en app/(prospectador)/_layout.tsx:  <RetroPendientesPopup enabled />
+// Está montado con `enabled` en (prospectador)/_layout.tsx y en
+// (admin)/_layout.tsx. (El comentario que decía "dormido, no está montado en
+// ningún layout" quedó viejo: sí lo está.)
+//
+// "Más tarde" era un setState y el popup volvía a salir al recargar; ahora
+// pospone de verdad, con fecha guardada.
 import { useEffect, useState } from 'react'
 import { Modal, View, Text, TouchableOpacity, StyleSheet, FlatList } from 'react-native'
 import { router } from 'expo-router'
 import { supabase } from '../lib/supabase'
 import { useColors } from '../lib/ThemeContext'
 import RetroCitaWizard, { CitaRetro } from './RetroCitaWizard'
+import BotonesPosponer from './BotonesPosponer'
+import { popupPospuesto, reactivarPopup } from '../lib/posponer'
 
 type Pendiente = { id: string; cliente_nombre: string | null; interesado_en: string | null; dia_cita: string | null }
 
@@ -24,7 +29,9 @@ export default function RetroPendientesPopup({ enabled = false }: { enabled?: bo
     const { data } = await supabase.rpc('get_mis_citas_pendientes_retro')
     const lista = (data ?? []) as Pendiente[]
     setPendientes(lista)
-    if (lista.length > 0) setAbierto(true)
+    // La lista se carga igual (la usa el wizard), pero el modal solo se abre
+    // si no está pospuesto.
+    if (lista.length > 0 && !(await popupPospuesto('retro-pendientes'))) setAbierto(true)
   }
 
   useEffect(() => { if (enabled) cargar() }, [enabled])
@@ -53,12 +60,18 @@ export default function RetroPendientesPopup({ enabled = false }: { enabled?: bo
                 </TouchableOpacity>
               )}
             />
-            <TouchableOpacity style={s.verTodas} onPress={() => { setAbierto(false); router.push('/(prospectador)/mis-retros') }}>
+            <TouchableOpacity
+              style={s.verTodas}
+              onPress={() => {
+                // Va a atenderlas: el silencio deja de aplicar.
+                reactivarPopup('retro-pendientes')
+                setAbierto(false)
+                router.push('/(prospectador)/mis-retros')
+              }}
+            >
               <Text style={s.verTodasTxt}>📋 Ver todas mis citas</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={s.despues} onPress={() => setAbierto(false)}>
-              <Text style={[s.despuesTxt, { color: c.textSub }]}>Más tarde</Text>
-            </TouchableOpacity>
+            <BotonesPosponer popup="retro-pendientes" onPospuesto={() => setAbierto(false)} />
           </View>
         </View>
       </Modal>
