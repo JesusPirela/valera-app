@@ -643,7 +643,7 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
               </Text>
             </TouchableOpacity>
           )}
-          {onMoverLeads && item.es_lead_campania && item.enviado_crm && !soloLectura && (
+          {onMoverLeads && !soloLectura && (
             <TouchableOpacity
               style={[s.actionEdit, { backgroundColor: '#f3eefb', borderColor: '#c9b6e8' },
                       darkMode && { backgroundColor: '#241a33', borderColor: '#6a3fa0' }]}
@@ -778,9 +778,13 @@ export default function CRM() {
 
   // Solo para fichas que SI vinieron de una campaña: a un cliente capturado a
   // mano no se le puede inventar un origen que nunca tuvo.
+  // `en_bandeja_leads` y no `es_lead_campania`: esa segunda dice de donde
+  // VINO la ficha, la cuenta el cockpit y la usa el popup de leads
+  // pendientes. Marcarla aqui inflaria ese numero con gente que nunca vino
+  // de una campaña.
   async function moverALeads(cliente: any) {
     const { data, error } = await supabase.from('clientes')
-      .update({ enviado_crm: false, enviado_crm_at: null })
+      .update({ en_bandeja_leads: true, enviado_crm: false, enviado_crm_at: null })
       .eq('id', cliente.id).select('id')
     if (error) { avisar('No fue posible mover la ficha: ' + error.message); return }
     if (!data || data.length === 0) {
@@ -788,7 +792,7 @@ export default function CRM() {
       return
     }
     queryClient.invalidateQueries({ queryKey: ['clientes'] })
-    avisar(`${cliente.nombre || 'La ficha'} regresó a la bandeja de leads de campaña.`)
+    avisar(`${cliente.nombre || 'La ficha'} pasó a la bandeja de leads de campaña.`)
   }
 
   function toggleVista() {
@@ -974,6 +978,7 @@ export default function CRM() {
           // aquí, moverlos no se notaría y parecería que no pasó nada.
           .or('tipo_operacion.is.null,tipo_operacion.neq.captacion')
           .or('es_lead_campania.is.null,es_lead_campania.eq.false,enviado_crm.eq.true')
+          .or('en_bandeja_leads.is.null,en_bandeja_leads.eq.false')
           // El 'id' como desempate hace el orden TOTAL: sin él, dos clientes con
           // el mismo updated_at pueden caer en dos páginas a la vez (duplicados
           // en la lista) o en ninguna (clientes que desaparecen).
@@ -1673,7 +1678,7 @@ export default function CRM() {
     { id: 'presupuesto', label: 'Presupuesto',    flex: 1.2, mw: 0, filterable: true },
     { id: 'fecha',       label: 'Prox. seguim.',  flex: 1.5, mw: 0, sortable: true },
     { id: 'notas',       label: 'Notas',          flex: 2.5, mw: 0 },
-    { id: 'acciones',    label: '',               flex: 0.5, mw: 70 },
+    { id: 'acciones',    label: '',               flex: 0.6, mw: 96 },
   ] : [
     { id: 'nombre',       label: 'Nombre',        flex: 0, mw: 130 },
     { id: 'telefono',    label: 'Teléfono',       flex: 0, mw: 124 },
@@ -1684,7 +1689,7 @@ export default function CRM() {
     { id: 'presupuesto', label: 'Presupuesto',    flex: 0, mw: 105, filterable: true },
     { id: 'fecha',       label: 'Prox. seguim.',  flex: 0, mw: 105, sortable: true },
     { id: 'notas',       label: 'Notas',          flex: 0, mw: 230 },
-    { id: 'acciones',    label: '',               flex: 0, mw: 74 },
+    { id: 'acciones',    label: '',               flex: 0, mw: 100 },
   ]
 
   function cStyle(col: TCol) {
@@ -2298,6 +2303,16 @@ export default function CRM() {
                               accessibilityLabel={`Mover ${item.nombre} a la cartera de propietarios`}
                             >
                               <Ionicons name="home-outline" size={17} color="#8a5a1f" />
+                            </TouchableOpacity>
+                          )}
+                          {puedeMover && !soloLectura && (
+                            <TouchableOpacity
+                              onPress={() => moverALeads(item)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              activeOpacity={0.6}
+                              accessibilityLabel={`Mover ${item.nombre} a la bandeja de leads`}
+                            >
+                              <Ionicons name="megaphone-outline" size={17} color="#7c3aed" />
                             </TouchableOpacity>
                           )}
                           <TouchableOpacity

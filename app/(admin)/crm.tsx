@@ -290,14 +290,22 @@ export default function AdminCRM() {
 
   // Solo para fichas que SI vinieron de una campaña: se devuelven a esa
   // bandeja quitandoles la marca de "ya enviado al CRM".
+  // `en_bandeja_leads` y no `es_lead_campania`: esa segunda dice de donde
+  // VINO la ficha y la cuenta el cockpit.
   async function moverALeads(cliente: any) {
-    const { error } = await supabase.from('clientes')
-      .update({ enviado_crm: false, enviado_crm_at: null }).eq('id', cliente.id)
+    const { data, error } = await supabase.from('clientes')
+      .update({ en_bandeja_leads: true, enviado_crm: false, enviado_crm_at: null })
+      .eq('id', cliente.id).select('id')
     if (error) {
       const m = 'No fue posible mover la ficha: ' + error.message
       Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
       return
     }
+    // Un update que no toca nada NO da error: devuelve cero filas.
+    const m = (!data || data.length === 0)
+      ? 'No se movió nada. Esta ficha es de otra persona y solo quien la lleva puede moverla.'
+      : `${cliente.nombre || 'La ficha'} pasó a la bandeja de leads de campaña.`
+    Platform.OS === 'web' ? window.alert(m) : Alert.alert('', m)
     cargarClientes()
   }
 
@@ -810,7 +818,7 @@ export default function AdminCRM() {
                               <Text style={styles.actionMoverText}>A propietarios</Text>
                             </TouchableOpacity>
                           )}
-                          {item.es_lead_campania && item.enviado_crm && (
+                          {(
                             <TouchableOpacity
                               style={styles.actionMover}
                               onPress={() => moverALeads(item)}

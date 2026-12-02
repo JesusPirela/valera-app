@@ -148,7 +148,8 @@ export default function LeadsCampania() {
       const { data, error } = await supabase
         .from('clientes')
         .select('id, nombre, telefono, zona_busqueda, presupuesto, estado, notas, wa_count, call_count, primer_contacto_at, respuesta_cliente, enviado_crm, enviado_crm_at, created_at, leads_campania(extra)')
-        .eq('es_lead_campania', true)
+        // Las que vinieron de una campaña y las que se mandaron aquí a mano.
+        .or('es_lead_campania.eq.true,en_bandeja_leads.eq.true')
         .eq('responsable_id', respId)
         .is('eliminado_at', null)
         .order('created_at', { ascending: false })
@@ -264,7 +265,7 @@ export default function LeadsCampania() {
   // Mandar un lead al CRM normal: aparece allá, sale de "Activos" y queda en
   // "Historial". El cliente NO se borra; solo se marca enviado_crm.
   function enviarACrm(l: Lead) {
-    patchLead(l.id, { enviado_crm: true, enviado_crm_at: new Date().toISOString() })
+    patchLead(l.id, { enviado_crm: true, enviado_crm_at: new Date().toISOString(), en_bandeja_leads: false } as any)
     qc.invalidateQueries({ queryKey: ['clientes'] }) // que el CRM normal lo tome
   }
   // Pasarlo a la CARTERA DE PROPIETARIOS: es la misma ficha, marcada como
@@ -278,6 +279,7 @@ export default function LeadsCampania() {
       propiedad_id: datos.propiedad_id,
       enviado_crm: true,
       enviado_crm_at: new Date().toISOString(),
+      en_bandeja_leads: false,
     } as any)
     qc.invalidateQueries({ queryKey: ['clientes'] })
     setAPropietario(null)
