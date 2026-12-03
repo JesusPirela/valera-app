@@ -199,19 +199,30 @@ export default function PropiedadesSugeridas({
 
   return (
     <View style={[st.caja, { backgroundColor: c.card, borderColor: c.border }]}>
-      <TouchableOpacity style={st.cabecera} onPress={() => setAbierto(v => !v)} activeOpacity={0.8}>
-        <View style={{ flex: 1 }}>
+      {/* El título, el contador y la flecha van juntos en el primer renglón:
+          con la flecha pegada a la esquina derecha y media pantalla de por
+          medio, dejaba de leerse como parte del mismo control. El subtítulo va
+          debajo, que es donde no estorba. */}
+      <TouchableOpacity
+        style={st.cabecera}
+        onPress={() => setAbierto(v => !v)}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: abierto }}
+      >
+        <View style={st.cabFila}>
           <Text style={[st.titulo, { color: c.text }]}>Opciones para este cliente</Text>
-          <Text style={[st.sub, { color: c.textMute }]}>
-            {sinDatos
-              ? 'Sin presupuesto en su ficha — tócalo para buscar a mano'
-              : `${operacion === 'renta' ? 'Renta' : 'Venta'} · ${formatPrecioCorto(rangoFicha!.min)} a ${formatPrecioCorto(rangoFicha!.max)}${zonasFicha.length ? ` · ${zonasFicha.slice(0, 2).join(', ')}` : ' · sin zona'}`}
-          </Text>
+          {!!sugerencias.length && (
+            <View style={st.contador}><Text style={st.contadorTxt}>{sugerencias.length}</Text></View>
+          )}
+          <Ionicons name={abierto ? 'chevron-up' : 'chevron-down'} size={18} color={c.textMute} />
+          <View style={{ flex: 1 }} />
         </View>
-        {abierto && !!sugerencias.length && (
-          <View style={st.contador}><Text style={st.contadorTxt}>{sugerencias.length}</Text></View>
-        )}
-        <Ionicons name={abierto ? 'chevron-up' : 'chevron-down'} size={18} color={c.textMute} />
+        <Text style={[st.sub, { color: c.textMute }]}>
+          {sinDatos
+            ? 'Sin presupuesto en su ficha — tócalo para buscar a mano'
+            : `${operacion === 'renta' ? 'Renta' : 'Venta'} · ${formatPrecioCorto(rangoFicha!.min)} a ${formatPrecioCorto(rangoFicha!.max)}${zonasFicha.length ? ` · ${zonasFicha.slice(0, 2).join(', ')}` : ' · sin zona'}`}
+        </Text>
       </TouchableOpacity>
 
       {abierto && (
@@ -433,7 +444,8 @@ function Carrusel({ nivel, lista, seleccion, onToggle, onAbrir, onMandar, onDesc
 
 const st = StyleSheet.create({
   caja: { borderWidth: 1, borderRadius: 14, marginHorizontal: 16, marginTop: 12, overflow: 'hidden' },
-  cabecera: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
+  cabecera: { padding: 14, gap: 3 },
+  cabFila: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   titulo: { fontSize: 16, fontWeight: '800' },
   sub: { fontSize: 12, marginTop: 3 },
   contador: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10, backgroundColor: '#1a647015' },

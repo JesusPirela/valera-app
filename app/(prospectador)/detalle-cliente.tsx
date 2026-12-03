@@ -23,7 +23,7 @@ import { parchearListasClientes } from '../../lib/queryClient'
 import { conTimeout } from '../../lib/redIntentos'
 import PropiedadesSugeridas from '../../components/PropiedadesSugeridas'
 import SelectorEtapa from '../../components/SelectorEtapa'
-import { mezclar } from '../../lib/color'
+import { mezclar, legibleSobre } from '../../lib/color'
 import { mensajeCoordinacion, enlaceWhatsAppValera, fechaCitaLegible } from '../../lib/cita'
 import { registrarLlamada } from '../../lib/llamada-pendiente'
 
@@ -151,6 +151,72 @@ const stStyles = StyleSheet.create({
   bar: { width: 3, height: 16, borderRadius: 2 },
   text: { fontSize: 13, fontWeight: '800', letterSpacing: 0.2 },
 })
+
+// ── Plegable ─────────────────────────────────────────────
+// Una sección de la ficha que se abre y se cierra.
+//
+// POR QUÉ TODAS: la ficha creció hasta siete bloques —pendientes,
+// información, gestión, mensajes, historial, opciones y armar— y en un celular
+// eso son varias pantallas de scroll para llegar a lo de abajo. Plegadas, la
+// ficha entera se ve de un vistazo y cada quien abre lo que va a usar.
+//
+// Arranca abierto lo que se mira siempre (pendientes e información) y cerrado
+// lo que se consulta de vez en cuando. Cerrado NO es escondido: el número al
+// lado del título dice cuánto hay dentro, que es lo que evita que alguien dé
+// por hecho que la sección está vacía y no la abra nunca.
+//
+// Los botones de la sección —"Agendar", "Registrar"— viven FUERA del toque que
+// abre y cierra: si estuvieran dentro, apuntar mal a uno plegaría la sección
+// en vez de hacer lo que se quería.
+//
+// La flecha va pegada al título y no en la esquina derecha: separada por media
+// pantalla deja de leerse como parte del mismo control.
+function Plegable({
+  icon, label, accentColor, cuenta, abiertoInicial = false, acciones, estiloCaja, children,
+}: {
+  icon: string
+  label: string
+  accentColor: string
+  /** Cuántas cosas hay dentro. Se enseña al lado del título, abierto o no. */
+  cuenta?: number
+  abiertoInicial?: boolean
+  acciones?: React.ReactNode
+  estiloCaja?: any
+  children: React.ReactNode
+}) {
+  const c = useColors()
+  const [abierto, setAbierto] = useState(abiertoInicial)
+  const fondoCuenta = mezclar(accentColor, c.bg, 0.16)
+  return (
+    <View style={[styles.section, estiloCaja]}>
+      <View style={styles.plegableCab}>
+        <TouchableOpacity
+          style={styles.plegableToque}
+          onPress={() => setAbierto(v => !v)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: abierto }}
+          accessibilityLabel={`${abierto ? 'Ocultar' : 'Ver'} ${label.toLowerCase()}`}
+        >
+          <SectionTitle icon={icon} label={label} accentColor={accentColor} />
+          {cuenta ? (
+            <View style={[styles.plegableCuenta, { backgroundColor: fondoCuenta }]}>
+              <Text style={[styles.plegableCuentaTxt, { color: legibleSobre(accentColor, fondoCuenta, 4.5) }]}>
+                {cuenta}
+              </Text>
+            </View>
+          ) : null}
+          <Ionicons name={abierto ? 'chevron-up' : 'chevron-down'} size={18} color={c.textSub} />
+          <View style={{ flex: 1 }} />
+        </TouchableOpacity>
+        {acciones ?? null}
+      </View>
+      {/* Se oculta, no se desmonta: hay secciones que piden datos al montarse
+          y plegarlas no debería volver a pedirlos. */}
+      <View style={!abierto ? { display: 'none' } : undefined}>{children}</View>
+    </View>
+  )
+}
 
 // ── InfoRow ──────────────────────────────────────────────
 // Un renglón de la ficha. Si recibe `onEditar`, se toca y se edita ahí mismo:
@@ -799,8 +865,6 @@ export default function DetalleCliente() {
   // ir al botón "Editar" de arriba, que abre el formulario completo, para
   // cambiar una zona.
   // Los mensajes rápidos arrancan cerrados; la información, abierta.
-  const [msgsAbiertos, setMsgsAbiertos] = useState(false)
-  const [infoAbierta, setInfoAbierta] = useState(true)
 
   // ── Lo que antes solo existía en la ficha de (admin) ────────────────────
   //
@@ -1137,14 +1201,14 @@ export default function DetalleCliente() {
           —icono grande, título, fecha, descripción y tres botones apilados—
           así que tres pendientes ya tapaban la pantalla. Ahora son ~52 px:
           los botones van en fila y la fecha comparte renglón con el resto. */}
-      <View style={[styles.section, { marginTop: 14 }]}>
-        <View style={styles.sectionHeaderRow}>
-          <SectionTitle
-            icon="alarm-outline"
-            label={recPendientes.length > 0 ? `Pendientes (${recPendientes.length})` : 'Pendientes'}
-            accentColor={info.color}
-          />
-          {!soloLectura && (
+      <Plegable
+        icon="alarm-outline"
+        label="Pendientes"
+        cuenta={recPendientes.length}
+        accentColor={info.color}
+        abiertoInicial
+        estiloCaja={{ marginTop: 14 }}
+        acciones={!soloLectura ? (
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <TouchableOpacity
                 style={[styles.addBtn, { borderColor: '#16a34a', backgroundColor: '#f0fdf4' }]}
@@ -1158,9 +1222,8 @@ export default function DetalleCliente() {
                 <Text style={[styles.addBtnText, { color: info.color }]}>Agendar</Text>
               </TouchableOpacity>
             </View>
-          )}
-        </View>
-
+        ) : null}
+      >
         {recPendientes.length === 0 ? (
           <Text style={[styles.emptyText, { color: c.textSub }]}>Sin pendientes. Agenda uno para no perderle el hilo.</Text>
         ) : (
@@ -1217,7 +1280,7 @@ export default function DetalleCliente() {
             {recCompletados.length} completado{recCompletados.length > 1 ? 's' : ''}
           </Text>
         )}
-      </View>
+      </Plegable>
 
       {/* ── La cita que sigue viva ──────────────────────── */}
       {citaPendiente?.fecha_cita && (
@@ -1243,23 +1306,15 @@ export default function DetalleCliente() {
       )}
 
       {/* ── Información ───────────────────────────────────
-          Plegable como los mensajes, pero ABIERTA de entrada: es lo que se
-          consulta siempre, y arrancarla cerrada sería esconder lo normal para
-          ahorrar un espacio que no estorba. Se puede cerrar para llegar antes
-          a lo de abajo. */}
-      <View style={styles.section}>
-        <TouchableOpacity
-          style={styles.plegableCab}
-          onPress={() => setInfoAbierta(v => !v)}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel={infoAbierta ? 'Ocultar la información' : 'Ver la información'}
-        >
-          <SectionTitle icon="person-circle-outline" label="Información" accentColor={info.color} />
-          <Ionicons name={infoAbierta ? 'chevron-up' : 'chevron-down'} size={18} color={c.textSub} />
-          <View style={{ flex: 1 }} />
-        </TouchableOpacity>
-        <View style={!infoAbierta ? { display: 'none' } : undefined}>
+          ABIERTA de entrada: es lo que se consulta siempre, y arrancarla
+          cerrada sería esconder lo normal para ahorrar un espacio que no
+          estorba. Se puede cerrar para llegar antes a lo de abajo. */}
+      <Plegable
+        icon="person-circle-outline"
+        label="Información"
+        accentColor={info.color}
+        abiertoInicial
+      >
         {/* Todos los renglones se tocan y se cambian ahí mismo. Los que antes
             solo salían si había dato (Email, Busca en, Crédito) ahora salen
             siempre: si están vacíos no se podían llenar sin entrar a Editar. */}
@@ -1302,18 +1357,13 @@ export default function DetalleCliente() {
             {cliente.notas || (soloLectura ? 'Sin notas.' : 'Toca para escribir una nota…')}
           </Text>
         </TouchableOpacity>
-        </View>
-      </View>
+      </Plegable>
 
       {/* ── Gerencia: asesor, cierre y hoja de ruta ───────
           Solo para admin, gerente y supervisor, que son los roles a los que
           la ficha de (admin) daba acceso. Un asesor no reasigna clientes. */}
       {esGerencia ? (
-        <View style={styles.section}>
-          <View style={{ marginBottom: 12 }}>
-            <SectionTitle icon="briefcase-outline" label="Gestión" accentColor={info.color} />
-          </View>
-
+        <Plegable icon="briefcase-outline" label="Gestión" accentColor={info.color}>
           <View style={[styles.gestionCard, { backgroundColor: c.card }]}>
             <View style={[styles.gestionFila, { borderBottomWidth: 1, borderBottomColor: c.border }]}>
               <View style={{ flex: 1, minWidth: 0 }}>
@@ -1370,25 +1420,14 @@ export default function DetalleCliente() {
               <Ionicons name="chevron-forward" size={15} color={c.textMute} />
             </TouchableOpacity>
           </View>
-        </View>
+        </Plegable>
       ) : null}
 
       {/* ── Mensajes rápidos ───────────────────────────
           Cerrado al entrar: son cuatro plantillas que se usan de vez en
           cuando, y abiertas empujaban hacia abajo lo que sí se mira siempre. */}
-      <View style={styles.section}>
-        <TouchableOpacity
-          style={styles.plegableCab}
-          onPress={() => setMsgsAbiertos(v => !v)}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel={msgsAbiertos ? 'Ocultar los mensajes rápidos' : 'Ver los mensajes rápidos'}
-        >
-          <SectionTitle icon="chatbubbles-outline" label="Mensajes rápidos" accentColor={info.color} />
-          <Ionicons name={msgsAbiertos ? 'chevron-up' : 'chevron-down'} size={18} color={c.textSub} />
-          <View style={{ flex: 1 }} />
-        </TouchableOpacity>
-        <View style={[styles.waCard, { backgroundColor: c.card }, !msgsAbiertos && { display: 'none' }]}>
+      <Plegable icon="chatbubbles-outline" label="Mensajes rápidos" accentColor={info.color}>
+        <View style={[styles.waCard, { backgroundColor: c.card }]}>
           {(() => {
             const proxCita = recPendientes[0]
             const horaStr = proxCita ? formatFechaHora(proxCita.fecha_hora) : '[hora pendiente]'
@@ -1417,17 +1456,24 @@ export default function DetalleCliente() {
             ))
           })()}
         </View>
-      </View>
+      </Plegable>
 
-      {/* ── Historial ────────────────────────────────── */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <SectionTitle icon="time-outline" label="Historial" accentColor={info.color} />
+      {/* ── Historial ──────────────────────────────────
+          Cerrado de entrada, con el número de registros al lado: es lo más
+          largo de la ficha —una línea por llamada, mensaje y visita— y abierto
+          empujaba hasta abajo todo lo que viene después. */}
+      <Plegable
+        icon="time-outline"
+        label="Historial"
+        cuenta={interacciones.length}
+        accentColor={info.color}
+        acciones={
           <TouchableOpacity style={[styles.addBtn, { borderColor: info.color }]} onPress={() => setModalInteraccion(true)}>
             <Ionicons name="add" size={14} color={info.color} />
             <Text style={[styles.addBtnText, { color: info.color }]}>Registrar</Text>
           </TouchableOpacity>
-        </View>
+        }
+      >
         {interacciones.length === 0 ? (
           <Text style={[styles.emptyText, { color: c.textSub }]}>Sin actividad registrada aún.</Text>
         ) : (
@@ -1457,7 +1503,7 @@ export default function DetalleCliente() {
             )
           })
         )}
-      </View>
+      </Plegable>
 
       {/* ── Propiedades que le quedan ──────────────────── */}
       {/* Va justo ANTES de "Armar colección" a propósito: es el paso que
@@ -1480,8 +1526,8 @@ export default function DetalleCliente() {
           colección abajo y la hoja de ruta arriba del todo. Puestas juntas se
           elige de una vez, y de paso se ve la diferencia: una se le manda al
           cliente, la otra se la queda el asesor. */}
-      <Text style={styles.armarTitulo}>Armar para este cliente</Text>
-      <View style={styles.armarFila}>
+      <Plegable icon="construct-outline" label="Armar para este cliente" accentColor={info.color} abiertoInicial>
+        <View style={styles.armarFila}>
         <TouchableOpacity
           style={[styles.armarTarjeta, { backgroundColor: '#1a6470' }]}
           onPress={() => cliente && router.push(`/(prospectador)/colecciones?nuevoCliente=${id}&nuevoClienteNombre=${encodeURIComponent(cliente.nombre)}`)}
@@ -1505,7 +1551,8 @@ export default function DetalleCliente() {
             <Text style={styles.armarSub}>El recorrido del día, interna</Text>
           </TouchableOpacity>
         )}
-      </View>
+        </View>
+      </Plegable>
 
       {/* ── Donar al pool — pasarle el cliente a un compañero de VALERA a
           cambio de comisión/coins/XP. No aplica a un aliado: no tiene
@@ -2066,11 +2113,7 @@ const styles = StyleSheet.create({
   heroMetaTxt: { color: '#fff', fontSize: 11.5, fontWeight: '600' },
 
   // Action buttons
-  armarTitulo: {
-    fontSize: 12, fontWeight: '800', color: '#8a94a6', letterSpacing: 0.6,
-    textTransform: 'uppercase', marginHorizontal: 16, marginTop: 14, marginBottom: 8,
-  },
-  armarFila: { flexDirection: 'row', gap: 10, marginHorizontal: 16 },
+  armarFila: { flexDirection: 'row', gap: 10 },
   armarTarjeta: { flex: 1, borderRadius: 13, padding: 14, gap: 5, minHeight: 104 },
   armarTit: { color: '#fff', fontSize: 15, fontWeight: '800', marginTop: 3 },
   armarSub: { color: 'rgba(255,255,255,0.78)', fontSize: 11.5, lineHeight: 15 },
@@ -2117,9 +2160,6 @@ const styles = StyleSheet.create({
 
   // Sections
   section: { marginHorizontal: 16, marginTop: 24 },
-  sectionHeaderRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12,
-  },
   addBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     borderWidth: 1.5, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5,
@@ -2184,7 +2224,10 @@ const styles = StyleSheet.create({
   },
   gestionRutaTxt: { flex: 1, fontSize: 14, fontWeight: '700' },
 
-  plegableCab: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 4, marginBottom: 10 },
+  plegableCab: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  plegableToque: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 4 },
+  plegableCuenta: { minWidth: 21, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999, alignItems: 'center' },
+  plegableCuentaTxt: { fontSize: 11.5, fontWeight: '800' },
   // Una tarjeta para TODOS los pendientes, con separadores: antes cada uno
   // era su propia tarjeta con margen, y el aire entre ellas pesaba mas que el
   // contenido.
