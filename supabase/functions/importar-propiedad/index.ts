@@ -450,6 +450,8 @@ interface VinteModelo {
   imagenes: string[]
   direccion: string
   desarrollo: string
+  // Solo cuando un mismo desarrollo mezcla casas y departamentos (La Vista Alta)
+  tipo?: 'casa' | 'departamento'
 }
 
 function _vinteImgBySlug(html: string): Map<string, string[]> {
@@ -637,6 +639,97 @@ function parseVinteModelos(html: string, url: string): VinteModelo[] {
   }
 
   return modelos
+}
+
+// ── La Vista Alta (lavistaalta.com) — una sola página con todos los modelos ──
+// Cada modelo es una sección con id "casa-<x>" o "loft-<x>" cuyo encabezado
+// dice "<NOMBRE> [Desde] N m² R Recámaras B Baños" (B.5 = B baños + 1 medio).
+// Las fotos de la galería están en enlaces de lightbox con la versión grande
+// (…_full.webp); la fachada va suelta en un <img>. La página no publica precio
+// por modelo, solo "Casas desde $3M / Departamentos desde $2.2M", así que el
+// precio se deja vacío para no ponerle a Rubí (168 m²) el de Cuarzo (109 m²).
+function parseLaVistaAltaModelos(html: string, url: string): VinteModelo[] {
+  try {
+    if (!/(^|\.)lavistaalta\.com$/i.test(new URL(url).hostname)) return []
+  } catch { return [] }
+  const desarrollo = 'La Vista Alta'
+  const direccion = 'Residencial La Vista, El Refugio, Querétaro'
+  const marcas = [...html.matchAll(/id="(casa-[a-z0-9-]+|loft-[a-z0-9-]+|ubicacion|casas-en-venta-queretaro|contacto)"/gi)]
+    .map(m => ({ id: m[1].toLowerCase(), pos: m.index! }))
+  const texto = (s: string) => decodeEntities(s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+  const modelos: VinteModelo[] = []
+  for (let i = 0; i < marcas.length; i++) {
+    const { id, pos } = marcas[i]
+    if (!/^(casa|loft)-/.test(id)) continue
+    const fin = marcas.slice(i + 1).find(m => m.pos > pos)?.pos ?? html.length
+    const sec = html.slice(html.indexOf('>', pos) + 1, fin)
+    const t = texto(sec)
+    // El nombre va en mayúsculas ("CUARZO", "LOFT GRAND 3 PREMIUM"); sin /i
+    // en esa parte para no arrastrar texto de antes.
+    const m = t.match(/([A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 ]*?)\s+(?:[Dd]esde\s+)?([\d.,]+)\s*m²\s+(\d+)\s*Rec[aá]maras?\s+([\d.]+)\s*Ba[nñ]os?/)
+    if (!m) continue
+    const nombre = tituloModelo(m[1].trim().toLowerCase())
+    const banoF = parseFloat(m[4])
+    // Fotos: la versión grande del lightbox; si una miniatura no tiene enlace
+    // (la fachada), se usa tal cual. Orden: fachada/edificio, interiores, plano.
+    // El enlace grande NO se llama como su miniatura (4_lmp_cocina.webp abre
+    // Master_premiun_cocina_normal.webp), así que se empareja por posición:
+    // cada <img> dentro de un <a> de lightbox se cambia por el href de ese <a>.
+    const todas: string[] = []
+    let enlace: string | null = null
+    for (const tk of sec.matchAll(/<a\b[^>]*>|<\/a>|<img\b[^>]*>/gi)) {
+      const tag = tk[0]
+      if (/^<\/a/i.test(tag)) { enlace = null; continue }
+      if (/^<a/i.test(tag)) {
+        const href = tag.match(/href="([^"]+\.(?:webp|jpe?g|png))"/i)?.[1]
+        enlace = /fusion-lightbox/i.test(tag) && href ? href : null
+        continue
+      }
+      const src = tag.match(/\ssrc="(https?:\/\/[^"]+\.(?:webp|jpe?g|png))"/i)?.[1]
+      const foto = enlace ?? src
+      if (foto && !todas.includes(foto)) todas.push(foto)
+    }
+    const esPortada = (u: string) => /fachada|multifamiliar|conjunto/i.test(u)
+    const esPlano = (u: string) => /\/pa_[^/]+$/i.test(u)
+    const imagenes = [
+      ...todas.filter(esPortada),
+      ...todas.filter(u => !esPortada(u) && !esPlano(u)),
+      ...todas.filter(u => esPlano(u) && !esPortada(u)),
+    ]
+    modelos.push({
+      nombre,
+      precio: 0,
+      recamaras: parseInt(m[3], 10) || null,
+      banos: Math.floor(banoF) || null,
+      mediosBanos: banoF % 1 >= 0.5 ? 1 : null,
+      estacionamientos: null,
+      m2: String(Math.round(parseFloat(m[2].replace(/,/g, '')))),
+      imagenes,
+      direccion,
+      desarrollo,
+      tipo: id.startsWith('loft-') ? 'departamento' : 'casa',
+    })
+  }
+  return modelos
+}
+
+// Descripción común del desarrollo, solo con lo que dice la propia página.
+function descripcionLaVistaAlta(html: string): string {
+  const t = decodeEntities(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ')
+  const amen = ['Teatro al aire libre', 'Parque central', 'Juegos infantiles', 'Ciclovía', 'Cancha de pádel',
+    'Cancha de fútbol', 'Palapas de descanso', 'Doble filtro de seguridad', 'Terraza con alberca']
+    .filter(a => t.includes(a))
+  const cerca = [...t.matchAll(/(\d+(?:-\d+)?\s*min\.)\s+((?:Del\s+)?[A-ZÁÉÍÓÚ][^0-9]*?)(?=\s+\d+(?:-\d+)?\s*min\.|\s+Centro de ventas)/g)]
+    .map(x => `${x[2].trim().replace(/^Del\s+/, '')} (${x[1].replace(/\.$/, '')})`)
+  const partes = [
+    'Vista Alta, desarrollo de casas y departamentos dentro de La Vista Residencial, a un lado de El Refugio, Querétaro, sobre Fray Junípero Serra.',
+  ]
+  if (amen.length) partes.push('Amenidades: ' + amen.join(', ') + '.')
+  if (cerca.length) partes.push('Cerca de: ' + cerca.join(' · ') + '.')
+  if (/Infonavit/i.test(t)) partes.push('Acepta contado, crédito bancario, Cofinavit, Infonavit, FOVISSSTE y otros esquemas.')
+  return partes.join('\n\n')
 }
 
 // ── BPC Casa (bpccasa.com.mx) — fraccionamientos con varios modelos ──────────
@@ -2188,6 +2281,33 @@ serve(async (req) => {
         urlOriginal: urlDelAnuncio(html),
         _desarrollo: primero.desarrollo,
         _empresa_matriz: 'Terrasoles',   // marca la constructora al importar
+      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+
+    // ── La Vista Alta: casas y departamentos en una sola página ──────────────
+    const lvaModelos = parseLaVistaAltaModelos(html, url)
+    if (lvaModelos.length > 0) {
+      const primero = lvaModelos[0]
+      return new Response(JSON.stringify({
+        titulo: '',
+        descripcion: descripcionLaVistaAlta(html),
+        precio: '',
+        direccion: primero.direccion,
+        zona: 'queretaro',
+        modelo: primero.nombre,
+        recamaras: primero.recamaras,
+        banos: primero.banos,
+        mediosBanos: primero.mediosBanos ?? null,
+        estacionamientos: null,
+        m2: primero.m2 ?? '',
+        m2Terreno: null,
+        tipo: primero.tipo ?? 'casa',
+        operacion: 'venta',
+        imagenes: primero.imagenes,
+        _modelos: lvaModelos,
+        urlOriginal: urlDelAnuncio(html),
+        _desarrollo: primero.desarrollo,
+        _empresa_matriz: 'Casas Riscos',
       }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 

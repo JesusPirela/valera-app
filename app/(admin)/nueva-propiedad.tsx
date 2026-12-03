@@ -397,7 +397,14 @@ export default function NuevaPropiedad() {
       m2Terreno: modelo.m2Terreno ?? '',
       modelo: modelo.nombre,
       imagenes: modelo.imagenes,
+      tipo: modelo.tipo,
     })
+    // Hay desarrollos con casas y departamentos en el mismo selector (La Vista
+    // Alta): el título generado se ajusta al tipo del modelo elegido.
+    if (modelo.tipo) {
+      const nuevo = modelo.tipo === 'departamento' ? 'Departamento' : 'Casa'
+      setTitulo(t => t.replace(/\b(Casa|Departamento)\b/, nuevo))
+    }
     const partes: string[] = [modelo.nombre]
     if (modelo.precio) partes.push(`$${parseInt(modelo.precio).toLocaleString('es-MX')}`)
     if (modelo.recamaras) partes.push(`${modelo.recamaras} rec.`)
