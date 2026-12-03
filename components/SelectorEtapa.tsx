@@ -117,20 +117,26 @@ export default function SelectorEtapa({
           ESTADO
         </Text>
 
-        <View style={{ flex: 1, alignItems: 'flex-start' }}>
+        {/* La flecha va PEGADA al token, no en la esquina derecha: separada
+            por media pantalla deja de leerse como parte del mismo control y
+            parece un adorno del borde. El hueco sobrante se va al final. */}
+        <View style={{
+          flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0,
+        }}>
           <View style={{
-            flexDirection: 'row', alignItems: 'center', gap: 7,
+            flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0,
             backgroundColor: SUPERFICIE, borderRadius: 999,
-            paddingLeft: 11, paddingRight: 13, paddingVertical: 7,
+            paddingLeft: 12, paddingRight: 14, paddingVertical: 8,
           }}>
-            <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: tintaToken }} />
-            <Text style={{ color: tintaToken, fontSize: 14.5, fontWeight: '800' }} numberOfLines={1}>
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: tintaToken }} />
+            <Text style={{ color: tintaToken, fontSize: 17, fontWeight: '800', flexShrink: 1 }} numberOfLines={1}>
               {actual.label}
             </Text>
           </View>
+          {sePuede ? <Ionicons name="chevron-down" size={20} color="rgba(255,255,255,0.95)" /> : null}
         </View>
 
-        {sePuede ? <Ionicons name="chevron-down" size={20} color="rgba(255,255,255,0.95)" /> : null}
+        <View style={{ flex: 1 }} />
       </TouchableOpacity>
 
       {/* ── El selector ──

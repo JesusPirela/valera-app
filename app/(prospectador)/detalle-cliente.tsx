@@ -798,8 +798,9 @@ export default function DetalleCliente() {
   // Cada renglón de "Información" y las notas se abren aquí. Antes había que
   // ir al botón "Editar" de arriba, que abre el formulario completo, para
   // cambiar una zona.
-  // Los mensajes rápidos arrancan cerrados.
+  // Los mensajes rápidos arrancan cerrados; la información, abierta.
   const [msgsAbiertos, setMsgsAbiertos] = useState(false)
+  const [infoAbierta, setInfoAbierta] = useState(true)
 
   // ── Lo que antes solo existía en la ficha de (admin) ────────────────────
   //
@@ -1161,7 +1162,7 @@ export default function DetalleCliente() {
         </View>
 
         {recPendientes.length === 0 ? (
-          <Text style={styles.emptyText}>Sin pendientes. Agenda uno para no perderle el hilo.</Text>
+          <Text style={[styles.emptyText, { color: c.textSub }]}>Sin pendientes. Agenda uno para no perderle el hilo.</Text>
         ) : (
           <View style={[styles.recLista, { backgroundColor: c.card }]}>
             {recPendientes.map((r, i) => {
@@ -1241,11 +1242,24 @@ export default function DetalleCliente() {
         </View>
       )}
 
-      {/* ── Información ─────────────────────────────────── */}
+      {/* ── Información ───────────────────────────────────
+          Plegable como los mensajes, pero ABIERTA de entrada: es lo que se
+          consulta siempre, y arrancarla cerrada sería esconder lo normal para
+          ahorrar un espacio que no estorba. Se puede cerrar para llegar antes
+          a lo de abajo. */}
       <View style={styles.section}>
-        <View style={{ marginBottom: 12 }}>
+        <TouchableOpacity
+          style={styles.plegableCab}
+          onPress={() => setInfoAbierta(v => !v)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={infoAbierta ? 'Ocultar la información' : 'Ver la información'}
+        >
           <SectionTitle icon="person-circle-outline" label="Información" accentColor={info.color} />
-        </View>
+          <Ionicons name={infoAbierta ? 'chevron-up' : 'chevron-down'} size={18} color={c.textSub} />
+          <View style={{ flex: 1 }} />
+        </TouchableOpacity>
+        <View style={!infoAbierta ? { display: 'none' } : undefined}>
         {/* Todos los renglones se tocan y se cambian ahí mismo. Los que antes
             solo salían si había dato (Email, Busca en, Crédito) ahora salen
             siempre: si están vacíos no se podían llenar sin entrar a Editar. */}
@@ -1288,6 +1302,7 @@ export default function DetalleCliente() {
             {cliente.notas || (soloLectura ? 'Sin notas.' : 'Toca para escribir una nota…')}
           </Text>
         </TouchableOpacity>
+        </View>
       </View>
 
       {/* ── Gerencia: asesor, cierre y hoja de ruta ───────
@@ -1370,8 +1385,8 @@ export default function DetalleCliente() {
           accessibilityLabel={msgsAbiertos ? 'Ocultar los mensajes rápidos' : 'Ver los mensajes rápidos'}
         >
           <SectionTitle icon="chatbubbles-outline" label="Mensajes rápidos" accentColor={info.color} />
+          <Ionicons name={msgsAbiertos ? 'chevron-up' : 'chevron-down'} size={18} color={c.textSub} />
           <View style={{ flex: 1 }} />
-          <Ionicons name={msgsAbiertos ? 'chevron-up' : 'chevron-down'} size={18} color={c.textMute} />
         </TouchableOpacity>
         <View style={[styles.waCard, { backgroundColor: c.card }, !msgsAbiertos && { display: 'none' }]}>
           {(() => {
@@ -1414,7 +1429,7 @@ export default function DetalleCliente() {
           </TouchableOpacity>
         </View>
         {interacciones.length === 0 ? (
-          <Text style={styles.emptyText}>Sin actividad registrada aún.</Text>
+          <Text style={[styles.emptyText, { color: c.textSub }]}>Sin actividad registrada aún.</Text>
         ) : (
           interacciones.map((item, idx) => {
             const ti = TIPO_ICON[item.tipo] ?? { icon: 'ellipse-outline', color: '#aaa' }
@@ -2030,13 +2045,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 6,
   },
   heroEditText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  // 20 px y en negrita: a 18 el nombre dejaría de contar como "texto grande"
-  // para WCAG y le exigirían 4.5:1 en vez de 3:1. Sobre el ámbar, el más claro
-  // de los once estados, el blanco mide 4.34:1 — pasa como grande, no como
-  // normal. Y ya no hay avatar con iniciales: repetía la inicial del nombre
-  // que está justo al lado y descentraba la fila.
+  // El nombre es lo primero que se lee, así que va a 24. El tamaño ya no está
+  // atado al contraste: antes estaba clavado en 20 para que WCAG lo contara
+  // como "texto grande" y le pidiera 3:1 en vez de 4.5:1, porque el blanco
+  // sobre el ámbar daba 4.34:1. Desde que el encabezado entero se oscurece un
+  // 18%, mide 5.98:1 y pasa de sobra a cualquier tamaño.
   heroNombre: {
-    fontSize: 20, fontWeight: '800', color: '#fff',
+    fontSize: 24, fontWeight: '800', color: '#fff',
     textAlign: 'center', marginTop: 8,
   },
   // Lleva su propio velo oscuro, igual que el chip del estado. A 11.5 px
@@ -2228,7 +2243,10 @@ const styles = StyleSheet.create({
   timelineDesc: { fontSize: 13, color: '#2d3748', lineHeight: 19 },
   timelineFecha: { fontSize: 11, color: '#9eafb2' },
 
-  emptyText: { fontSize: 13, color: '#c0cdd0', marginBottom: 8 },
+  // El color lo pone el componente con c.textSub. Estaba fijo en #c0cdd0,
+  // que sobre el fondo claro mide 1.7:1 — prácticamente invisible, y ahora
+  // que los pendientes están arriba se nota todo el tiempo.
+  emptyText: { fontSize: 13, marginBottom: 8 },
 
   btnEliminar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
