@@ -30,7 +30,8 @@ import DropdownModal from '../../components/ui/DropdownModal'
 import { opcionesConteo } from '../../lib/conteos'
 import { parsearFicha } from '../../lib/parsear-ficha'
 import AsesorPicker from '../../components/ui/AsesorPicker'
-import { asesorDelAnuncio } from '../../lib/asesor-anuncio'
+import { reconocerAsesor, etiquetaAsesor } from '../../lib/asesor-anuncio'
+import { legibleSobre } from '../../lib/color'
 import { COLONIAS } from '../../lib/colonias'
 import { extraerLinkMaps } from '../../lib/maps-link'
 import { ubicacionDesdeLink } from '../../lib/maps-resolver'
@@ -105,6 +106,10 @@ export default function NuevaPropiedad() {
   const [geoResults, setGeoResults] = useState<any[]>([])
   const [geoLoading, setGeoLoading] = useState(false)
   const [asesorId, setAsesorId] = useState<string | null>(null)
+  // De quién es el anuncio que se acaba de importar, y por qué se cree eso.
+  // `aplicado` dice si se llenó el campo o si es solo una sospecha que tiene
+  // que confirmar quien da de alta. Ver lib/asesor-anuncio.ts.
+  const [asesorAviso, setAsesorAviso] = useState<{ texto: string; aplicado: boolean } | null>(null)
   const [exclusiva, setExclusiva] = useState(false)
   const [directa, setDirecta] = useState(false)
   const [esConstructora, setEsConstructora] = useState(false)
@@ -451,6 +456,64 @@ export default function NuevaPropiedad() {
     return () => window.removeEventListener('message', recibir)
   }, [])
 
+  /**
+   * De quién es el anuncio que se acaba de importar.
+   *
+   * La relación inmobiliaria → asesor ya existe en la app (lo de 7R es con
+   * ARTURO, lo de Brigo con Sebastián); lo que faltaba era leerla del propio
+   * anuncio en vez de escogerla a mano cada vez. Solo se puede cuando llega el
+   * código de la página —extensión o pegado—, porque la ficha de la MLS de
+   * EasyBroker no se deja leer desde un servidor.
+   */
+  async function ponerAsesorDelAnuncio(html: string) {
+    const { data, error } = await supabase
+      .from('asesores')
+      .select('id, nombre, inmobiliaria, telefono')
+    if (error || !data?.length) return
+
+    const r = reconocerAsesor(html, data)
+    if (!r) return
+
+    if (r.tipo === 'varios') {
+      setAsesorAviso({
+        aplicado: false,
+        texto: `El anuncio coincide con ${r.asesores.length} asesores dados de alta `
+          + `(${r.asesores.map(etiquetaAsesor).join(', ')}). Elige tú de quién es.`,
+      })
+      return
+    }
+    if (!r.seguro) {
+      setAsesorAviso({
+        aplicado: false,
+        texto: `Parece que el anuncio es de ${etiquetaAsesor(r.asesor)}, pero el nombre de `
+          + `la inmobiliaria por sí solo no basta para darlo por hecho. Confírmalo.`,
+      })
+      return
+    }
+    // Si quien da de alta ya había escogido un asesor, se respeta: lo que se
+    // reconoce del anuncio informa, no corrige a una persona.
+    if (asesorId) {
+      if (asesorId !== r.asesor.id) {
+        setAsesorAviso({
+          aplicado: false,
+          texto: `El anuncio parece de ${etiquetaAsesor(r.asesor)}, pero ya habías elegido `
+            + `otro asesor. No se cambió nada.`,
+        })
+      }
+      return
+    }
+    setAsesorId(r.asesor.id)
+    setAsesorAviso({
+      aplicado: true,
+      texto: `${etiquetaAsesor(r.asesor)}, reconocido por ${
+        r.senal === 'telefono' ? 'su teléfono en el anuncio'
+        : r.senal === 'nombre' ? 'su nombre en el anuncio'
+        : r.senal === 'agencia' ? 'el link de su inmobiliaria en el anuncio'
+        : 'el nombre de su inmobiliaria en el anuncio'
+      }.`,
+    })
+  }
+
   async function importarDesdeUrl(pastedHtml?: string, urlAnuncio?: string) {
     const url = urlAnuncio ?? urlImport.trim()
     if (urlAnuncio) setUrlImport(urlAnuncio)
@@ -460,6 +523,7 @@ export default function NuevaPropiedad() {
     }
     setImportando(true)
     setAvisoFotos('')
+    setAsesorAviso(null)
     setImportMsg(pastedHtml ? 'Procesando el código pegado…' : 'Descargando información…')
     setModelosVinte(null)
     setModeloVinteSeleccionado(null)
@@ -486,15 +550,10 @@ export default function NuevaPropiedad() {
       // aviso de "este link ya se usó en N propiedades".
       if (!linkEscrito && linkDelCodigo) setUrlImport(linkDelCodigo)
       if (pastedHtml) setImportadoPegando(true)
-      // Con el código de la ficha a la mano se busca quién la publica entre
-      // los asesores ya dados de alta, y se deja puesto.
-      if (pastedHtml) {
-        asesorDelAnuncio(pastedHtml).then(a => {
-          if (!a) return
-          setAsesorId(a.id)
-          setImportMsg(prev => `${prev} · Asesor: ${a.nombre}`)
-        }).catch(() => {})
-      }
+      // El código de la página es lo único que dice de quién es el anuncio, y
+      // solo llega por aquí. No se espera a que termine: no debe retrasar el
+      // llenado del formulario ni tumbar la importación si falla.
+      if (pastedHtml) void ponerAsesorDelAnuncio(pastedHtml).catch(() => {})
       const d = data as any
 
       // Vinte: múltiples modelos — mostrar picker, aplicar el primero por defecto
@@ -1599,6 +1658,27 @@ export default function NuevaPropiedad() {
 
         <Text style={styles.label}>Asesor de contacto</Text>
         <AsesorPicker value={asesorId} onChange={setAsesorId} />
+
+        {/* De quién es el anuncio. Va pegado al campo y no en el mensaje de la
+            importación: es lo que explica por qué este campo se llenó solo, y
+            allá arriba se perdía entre el título, el precio y las fotos. */}
+        {asesorAviso ? (
+          <View style={{
+            marginTop: 8, paddingLeft: 10, paddingVertical: 4,
+            borderLeftWidth: 3,
+            borderLeftColor: legibleSobre(asesorAviso.aplicado ? '#1a6470' : '#a07020', c.bg, 3),
+          }}>
+            <Text style={{ fontSize: 12.5, lineHeight: 18, color: c.text }}>
+              <Text style={{
+                fontWeight: '800',
+                color: legibleSobre(asesorAviso.aplicado ? '#1a6470' : '#a07020', c.bg, 4.5),
+              }}>
+                {asesorAviso.aplicado ? 'Del anuncio: ' : 'Revisa: '}
+              </Text>
+              {asesorAviso.texto}
+            </Text>
+          </View>
+        ) : null}
 
 
         <View style={styles.exclusivaRow}>
