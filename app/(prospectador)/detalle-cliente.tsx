@@ -9,7 +9,7 @@ import PropietarioForm, { type DatosPropietario } from '../../components/Propiet
 import DateTimePicker from '../../components/SelectorFechaHora'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
-import { ESTADOS, ETAPAS_CLIENTE } from './crm'
+import { ESTADOS, ESTADOS_CERRADOS, ETAPAS_CLIENTE } from './crm'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
 import { registrarAccion , registrarSeguimiento, registrarContacto } from '../../lib/gamification'
@@ -1055,6 +1055,7 @@ export default function DetalleCliente() {
             valor={cliente.estado}
             deshabilitado={soloLectura}
             onCambiar={cambiarEtapa}
+            cerrados={ESTADOS_CERRADOS}
           />
         </View>
       </View>

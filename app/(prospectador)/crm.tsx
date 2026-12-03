@@ -83,6 +83,14 @@ export const ESTADOS: Record<string, { label: string; color: string; bg: string 
   descartado:         { label: 'Descartado',            color: '#9b2020', bg: '#fff1f2' }, // rojo opaco
 }
 
+/**
+ * Los estados en los que el cliente ya no se trabaja. NO es una etapa final de
+ * un proceso ni el último paso de nada: es simplemente si la ficha sigue viva
+ * o ya se cerró, y sirve para agrupar la lista del selector en dos bloques en
+ * vez de soltar once opciones seguidas.
+ */
+export const ESTADOS_CERRADOS = new Set(['compro', 'compro_externo', 'descartado'])
+
 export const ORDEN_ESTADOS = [
   'primer_contacto', 'por_perfilar', 'buscando_opciones', 'no_contesta', 'cita_por_agendar',
   'cita_a_futuro', 'cita_agendada', 'seguimiento_cierre', 'compro', 'compro_externo', 'descartado',
