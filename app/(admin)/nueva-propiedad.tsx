@@ -1102,7 +1102,9 @@ export default function NuevaPropiedad() {
             </View>
           )}
 
-          {urlRepetida.length > 0 && (
+          {/* En páginas con selector de modelo (La Vista Alta, Vinte, BPC…) cada
+              modelo se sube con el MISMO link, así que el aviso no aplica. */}
+          {urlRepetida.length > 0 && !((modelosVinte?.length ?? 0) > 1 || /lavistaalta\.com/i.test(urlImport)) && (
             <View style={styles.urlRepetidaBox}>
               <Text style={styles.urlRepetidaTitulo}>
                 ⚠️ Este link ya se usó en {urlRepetida.length}{' '}
