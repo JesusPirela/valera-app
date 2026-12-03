@@ -30,6 +30,7 @@ import DropdownModal from '../../components/ui/DropdownModal'
 import { opcionesConteo } from '../../lib/conteos'
 import { parsearFicha } from '../../lib/parsear-ficha'
 import AsesorPicker from '../../components/ui/AsesorPicker'
+import { asesorDelAnuncio } from '../../lib/asesor-anuncio'
 import { COLONIAS } from '../../lib/colonias'
 import { extraerLinkMaps } from '../../lib/maps-link'
 import { ubicacionDesdeLink } from '../../lib/maps-resolver'
@@ -429,7 +430,7 @@ export default function NuevaPropiedad() {
   // La extensión "Enviar a Valera" (extension-easybroker/) entrega aquí el
   // código del anuncio que se abrió en EasyBroker; se importa igual que si se
   // hubiera pegado.
-  const importarRef = useRef<(html?: string) => Promise<void>>()
+  const importarRef = useRef<(html?: string, urlAnuncio?: string) => Promise<void>>()
   useEffect(() => {
     if (Platform.OS !== 'web') return
     const recibir = (e: MessageEvent) => {
@@ -440,15 +441,19 @@ export default function NuevaPropiedad() {
       }
       if (e.data?.tipo !== 'valera-importar-anuncio') return
       if (typeof e.data.html !== 'string' || e.data.html.length < 500) return
-      importarRef.current?.(e.data.html)
+      // La extensión manda también la dirección de la página que estaba
+      // abierta: es el link real del anuncio, mejor que deducirlo del código.
+      const urlAnuncio = typeof e.data.url === 'string' ? e.data.url.split(/[?#]/)[0] : ''
+      importarRef.current?.(e.data.html, /^https?:\/\//i.test(urlAnuncio) ? urlAnuncio : undefined)
     }
     window.addEventListener('message', recibir)
     window.postMessage({ tipo: 'valera-lista-para-importar' }, window.location.origin)
     return () => window.removeEventListener('message', recibir)
   }, [])
 
-  async function importarDesdeUrl(pastedHtml?: string) {
-    const url = urlImport.trim()
+  async function importarDesdeUrl(pastedHtml?: string, urlAnuncio?: string) {
+    const url = urlAnuncio ?? urlImport.trim()
+    if (urlAnuncio) setUrlImport(urlAnuncio)
     if (!pastedHtml && (!url || !/^https?:\/\//i.test(url))) {
       setImportMsg('⚠ Pega un URL válido (empieza con https://)')
       return
@@ -481,6 +486,15 @@ export default function NuevaPropiedad() {
       // aviso de "este link ya se usó en N propiedades".
       if (!linkEscrito && linkDelCodigo) setUrlImport(linkDelCodigo)
       if (pastedHtml) setImportadoPegando(true)
+      // Con el código de la ficha a la mano se busca quién la publica entre
+      // los asesores ya dados de alta, y se deja puesto.
+      if (pastedHtml) {
+        asesorDelAnuncio(pastedHtml).then(a => {
+          if (!a) return
+          setAsesorId(a.id)
+          setImportMsg(prev => `${prev} · Asesor: ${a.nombre}`)
+        }).catch(() => {})
+      }
       const d = data as any
 
       // Vinte: múltiples modelos — mostrar picker, aplicar el primero por defecto
