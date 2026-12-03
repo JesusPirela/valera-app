@@ -23,6 +23,7 @@ import { parchearListasClientes } from '../../lib/queryClient'
 import { conTimeout } from '../../lib/redIntentos'
 import PropiedadesSugeridas from '../../components/PropiedadesSugeridas'
 import SelectorEtapa from '../../components/SelectorEtapa'
+import { mezclar } from '../../lib/color'
 import { mensajeCoordinacion, enlaceWhatsAppValera, fechaCitaLegible } from '../../lib/cita'
 import { registrarLlamada } from '../../lib/llamada-pendiente'
 
@@ -63,6 +64,8 @@ type Cliente = {
   tipo_operacion: string | null; tipo_credito: string | null; presupuesto: string | null
   zona_busqueda: string | null; notas: string | null; proximo_contacto: string | null
   nivel_interes: string | null
+  cierre_completado?: boolean | null
+  cierre_notas?: string | null
   created_at: string; responsable_id: string
   donado_por_nombre?: string | null
   recibido_de_nombre?: string | null
@@ -797,9 +800,99 @@ export default function DetalleCliente() {
   // cambiar una zona.
   // Los mensajes rápidos arrancan cerrados.
   const [msgsAbiertos, setMsgsAbiertos] = useState(false)
+
+  // ── Lo que antes solo existía en la ficha de (admin) ────────────────────
+  //
+  // Había DOS fichas de cliente —(admin) y (prospectador)— y recargar la
+  // página abría la de admin, porque una URL sin grupo se resuelve a ese. O
+  // sea: la misma persona veía dos diseños distintos según si entraba desde
+  // el CRM o si recargaba. Ahora hay una sola, y esto es lo que se trajo de
+  // la otra: el asesor asignado, el cierre y la hoja de ruta.
+  const esGerencia = userRole === 'admin' || userRole === 'gerente' || userRole === 'supervisor'
+  const [responsableNombre, setResponsableNombre] = useState<string | null>(null)
+  const [usuarios, setUsuarios] = useState<{ id: string; nombre: string | null }[]>([])
+  const [asesorSeleccionado, setAsesorSeleccionado] = useState('')
+  const [modalReasignar, setModalReasignar] = useState(false)
+  const [guardandoReasignar, setGuardandoReasignar] = useState(false)
+  const [cierreNotas, setCierreNotas] = useState('')
+  const [guardandoCierre, setGuardandoCierre] = useState(false)
   const [editando, setEditando] = useState<CampoEditable | null>(null)
   const [borrador, setBorrador] = useState('')
   const [guardandoCampo, setGuardandoCampo] = useState(false)
+
+  // `profiles` NO se puede traer con un join desde `clientes`: la llave de
+  // responsable_id apunta a auth.users, no a profiles, y PostgREST responde
+  // "no encuentro la relación" y deja la lista vacía sin avisar. Por eso va
+  // en una segunda consulta.
+  useEffect(() => {
+    const rid = (data?.cliente as Cliente | undefined)?.responsable_id
+    if (!rid) { setResponsableNombre(null); return }
+    let vivo = true
+    supabase.from('profiles').select('nombre').eq('id', rid).maybeSingle()
+      .then(({ data: p }) => { if (vivo) setResponsableNombre((p as any)?.nombre ?? null) })
+    return () => { vivo = false }
+  }, [(data?.cliente as Cliente | undefined)?.responsable_id])
+
+  useEffect(() => {
+    setCierreNotas(((data?.cliente as Cliente | undefined)?.cierre_notas) ?? '')
+  }, [(data?.cliente as Cliente | undefined)?.cierre_notas])
+
+  async function abrirReasignar() {
+    const { data: lista } = await supabase
+      .from('profiles').select('id, nombre').neq('role', 'admin').order('nombre')
+    setUsuarios((lista ?? []) as { id: string; nombre: string | null }[])
+    setAsesorSeleccionado(cliente?.responsable_id ?? '')
+    setModalReasignar(true)
+  }
+
+  async function guardarReasignacion() {
+    if (!asesorSeleccionado) { avisarMover('Selecciona un asesor.'); return }
+    setGuardandoReasignar(true)
+    const { data: tocadas, error } = await supabase.from('clientes')
+      .update({ responsable_id: asesorSeleccionado }).eq('id', id as string).select('id')
+    setGuardandoReasignar(false)
+    if (error || !tocadas || tocadas.length === 0) {
+      avisarMover(error ? 'No se pudo reasignar: ' + error.message
+        : 'No tienes permiso para reasignar este cliente.')
+      return
+    }
+    setModalReasignar(false)
+    queryClient.invalidateQueries({ queryKey: ['clientes'] })
+    await refetch()
+  }
+
+  async function alternarCierreCompletado() {
+    if (!cliente) return
+    const nuevo = !cliente.cierre_completado
+    setGuardandoCierre(true)
+    const { data: tocadas, error } = await supabase.from('clientes')
+      .update({ cierre_completado: nuevo }).eq('id', id as string).select('id')
+    if (error || !tocadas || tocadas.length === 0) {
+      setGuardandoCierre(false)
+      avisarMover(error ? 'No se pudo guardar: ' + error.message
+        : 'No tienes permiso para cambiar el cierre de este cliente.')
+      return
+    }
+    // Queda en el historial: un cierre que cambia de estado sin rastro es
+    // justo lo que después nadie sabe explicar.
+    const { data: { user } } = await getUsuarioActual()
+    if (user) {
+      await supabase.from('interacciones').insert({
+        cliente_id: id, user_id: user.id, tipo: 'estado_cambiado',
+        descripcion: nuevo ? 'Cierre marcado como completado.' : 'Cierre marcado como pendiente.',
+      })
+    }
+    setGuardandoCierre(false)
+    await refetch()
+  }
+
+  async function guardarCierreNotas() {
+    setGuardandoCierre(true)
+    const { error } = await supabase.from('clientes')
+      .update({ cierre_notas: cierreNotas.trim() || null }).eq('id', id as string)
+    setGuardandoCierre(false)
+    if (error) avisarMover('No se pudieron guardar las notas de cierre: ' + error.message)
+  }
 
   function abrirCampo(campo: CampoEditable, valorActual: string | null | undefined) {
     if (soloLectura) return
@@ -889,6 +982,17 @@ export default function DetalleCliente() {
   // de antes), se usa el teal de la marca y no un gris muerto: un color apagado
   // hace pensar que la ficha está rota, cuando solo es un valor viejo.
   const info = ESTADOS[cliente.estado] ?? { label: cliente.estado, color: '#1a6470', bg: '#e6eff1' }
+
+  // El encabezado va con el color del estado OSCURECIDO un 18%, y de un solo
+  // tono de arriba abajo.
+  //
+  // Antes el color iba limpio arriba y la franja del estado llevaba su propio
+  // velo oscuro encima, y se notaba el escalón: parecían dos colores cuando es
+  // uno. El velo no era capricho — el blanco sobre el ámbar (#a07020, el más
+  // claro de los once) mide 4.34:1 y el rótulo de la franja, a 9.5 px, pide
+  // 4.5:1. Oscurecer el encabezado ENTERO arregla las dos cosas: se ve de un
+  // solo tono y el blanco sube a ~6:1 en todo él.
+  const colorEncabezado = mezclar('#000000', info.color, 0.18)
   const recPendientes = recordatorios.filter((r) => !r.completado)
   const recCompletados = recordatorios.filter((r) => r.completado)
   const waDefault = `Hola ${cliente.nombre}, soy tu asesor de Valera Real Estate. Te contacto para dar seguimiento a tu búsqueda de propiedad. ¿Tienes un momento para platicar?`
@@ -909,7 +1013,7 @@ export default function DetalleCliente() {
           derecha, en un celular al nombre le quedaban unos 150 px y se cortaba
           a media palabra. Así el nombre tiene todo el ancho y queda centrado
           de verdad. */}
-      <View style={[styles.hero, { backgroundColor: info.color }]}>
+      <View style={[styles.hero, { backgroundColor: colorEncabezado }]}>
         <View style={styles.heroFila}>
           {!soloLectura && (
             <TouchableOpacity
@@ -1184,6 +1288,74 @@ export default function DetalleCliente() {
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* ── Gerencia: asesor, cierre y hoja de ruta ───────
+          Solo para admin, gerente y supervisor, que son los roles a los que
+          la ficha de (admin) daba acceso. Un asesor no reasigna clientes. */}
+      {esGerencia ? (
+        <View style={styles.section}>
+          <View style={{ marginBottom: 12 }}>
+            <SectionTitle icon="briefcase-outline" label="Gestión" accentColor={info.color} />
+          </View>
+
+          <View style={[styles.gestionCard, { backgroundColor: c.card }]}>
+            <View style={[styles.gestionFila, { borderBottomWidth: 1, borderBottomColor: c.border }]}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.gestionLbl, { color: c.textMute }]}>ASESOR ASIGNADO</Text>
+                <Text style={[styles.gestionVal, { color: c.text }]} numberOfLines={1}>
+                  {responsableNombre ?? 'Sin asignar'}
+                </Text>
+              </View>
+              {!soloLectura && (
+                <TouchableOpacity style={[styles.gestionBtn, { backgroundColor: info.color }]} onPress={abrirReasignar}>
+                  <Text style={styles.gestionBtnTxt}>Cambiar</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={styles.gestionFila}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.gestionLbl, { color: c.textMute }]}>DOCUMENTACIÓN Y CIERRE</Text>
+                <Text style={[styles.gestionVal, { color: cliente.cierre_completado ? '#2e7d32' : c.text }]}>
+                  {cliente.cierre_completado ? 'Cierre completado' : 'Cierre pendiente'}
+                </Text>
+              </View>
+              {!soloLectura && (
+                <TouchableOpacity
+                  style={[styles.gestionBtn, { backgroundColor: cliente.cierre_completado ? '#2e7d32' : info.color }, guardandoCierre && { opacity: 0.6 }]}
+                  onPress={alternarCierreCompletado}
+                  disabled={guardandoCierre}
+                >
+                  <Text style={styles.gestionBtnTxt}>
+                    {cliente.cierre_completado ? 'Marcar pendiente' : 'Marcar completado'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <TextInput
+              style={[styles.gestionNotas, { color: c.text, borderColor: c.border, backgroundColor: c.bg }]}
+              value={cierreNotas}
+              onChangeText={setCierreNotas}
+              onBlur={guardarCierreNotas}
+              placeholder="Notas de cierre: documentos pendientes, detalles…"
+              placeholderTextColor={c.textMute}
+              editable={!soloLectura}
+              multiline
+            />
+
+            <TouchableOpacity
+              style={[styles.gestionRuta, { borderTopColor: c.border }]}
+              onPress={() => router.push({ pathname: '/(admin)/hoja-de-ruta', params: { clienteId: cliente.id } } as any)}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="map-outline" size={16} color={info.color} />
+              <Text style={[styles.gestionRutaTxt, { color: info.color }]}>Hoja de ruta del recorrido</Text>
+              <Ionicons name="chevron-forward" size={15} color={c.textMute} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
 
       {/* ── Mensajes rápidos ───────────────────────────
           Cerrado al entrar: son cuatro plantillas que se usan de vez en
@@ -1696,6 +1868,55 @@ export default function DetalleCliente() {
         />
       ) : null}
 
+      {/* ── Reasignar el cliente a otro asesor ─────────── */}
+      <Modal visible={modalReasignar} transparent animationType="fade" onRequestClose={() => setModalReasignar(false)}>
+        <View style={edit.fondo}>
+          <View style={[edit.tarjeta, { backgroundColor: c.card, maxHeight: '85%' }]}>
+            <Text style={[edit.titulo, { color: c.text }]}>Reasignar a otro asesor</Text>
+            <ScrollView style={{ maxHeight: 380 }}>
+              {usuarios.length === 0 ? (
+                <Text style={{ color: c.textMute, fontStyle: 'italic', paddingVertical: 12 }}>
+                  No hay asesores para elegir.
+                </Text>
+              ) : usuarios.map(u => {
+                const puesto = asesorSeleccionado === u.id
+                return (
+                  <TouchableOpacity
+                    key={u.id}
+                    style={[edit.opcion, { borderColor: puesto ? info.color : c.border, backgroundColor: puesto ? info.color + '1f' : 'transparent' }]}
+                    onPress={() => setAsesorSeleccionado(u.id)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[edit.opcionTxt, { color: c.text, fontWeight: puesto ? '800' : '600' }]} numberOfLines={1}>
+                      {u.nombre ?? 'Sin nombre'}
+                    </Text>
+                    {puesto ? <Ionicons name="checkmark-circle" size={18} color={info.color} /> : null}
+                  </TouchableOpacity>
+                )
+              })}
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={[edit.boton, { backgroundColor: c.border, flex: 1 }]}
+                onPress={() => setModalReasignar(false)}
+                disabled={guardandoReasignar}
+              >
+                <Text style={[edit.botonTxt, { color: c.text }]}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[edit.boton, { backgroundColor: info.color, flex: 1 }]}
+                onPress={guardarReasignacion}
+                disabled={guardandoReasignar}
+              >
+                {guardandoReasignar
+                  ? <ActivityIndicator color="#fff" />
+                  : <Text style={[edit.botonTxt, { color: '#fff' }]}>Reasignar</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* ── Cambiar un campo de la ficha ───────────────── */}
       <Modal visible={!!editando} transparent animationType="fade" onRequestClose={() => setEditando(null)}>
         <View style={edit.fondo}>
@@ -1929,6 +2150,24 @@ const styles = StyleSheet.create({
   waLabel: { flex: 1, fontSize: 13, color: '#1a1a2e', fontWeight: '500' },
 
   // Recordatorios
+  gestionCard: { borderRadius: 14, overflow: 'hidden', paddingHorizontal: 14 },
+  gestionFila: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13 },
+  gestionLbl: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6, marginBottom: 2 },
+  gestionVal: { fontSize: 14.5, fontWeight: '700' },
+  gestionBtn: { borderRadius: 10, paddingHorizontal: 13, paddingVertical: 8 },
+  // Blanco sobre el color del estado: el peor de los once (ámbar #a07020) da
+  // 4.34:1 y a 13 px pide 4.5:1, así que el botón va en negrita y a 13.5.
+  gestionBtnTxt: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
+  gestionNotas: {
+    borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9,
+    fontSize: 13.5, minHeight: 66, textAlignVertical: 'top', marginBottom: 12,
+  },
+  gestionRuta: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    borderTopWidth: 1, paddingVertical: 13, marginHorizontal: -14, paddingHorizontal: 14,
+  },
+  gestionRutaTxt: { flex: 1, fontSize: 14, fontWeight: '700' },
+
   plegableCab: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 4, marginBottom: 10 },
   // Una tarjeta para TODOS los pendientes, con separadores: antes cada uno
   // era su propia tarjeta con margen, y el aire entre ellas pesaba mas que el

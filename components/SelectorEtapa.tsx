@@ -70,8 +70,10 @@ export default function SelectorEtapa({
           decorada, no un control. Aquí el control ES el borde inferior del
           encabezado.
 
-          Velo negro al 18% sobre el color del estado: sobre el ámbar
-          (#a07020, el más claro de los once) el blanco mide 6.0:1. */}
+          SIN velo propio: el encabezado que la contiene ya viene oscurecido
+          un 18%, y ponerle otro velo encima hacía un escalón de color que se
+          veía como si fueran dos colores distintos. Lo único que separa la
+          franja del resto es la línea de arriba. */}
       <TouchableOpacity
         activeOpacity={sePuede ? 0.75 : 1}
         onPress={() => sePuede && setAbierto(true)}
@@ -82,8 +84,7 @@ export default function SelectorEtapa({
           flexDirection: 'row', alignItems: 'center', gap: 12,
           alignSelf: 'stretch', minHeight: 52,
           paddingHorizontal: 16, paddingVertical: 8,
-          backgroundColor: 'rgba(0,0,0,0.18)',
-          borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.28)',
+          borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.3)',
         }}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
