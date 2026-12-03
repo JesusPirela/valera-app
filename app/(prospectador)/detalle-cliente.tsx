@@ -795,6 +795,8 @@ export default function DetalleCliente() {
   // Cada renglón de "Información" y las notas se abren aquí. Antes había que
   // ir al botón "Editar" de arriba, que abre el formulario completo, para
   // cambiar una zona.
+  // Los mensajes rápidos arrancan cerrados.
+  const [msgsAbiertos, setMsgsAbiertos] = useState(false)
   const [editando, setEditando] = useState<CampoEditable | null>(null)
   const [borrador, setBorrador] = useState('')
   const [guardandoCampo, setGuardandoCampo] = useState(false)
@@ -939,9 +941,9 @@ export default function DetalleCliente() {
           </View>
         ) : null}
 
-        {/* El botón del estado va AQUÍ, debajo del nombre y centrado: arriba a
-            la izquierda nadie entendía que se podía tocar. Queda grande pero
-            por debajo del nombre, que sigue siendo lo primero que se lee. */}
+        {/* La franja del estado cierra el encabezado, de borde a borde. Va
+            fuera del padding lateral a propósito: una franja que cruza toda
+            la pantalla se lee como control; un recuadro flotando en medio, no. */}
         <View style={styles.heroEstado}>
           <SelectorEtapa
             etapas={ETAPAS_CLIENTE}
@@ -1020,6 +1022,97 @@ export default function DetalleCliente() {
         )}
       </View>
 
+      {/* ── Recordatorios y seguimiento ───────────────────
+          Arriba del todo, que es lo que se viene a ver al abrir una ficha:
+          qué hay que hacer con esta persona y cuándo. Antes estaban debajo de
+          la información y de los mensajes, o sea a dos pantallas de scroll.
+
+          Y en una línea por recordatorio. La tarjeta de antes medía ~110 px
+          —icono grande, título, fecha, descripción y tres botones apilados—
+          así que tres pendientes ya tapaban la pantalla. Ahora son ~52 px:
+          los botones van en fila y la fecha comparte renglón con el resto. */}
+      <View style={[styles.section, { marginTop: 14 }]}>
+        <View style={styles.sectionHeaderRow}>
+          <SectionTitle
+            icon="alarm-outline"
+            label={recPendientes.length > 0 ? `Pendientes (${recPendientes.length})` : 'Pendientes'}
+            accentColor={info.color}
+          />
+          {!soloLectura && (
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <TouchableOpacity
+                style={[styles.addBtn, { borderColor: '#16a34a', backgroundColor: '#f0fdf4' }]}
+                onPress={() => { setTituloSeguimiento(''); setModalSeguimientoRapido(true) }}
+              >
+                <Ionicons name="checkmark-done-outline" size={14} color="#16a34a" />
+                <Text style={[styles.addBtnText, { color: '#16a34a' }]}>Seguimiento</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.addBtn, { borderColor: info.color }]} onPress={() => setModalRecordatorio(true)}>
+                <Ionicons name="add" size={14} color={info.color} />
+                <Text style={[styles.addBtnText, { color: info.color }]}>Agendar</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        {recPendientes.length === 0 ? (
+          <Text style={styles.emptyText}>Sin pendientes. Agenda uno para no perderle el hilo.</Text>
+        ) : (
+          <View style={[styles.recLista, { backgroundColor: c.card }]}>
+            {recPendientes.map((r, i) => {
+              const vencido = new Date(r.fecha_hora) < new Date()
+              return (
+                <View
+                  key={r.id}
+                  style={[
+                    styles.recFila,
+                    i > 0 && { borderTopWidth: 1, borderTopColor: c.border },
+                    { borderLeftColor: vencido ? '#e53935' : info.color },
+                  ]}
+                >
+                  <Ionicons
+                    name={vencido ? 'warning' : 'alarm-outline'}
+                    size={17}
+                    color={vencido ? '#e53935' : info.color}
+                  />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.recFilaTit, { color: vencido ? '#c0392b' : c.text }]} numberOfLines={1}>
+                      {r.titulo}
+                    </Text>
+                    <Text style={[styles.recFilaSub, { color: vencido ? '#c0392b' : c.textMute }]} numberOfLines={1}>
+                      {vencido ? 'Vencido · ' : ''}{formatFechaHora(r.fecha_hora)}
+                      {r.descripcion ? ` · ${r.descripcion}` : ''}
+                    </Text>
+                  </View>
+                  {!soloLectura && (
+                    <>
+                      <TouchableOpacity style={styles.recMini} onPress={() => aplazar15min(r.id, r.fecha_hora)}>
+                        <Text style={styles.recMiniTxt}>+15m</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.recMini} onPress={() => hacerManana(r.id, r.fecha_hora)}>
+                        <Text style={styles.recMiniTxt}>Mañana</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => completarRecordatorio(r.id)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityLabel={`Marcar "${r.titulo}" como hecho`}
+                      >
+                        <Ionicons name="checkmark-circle" size={25} color={info.color} />
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+              )
+            })}
+          </View>
+        )}
+        {recCompletados.length > 0 && (
+          <Text style={styles.recCompletadosLabel}>
+            {recCompletados.length} completado{recCompletados.length > 1 ? 's' : ''}
+          </Text>
+        )}
+      </View>
+
       {/* ── La cita que sigue viva ──────────────────────── */}
       {citaPendiente?.fecha_cita && (
         <View style={styles.section}>
@@ -1092,12 +1185,22 @@ export default function DetalleCliente() {
         </TouchableOpacity>
       </View>
 
-      {/* ── Mensajes rápidos ─────────────────────────── */}
+      {/* ── Mensajes rápidos ───────────────────────────
+          Cerrado al entrar: son cuatro plantillas que se usan de vez en
+          cuando, y abiertas empujaban hacia abajo lo que sí se mira siempre. */}
       <View style={styles.section}>
-        <View style={{ marginBottom: 12 }}>
+        <TouchableOpacity
+          style={styles.plegableCab}
+          onPress={() => setMsgsAbiertos(v => !v)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={msgsAbiertos ? 'Ocultar los mensajes rápidos' : 'Ver los mensajes rápidos'}
+        >
           <SectionTitle icon="chatbubbles-outline" label="Mensajes rápidos" accentColor={info.color} />
-        </View>
-        <View style={[styles.waCard, { backgroundColor: c.card }]}>
+          <View style={{ flex: 1 }} />
+          <Ionicons name={msgsAbiertos ? 'chevron-up' : 'chevron-down'} size={18} color={c.textMute} />
+        </TouchableOpacity>
+        <View style={[styles.waCard, { backgroundColor: c.card }, !msgsAbiertos && { display: 'none' }]}>
           {(() => {
             const proxCita = recPendientes[0]
             const horaStr = proxCita ? formatFechaHora(proxCita.fecha_hora) : '[hora pendiente]'
@@ -1126,63 +1229,6 @@ export default function DetalleCliente() {
             ))
           })()}
         </View>
-      </View>
-
-      {/* ── Recordatorios ────────────────────────────── */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <SectionTitle icon="alarm-outline" label="Recordatorios" accentColor={info.color} />
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <TouchableOpacity
-              style={[styles.addBtn, { borderColor: '#16a34a', backgroundColor: '#f0fdf4' }]}
-              onPress={() => { setTituloSeguimiento(''); setModalSeguimientoRapido(true) }}
-            >
-              <Ionicons name="checkmark-done-outline" size={14} color="#16a34a" />
-              <Text style={[styles.addBtnText, { color: '#16a34a' }]}>Seguimiento rápido</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.addBtn, { borderColor: info.color }]} onPress={() => setModalRecordatorio(true)}>
-              <Ionicons name="add" size={14} color={info.color} />
-              <Text style={[styles.addBtnText, { color: info.color }]}>Agendar</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-        {recPendientes.length === 0 ? (
-          <Text style={styles.emptyText}>Sin recordatorios pendientes.</Text>
-        ) : null}
-        {recPendientes.map((r) => {
-          const vencido = new Date(r.fecha_hora) < new Date()
-          return (
-            <View key={r.id} style={[styles.recCard, { backgroundColor: c.card, borderLeftColor: vencido ? '#e53935' : info.color }]}>
-              <View style={[styles.recIconWrap, { backgroundColor: vencido ? '#fde8e8' : info.color + '18' }]}>
-                <Ionicons name={vencido ? 'warning-outline' : 'alarm-outline'} size={18} color={vencido ? '#e53935' : info.color} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={styles.recTituloRow}>
-                  <Text style={[styles.recTitulo, { color: c.text }, vencido && styles.recTituloVencido]}>{r.titulo}</Text>
-                  {vencido && <View style={styles.recVencidoPill}><Text style={styles.recVencidoTxt}>Vencido</Text></View>}
-                </View>
-                <Text style={styles.recFecha}>{formatFechaHora(r.fecha_hora)}</Text>
-                {r.descripcion ? <Text style={styles.recDesc}>{r.descripcion}</Text> : null}
-              </View>
-              <View style={styles.recActions}>
-                <TouchableOpacity style={styles.recAplazarBtn} onPress={() => aplazar15min(r.id, r.fecha_hora)}>
-                  <Text style={styles.recAplazarTxt}>+15 min</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.recMananaBtn} onPress={() => hacerManana(r.id, r.fecha_hora)}>
-                  <Text style={styles.recMananaTxt}>Mañana</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.recDoneBtn} onPress={() => completarRecordatorio(r.id)}>
-                  <Ionicons name="checkmark-circle-outline" size={24} color={info.color} />
-                </TouchableOpacity>
-              </View>
-            </View>
-          )
-        })}
-        {recCompletados.length > 0 && (
-          <Text style={styles.recCompletadosLabel}>
-            {recCompletados.length} recordatorio{recCompletados.length > 1 ? 's' : ''} completado{recCompletados.length > 1 ? 's' : ''}
-          </Text>
-        )}
       </View>
 
       {/* ── Historial ────────────────────────────────── */}
@@ -1741,13 +1787,15 @@ const styles = StyleSheet.create({
   // Hero
   hero: {
     paddingTop: 12,
-    paddingBottom: 14,
     paddingHorizontal: 16,
     borderBottomLeftRadius: 20,
     borderBottomRightRadius: 20,
+    overflow: 'hidden',
   },
   heroFila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 30 },
-  heroEstado: { alignItems: 'center', marginTop: 10 },
+  // Márgenes negativos para salirse del padding del encabezado: la franja
+  // tiene que llegar a los dos bordes o deja de leerse como una fila.
+  heroEstado: { marginHorizontal: -16, marginTop: 12 },
   roBanner: { backgroundColor: '#1a6470', paddingVertical: 9, paddingHorizontal: 14, alignItems: 'center' },
   roBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
   // Velo NEGRO y no blanco. Medido sobre el ámbar, el fondo blanco al 20% que
@@ -1789,13 +1837,20 @@ const styles = StyleSheet.create({
   armarTarjeta: { flex: 1, borderRadius: 13, padding: 14, gap: 5, minHeight: 104 },
   armarTit: { color: '#fff', fontSize: 15, fontWeight: '800', marginTop: 3 },
   armarSub: { color: 'rgba(255,255,255,0.78)', fontSize: 11.5, lineHeight: 15 },
+  // Se dobla en varios renglones. Con los cinco botones en una sola fila, en
+  // un celular de 390 px quedaban en "Ll...", "W...", "A...", "A ..." y
+  // "Ch...": dos botones distintos —"Agendar cita" y "A propietarios"— se
+  // veían igual, y eso no es un detalle estético, es tocar el equivocado.
   actionBar: {
-    flexDirection: 'row', gap: 10,
+    flexDirection: 'row', flexWrap: 'wrap', gap: 10,
     marginHorizontal: 16, marginTop: 16, marginBottom: 4,
   },
   actionBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 6, paddingVertical: 14, paddingHorizontal: 4, borderRadius: 16, minWidth: 0,
+    // `minWidth` 128 es lo que mide el más largo ("A propietarios") sin
+    // cortarse; `flexGrow` reparte lo que sobre del renglón.
+    flexGrow: 1, flexBasis: 128, minWidth: 128,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 6, paddingVertical: 14, paddingHorizontal: 10, borderRadius: 16,
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15, shadowRadius: 6, elevation: 3,
   },
@@ -1874,6 +1929,24 @@ const styles = StyleSheet.create({
   waLabel: { flex: 1, fontSize: 13, color: '#1a1a2e', fontWeight: '500' },
 
   // Recordatorios
+  plegableCab: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 4, marginBottom: 10 },
+  // Una tarjeta para TODOS los pendientes, con separadores: antes cada uno
+  // era su propia tarjeta con margen, y el aire entre ellas pesaba mas que el
+  // contenido.
+  recLista: { borderRadius: 14, overflow: 'hidden' },
+  recFila: {
+    flexDirection: 'row', alignItems: 'center', gap: 9,
+    paddingVertical: 10, paddingHorizontal: 12, borderLeftWidth: 4,
+  },
+  recFilaTit: { fontSize: 14, fontWeight: '700' },
+  recFilaSub: { fontSize: 11.5, marginTop: 1 },
+  recMini: {
+    borderRadius: 7, paddingHorizontal: 8, paddingVertical: 5,
+    backgroundColor: 'rgba(127,127,127,0.16)',
+  },
+  // Gris medio: se lee igual sobre la tarjeta clara y sobre la oscura.
+  recMiniTxt: { fontSize: 10.5, fontWeight: '800', color: '#7a8a8d' },
+
   recCard: {
     flexDirection: 'row', alignItems: 'flex-start',
     backgroundColor: '#fff', borderRadius: 14, padding: 14,

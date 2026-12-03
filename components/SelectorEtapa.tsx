@@ -6,10 +6,9 @@
 // botón enorme vivía al fondo de la ficha repitiendo un color que el
 // encabezado ya estaba mostrando.
 //
-// Ahora es un chip chico que va DENTRO del encabezado, a la izquierda del
-// nombre. El encabezado ya está pintado del color del estado, así que el
-// estado ya se está diciendo; el chip solo lo pone en palabras y deja
-// cambiarlo.
+// Ahora es una franja al pie del encabezado. El encabezado ya está pintado
+// del color del estado, así que el estado ya se está diciendo; la franja solo
+// lo pone en palabras y deja cambiarlo.
 //
 // SIN NÚMEROS Y SIN PUNTOS. El número hacía pensar que es un proceso de diez
 // pasos por el que se avanza, y no lo es: un cliente está en un estado y ya.
@@ -57,63 +56,48 @@ export default function SelectorEtapa({
 
   return (
     <>
-      {/* ── El botón, hecho para ir sobre el encabezado de color ──
-          Era un chip chico con una flechita y se leía como etiqueta, no como
-          algo que se toca: en un celular nadie adivinaba que ahí se cambia el
-          estado. Se arregla con la FORMA, no escribiendo "toca aquí": borde
-          claro, sombra que lo despega del encabezado, y la flecha dentro de su
-          propio círculo. Las tres cosas juntas son lo que hace que algo se lea
-          como botón. El rótulo "ESTADO" se queda porque dice QUÉ es, que es
-          otra cosa; sin él, "Por perfilar" suelto no se entiende.
+      {/* ── La franja del estado ──
+          Ni chip ni recuadro flotante: una FRANJA de ancho completo al pie del
+          encabezado, con el rótulo a la izquierda y la flecha hasta la
+          derecha. Es la fila de ajustes de toda la vida —la que usan iOS,
+          Android y cualquier CRM para una propiedad que se elige de una
+          lista— y por eso se entiende sin que nadie la explique: una franja
+          que cruza la pantalla entera con una flecha al final se lee como
+          "aquí se abre algo".
 
-          Mide 48 px de alto, el mínimo que Apple y Google piden para algo que
-          se toca con el dedo.
+          Los intentos anteriores fallaron por lo mismo: un recuadro con borde
+          y sombra flotando en medio del encabezado parece una etiqueta
+          decorada, no un control. Aquí el control ES el borde inferior del
+          encabezado.
 
-          Velo NEGRO y no blanco: medido sobre el ámbar (#a07020, el estado más
-          claro de los once), un fondo blanco translúcido dejaba el texto en
-          3.1:1. Con el negro al 28% el blanco mide 7.2:1. */}
+          Velo negro al 18% sobre el color del estado: sobre el ámbar
+          (#a07020, el más claro de los once) el blanco mide 6.0:1. */}
       <TouchableOpacity
-        activeOpacity={sePuede ? 0.7 : 1}
+        activeOpacity={sePuede ? 0.75 : 1}
         onPress={() => sePuede && setAbierto(true)}
         disabled={!sePuede}
-        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         accessibilityRole="button"
         accessibilityLabel={`Estado de seguimiento: ${actual.label}${sePuede ? '. Toca para cambiarlo' : ''}`}
         style={{
-          flexDirection: 'row', alignItems: 'center', gap: 10,
-          alignSelf: 'center', minHeight: 48,
-          backgroundColor: 'rgba(0,0,0,0.28)',
-          borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.72)',
-          borderRadius: 13, paddingLeft: 13, paddingRight: sePuede ? 7 : 13, paddingVertical: 6,
-          // La sombra es la otra mitad del truco: lo despega del encabezado y
-          // deja de parecer una mancha pintada encima.
-          shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 7,
-          shadowOffset: { width: 0, height: 3 }, elevation: 4,
+          flexDirection: 'row', alignItems: 'center', gap: 12,
+          alignSelf: 'stretch', minHeight: 52,
+          paddingHorizontal: 16, paddingVertical: 8,
+          backgroundColor: 'rgba(0,0,0,0.18)',
+          borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.28)',
         }}
       >
-        <View style={{ flexShrink: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{
             color: '#fff', fontSize: 9.5, fontWeight: '800',
             letterSpacing: 0.9, opacity: 0.9, marginBottom: 1,
           }}>
-            ESTADO
+            ESTADO DE SEGUIMIENTO
           </Text>
-          <Text style={{ color: '#fff', fontSize: 15, fontWeight: '800' }} numberOfLines={1}>
+          <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }} numberOfLines={1}>
             {actual.label}
           </Text>
         </View>
-        {sePuede ? (
-          <View style={{
-            width: 28, height: 28, borderRadius: 14,
-            backgroundColor: 'rgba(255,255,255,0.92)',
-            alignItems: 'center', justifyContent: 'center',
-          }}>
-            {/* El círculo va casi blanco y la flecha del color del estado: un
-                contraste invertido se lee como "aquí se abre algo", que es lo
-                que hay que decir sin palabras. */}
-            <Ionicons name="chevron-down" size={17} color={actual.color} />
-          </View>
-        ) : null}
+        {sePuede ? <Ionicons name="chevron-down" size={22} color="#fff" /> : null}
       </TouchableOpacity>
 
       {/* ── La lista, en un cuadro ──
