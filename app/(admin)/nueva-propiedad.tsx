@@ -153,7 +153,16 @@ export default function NuevaPropiedad() {
   // portales de anuncio individual (sadasi, easybroker, tuficha) no se repite
   // ni uno, y ahi un repetido si es un error. Con los codigos a la vista,
   // quien da de alta decide en dos segundos cual de los dos casos es.
-  const [urlRepetida, setUrlRepetida] = useState<{ codigo: string; titulo: string | null; creada: string; quien: string }[]>([])
+  // Fichas que la extensión todavía tiene en cola (envío masivo). El ref es
+  // para leer el valor al día desde el setTimeout de después de guardar.
+  const [colaPendientes, setColaPendientes] = useState<number | null>(null)
+  const colaRef = useRef<number | null>(null)
+  // Formulario limpio y la siguiente ficha: se recarga la pantalla, que al
+  // arrancar le pide a la extensión el próximo anuncio.
+  function siguienteDeLaCola() {
+    if (Platform.OS === 'web') window.location.assign(`${window.location.origin}/nueva-propiedad`)
+  }
+  const [urlRepetida, setUrlRepetida] =useState<{ codigo: string; titulo: string | null; creada: string; quien: string }[]>([])
   const [modelosVinte, setModelosVinte] = useState<any[] | null>(null)
   const [modeloVinteSeleccionado, setModeloVinteSeleccionado] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -444,7 +453,12 @@ export default function NuevaPropiedad() {
         window.postMessage({ tipo: 'valera-lista-para-importar' }, window.location.origin)
         return
       }
+      if (e.data?.tipo === 'valera-cola') {
+        if (typeof e.data.pendientes === 'number') { colaRef.current = e.data.pendientes; setColaPendientes(e.data.pendientes) }
+        return
+      }
       if (e.data?.tipo !== 'valera-importar-anuncio') return
+      if (typeof e.data.pendientes === 'number') { colaRef.current = e.data.pendientes; setColaPendientes(e.data.pendientes) }
       if (typeof e.data.html !== 'string' || e.data.html.length < 500) return
       // La extensión manda también la dirección de la página que estaba
       // abierta: es el link real del anuncio, mejor que deducirlo del código.
@@ -1079,6 +1093,8 @@ export default function NuevaPropiedad() {
         // El catalogo al que se regresa es la lista cacheada: sin esto la
         // propiedad recien publicada no sale hasta pasados 5 minutos.
         refrescarPropiedades()
+        // Con fichas en cola, en vez de regresar se abre la siguiente.
+        if ((colaRef.current ?? 0) > 0) { siguienteDeLaCola(); return }
         router.canGoBack() ? router.back() : router.replace('/(admin)/propiedades')
       }, 1500)
     } catch (err: any) {
@@ -1111,6 +1127,17 @@ export default function NuevaPropiedad() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={[styles.container, { backgroundColor: c.bg }]} keyboardShouldPersistTaps="handled">
+        {/* Cola de la extensión: fichas de EasyBroker enviadas varias a la vez */}
+        {colaPendientes != null && colaPendientes > 0 && (
+          <View style={styles.colaBox}>
+            <Text style={styles.colaTexto}>
+              📥 Cola de EasyBroker: {colaPendientes === 1 ? 'queda 1 más' : `quedan ${colaPendientes} más`}. Al guardar esta se abre la siguiente.
+            </Text>
+            <TouchableOpacity onPress={siguienteDeLaCola} style={styles.colaBoton}>
+              <Text style={styles.colaBotonTexto}>Saltar esta →</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         {/* Importar desde URL */}
         <View style={[styles.fichaBox, { borderColor: '#c9a84c44', backgroundColor: '#1c1600' }]}>
           <View style={styles.fichaToggle}>
@@ -2055,6 +2082,14 @@ const styles = StyleSheet.create({
   fichaToggle: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   fichaToggleText: { fontSize: 14, fontWeight: '700', color: '#1a6470' },
   fichaChevron: { fontSize: 12, color: '#1a6470' },
+  colaBox: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+    marginBottom: 12, padding: 12, borderRadius: 12,
+    backgroundColor: '#0f2b30', borderWidth: 1, borderColor: '#1a647088',
+  },
+  colaTexto: { flex: 1, minWidth: 200, color: '#bfe3e8', fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  colaBoton: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, backgroundColor: '#1a6470' },
+  colaBotonTexto: { color: '#fff', fontSize: 12.5, fontWeight: '800' },
   urlRepetidaBox: {
     marginTop: 10, borderWidth: 1.5, borderColor: '#b45309',
     backgroundColor: '#b4530918', borderRadius: 10, padding: 11,

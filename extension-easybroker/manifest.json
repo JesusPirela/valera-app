@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Enviar a Valera",
-  "version": "1.0.0",
-  "description": "Importa a Valera App el anuncio de EasyBroker que tienes abierto.",
-  "permissions": ["storage"],
+  "version": "1.1.0",
+  "description": "Importa a Valera App anuncios de EasyBroker y avisa si ya los tienes, si cambió el precio o si ya no están disponibles.",
+  "permissions": ["storage", "unlimitedStorage", "alarms"],
+  "host_permissions": ["https://ystxicgrryyzhrxinsbq.supabase.co/*"],
+  "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://www.easybroker.com/*", "https://easybroker.com/*"],

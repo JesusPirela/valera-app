@@ -1,4 +1,4 @@
-ENVIAR A VALERA — extensión para importar anuncios de EasyBroker
+ENVIAR A VALERA — extensión para EasyBroker
 
 INSTALAR (una vez por computadora; Chrome, Edge u Opera GX)
 1. En la barra de direcciones abre:
@@ -9,11 +9,28 @@ INSTALAR (una vez por computadora; Chrome, Edge u Opera GX)
 3. Clic en "Cargar descomprimida" y elige ESTA carpeta (extension-easybroker).
 4. Listo. Si el navegador avisa sobre extensiones en modo desarrollador, se puede ignorar.
 
-USAR
-1. Inicia sesión en Valera App en ese mismo navegador.
-2. Abre el anuncio en EasyBroker y presiona el botón verde "Enviar a Valera" (abajo a la derecha).
-3. Se abre "Nueva propiedad" con los datos llenos. Revisa y guarda.
-   Si te pide iniciar sesión, entra y abre "Nueva propiedad" antes de 10 minutos.
+ANTES DE USARLA
+Ten Valera App abierta en una pestaña de ese mismo navegador, con tu sesión iniciada.
+La extensión usa esa sesión para consultar Valera. Si la cierras por más de una hora,
+el recuadro dirá "Abre Valera en otra pestaña": ábrela y recarga la ficha.
+
+EN UNA FICHA DE EASYBROKER
+- Botón verde "Enviar a Valera" (abajo a la derecha): abre "Nueva propiedad" con los
+  datos, las fotos (hasta 20), el link del anuncio y el asesor, si ya está dado de alta.
+- Recuadro arriba del botón:
+    · "✓ Ya está en Valera · VR-…" con botón para abrirla, si ya la tienes.
+    · "Bajó / Subió de precio": botón para poner en Valera el precio de EasyBroker
+      (si bajó, los prospectadores reciben el aviso de bajada de precio).
+    · "EasyBroker ya no la muestra disponible": botones para marcarla vendida o rentada.
+
+EN UN LISTADO DE EASYBROKER (búsquedas, MLS, tus propiedades)
+- Cada tarjeta trae una etiqueta:
+    · "✓ VR-…" si ya está en Valera (clic para abrirla).
+    · "☐ Valera" para marcarla.
+- Con las marcadas, "Enviar N a Valera" (hasta 20 por vez). La extensión abre cada ficha
+  en una pestaña de fondo, carga sus fotos y la cierra; no cierres esas pestañas.
+- En Valera se abre "Nueva propiedad" con la primera. Al guardarla se abre sola la
+  siguiente ("Saltar esta" para pasar sin guardar). La cola dura 12 horas.
 
 ACTUALIZAR
 Si cambia algún archivo de esta carpeta, vuelve a la página de extensiones y presiona
