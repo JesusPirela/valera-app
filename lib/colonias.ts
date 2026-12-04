@@ -11,6 +11,10 @@ export const COLONIAS: ColoniaSugerida[] = [
   { label: 'Centro Histórico',    zona: 'queretaro', ciudad: 'Querétaro', lat: 20.5881, lng: -100.3900 },
   { label: 'Centro Sur',          zona: 'queretaro', ciudad: 'Querétaro', lat: 20.5650, lng: -100.3850 },
   { label: 'Corregidora',         zona: 'queretaro', ciudad: 'Querétaro', lat: 20.5167, lng: -100.4417 },
+  // Del link que compartio el equipo: maps.app.goo.gl/KPAQJT6pT7idETTE8 →
+  // El Campanario, Santiago de Queretaro. Ya estaba en ZONAS_INTERES (lo que
+  // busca el cliente) pero no aqui, que es de donde se escoge al dar de alta.
+  { label: 'El Campanario',       zona: 'queretaro', ciudad: 'Querétaro', lat: 20.616844, lng: -100.349296 },
   { label: 'Juriquilla',          zona: 'queretaro', ciudad: 'Querétaro', lat: 20.7050, lng: -100.4550 },
   { label: 'El Marqués',          zona: 'queretaro', ciudad: 'Querétaro', lat: 20.6167, lng: -100.2800 },
   { label: 'Zibatá',              zona: 'queretaro', ciudad: 'Querétaro', lat: 20.6800, lng: -100.3400 },
