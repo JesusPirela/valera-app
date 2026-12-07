@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Enviar a Valera",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Importa a Valera App anuncios de EasyBroker y del portal de brokers de TuHabi, y avisa si ya los tienes, si cambió el precio o si ya no están disponibles.",
   "permissions": ["storage", "unlimitedStorage", "alarms"],
   "host_permissions": ["https://ystxicgrryyzhrxinsbq.supabase.co/*"],
