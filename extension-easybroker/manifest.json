@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Enviar a Valera",
-  "version": "1.1.0",
-  "description": "Importa a Valera App anuncios de EasyBroker y avisa si ya los tienes, si cambió el precio o si ya no están disponibles.",
+  "version": "1.2.0",
+  "description": "Importa a Valera App anuncios de EasyBroker y del portal de brokers de TuHabi, y avisa si ya los tienes, si cambió el precio o si ya no están disponibles.",
   "permissions": ["storage", "unlimitedStorage", "alarms"],
   "host_permissions": ["https://ystxicgrryyzhrxinsbq.supabase.co/*"],
   "background": { "service_worker": "background.js" },
@@ -10,6 +10,15 @@
     {
       "matches": ["https://www.easybroker.com/*", "https://easybroker.com/*"],
       "js": ["easybroker.js"]
+    },
+    {
+      "matches": ["https://brokers.tuhabi.mx/*"],
+      "js": ["habi-main.js"],
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://brokers.tuhabi.mx/*"],
+      "js": ["habi.js"]
     },
     {
       "matches": ["https://valeraapp.valerarealestate.com/*"],

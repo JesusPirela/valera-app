@@ -1,4 +1,4 @@
-ENVIAR A VALERA — extensión para EasyBroker
+ENVIAR A VALERA — extensión para EasyBroker y el portal de brokers de TuHabi
 
 INSTALAR (una vez por computadora; Chrome, Edge u Opera GX)
 1. En la barra de direcciones abre:
@@ -31,6 +31,16 @@ EN UN LISTADO DE EASYBROKER (búsquedas, MLS, tus propiedades)
   en una pestaña de fondo, carga sus fotos y la cierra; no cierres esas pestañas.
 - En Valera se abre "Nueva propiedad" con la primera. Al guardarla se abre sola la
   siguiente ("Saltar esta" para pasar sin guardar). La cola dura 12 horas.
+
+EN EL PORTAL DE BROKERS DE TUHABI (brokers.tuhabi.mx)
+Lo mismo que en EasyBroker, con tu sesión del portal iniciada:
+- En una ficha (/propiedad/…): botón "Enviar a Valera" y el recuadro de "ya está en
+  Valera", cambio de precio y "TuHabi ya no la muestra disponible" (Marcar vendida).
+- En el inventario (y favoritos): etiqueta en cada tarjeta, "☐ Valera" para marcarla y
+  "Enviar N a Valera" (hasta 30 por vez).
+- A Valera se manda el link público del inmueble (tuficha.mx/inmueble/…), que trae
+  fotos y datos; por eso aquí no se abren pestañas y el envío es inmediato. El asesor
+  se pone solo si hay UN asesor dado de alta con inmobiliaria "TuHabi".
 
 ACTUALIZAR
 Si cambia algún archivo de esta carpeta, vuelve a la página de extensiones y presiona

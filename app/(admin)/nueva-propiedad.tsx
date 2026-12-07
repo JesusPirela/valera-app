@@ -444,7 +444,7 @@ export default function NuevaPropiedad() {
   // La extensión "Enviar a Valera" (extension-easybroker/) entrega aquí el
   // código del anuncio que se abrió en EasyBroker; se importa igual que si se
   // hubiera pegado.
-  const importarRef = useRef<(html?: string, urlAnuncio?: string) => Promise<void>>()
+  const importarRef = useRef<(html?: string, urlAnuncio?: string, inmobiliaria?: string) => Promise<void>>()
   useEffect(() => {
     if (Platform.OS !== 'web') return
     const recibir = (e: MessageEvent) => {
@@ -459,11 +459,20 @@ export default function NuevaPropiedad() {
       }
       if (e.data?.tipo !== 'valera-importar-anuncio') return
       if (typeof e.data.pendientes === 'number') { colaRef.current = e.data.pendientes; setColaPendientes(e.data.pendientes) }
-      if (typeof e.data.html !== 'string' || e.data.html.length < 500) return
       // La extensión manda también la dirección de la página que estaba
       // abierta: es el link real del anuncio, mejor que deducirlo del código.
       const urlAnuncio = typeof e.data.url === 'string' ? e.data.url.split(/[?#]/)[0] : ''
-      importarRef.current?.(e.data.html, /^https?:\/\//i.test(urlAnuncio) ? urlAnuncio : undefined)
+      const linkValido = /^https?:\/\//i.test(urlAnuncio) ? urlAnuncio : undefined
+      // TuHabi: llega solo el link público (tuficha.mx/inmueble/…), que se
+      // importa como si se hubiera escrito, más el nombre de la inmobiliaria
+      // para poner a su asesor.
+      if (e.data.porLink === true) {
+        if (!linkValido) return
+        importarRef.current?.(undefined, linkValido, typeof e.data.inmobiliaria === 'string' ? e.data.inmobiliaria : undefined)
+        return
+      }
+      if (typeof e.data.html !== 'string' || e.data.html.length < 500) return
+      importarRef.current?.(e.data.html, linkValido)
     }
     window.addEventListener('message', recibir)
     window.postMessage({ tipo: 'valera-lista-para-importar' }, window.location.origin)
@@ -528,9 +537,48 @@ export default function NuevaPropiedad() {
     })
   }
 
-  async function importarDesdeUrl(pastedHtml?: string, urlAnuncio?: string) {
-    const url = urlAnuncio ?? urlImport.trim()
-    if (urlAnuncio) setUrlImport(urlAnuncio)
+  /**
+   * Asesor a partir del nombre de la inmobiliaria, cuando el anuncio llega de
+   * un portal que es todo de una sola (TuHabi): ahí no hace falta leer el
+   * anuncio, el portal ya dice de quién es.
+   */
+  async function ponerAsesorPorInmobiliaria(inmobiliaria: string) {
+    const clave = (t: string | null) => (t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    const buscada = clave(inmobiliaria)
+    if (!buscada) return
+    const { data, error } = await supabase
+      .from('asesores')
+      .select('id, nombre, inmobiliaria, telefono')
+    if (error || !data) return
+    const suyos = data.filter(a => clave(a.inmobiliaria) === buscada || clave(a.nombre) === buscada)
+    if (suyos.length === 0) {
+      setAsesorAviso({ aplicado: false, texto: `No hay ningún asesor de ${inmobiliaria} dado de alta. Elige uno o dalo de alta.` })
+      return
+    }
+    if (suyos.length > 1) {
+      setAsesorAviso({
+        aplicado: false,
+        texto: `Hay ${suyos.length} asesores de ${inmobiliaria} (${suyos.map(etiquetaAsesor).join(', ')}). Elige tú de quién es.`,
+      })
+      return
+    }
+    const asesor = suyos[0]
+    if (asesorId) {
+      if (asesorId !== asesor.id) {
+        setAsesorAviso({ aplicado: false, texto: `El anuncio es de ${etiquetaAsesor(asesor)}, pero ya habías elegido otro asesor. No se cambió nada.` })
+      }
+      return
+    }
+    setAsesorId(asesor.id)
+    setAsesorAviso({ aplicado: true, texto: `${etiquetaAsesor(asesor)}, porque el anuncio viene del portal de ${inmobiliaria}.` })
+  }
+
+  async function importarDesdeUrl(pastedHtml?: string, urlAnuncio?: string, inmobiliaria?: string) {
+    // La ficha del portal de brokers de TuHabi pide iniciar sesión; su link
+    // público (tuficha.mx) trae los mismos datos y fotos y sí se importa.
+    const aPublico = (u: string) => u.replace(/^https?:\/\/brokers\.tuhabi\.mx\/propiedad\/(\d+).*$/i, 'https://tuficha.mx/inmueble/$1')
+    const url = aPublico(urlAnuncio ?? urlImport.trim())
+    if (urlAnuncio || url !== urlImport.trim()) setUrlImport(url)
     if (!pastedHtml && (!url || !/^https?:\/\//i.test(url))) {
       setImportMsg('⚠ Pega un URL válido (empieza con https://)')
       return
@@ -568,6 +616,7 @@ export default function NuevaPropiedad() {
       // solo llega por aquí. No se espera a que termine: no debe retrasar el
       // llenado del formulario ni tumbar la importación si falla.
       if (pastedHtml) void ponerAsesorDelAnuncio(pastedHtml).catch(() => {})
+      else if (inmobiliaria) void ponerAsesorPorInmobiliaria(inmobiliaria).catch(() => {})
       const d = data as any
 
       // Vinte: múltiples modelos — mostrar picker, aplicar el primero por defecto

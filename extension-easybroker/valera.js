@@ -43,7 +43,10 @@ async function entregar() {
   if (!d) return
   esperando = false
   await chrome.storage.local.set({ valeraCola: cola })
-  window.postMessage({ tipo: 'valera-importar-anuncio', html: d.html, url: d.url, pendientes: cola.length }, location.origin)
+  window.postMessage({
+    tipo: 'valera-importar-anuncio', html: d.html, url: d.url,
+    porLink: !!d.porLink, inmobiliaria: d.inmobiliaria, pendientes: cola.length,
+  }, location.origin)
 }
 
 // Solo informa cuántos quedan (para el letrero de la pantalla). NO dice "hay

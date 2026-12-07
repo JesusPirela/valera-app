@@ -65,6 +65,27 @@ async function buscar(slugs, ebIds) {
   return { porSlug, porEbId }
 }
 
+// Propiedades de Valera que vienen de inmuebles de TuHabi, por su número de
+// inmueble (NID) dentro del link guardado: tuficha.mx/inmueble/<NID>,
+// tuficha.mx/…?inmueble_id=<NID> o brokers.tuhabi.mx/propiedad/<NID>.
+const NID_EN_LINK = /(?:tuficha\.mx\/.*?inmueble[_/]|inmueble_id=|tuhabi\.mx\/propiedad\/)(\d+)(?!\d)/i
+async function buscarHabi(nids) {
+  nids = [...new Set(nids.map(String))].filter(n => /^\d{3,12}$/.test(n))
+  const filas = []
+  for (let i = 0; i < nids.length; i += 25) {
+    const condiciones = nids.slice(i, i + 25).map(n => `url_origen.ilike.*${n}*`)
+    const sel = 'id,codigo,titulo,precio,estado,operacion,url_origen'
+    filas.push(...await rest(`propiedades?select=${sel}&or=(${encodeURIComponent(condiciones.join(','))})`))
+  }
+  const porNid = {}
+  for (const f of filas) {
+    // El ilike es un "contiene": aquí se exige que sea ESE inmueble.
+    const n = String(f.url_origen ?? '').match(NID_EN_LINK)?.[1]
+    if (n && nids.includes(n) && (!porNid[n] || f.estado === 'disponible')) porNid[n] = f
+  }
+  return { porNid }
+}
+
 // Solo se dejan cambiar precio y estado; el permiso lo decide la base (RLS).
 async function actualizar(id, cambios) {
   const permitido = {}
@@ -83,6 +104,14 @@ async function aCola(item, alFrente = false) {
   alFrente ? sinRepetir.unshift(item) : sinRepetir.push(item)
   await chrome.storage.local.set({ valeraCola: sinRepetir })
 }
+
+// Un anuncio llega con el código de la página (EasyBroker) o solo con su link
+// (porLink: TuHabi), y puede decir de qué inmobiliaria es.
+const itemDeCola = m => ({
+  html: m.html, url: m.url, ts: Date.now(),
+  ...(m.porLink ? { porLink: true } : {}),
+  ...(m.inmobiliaria ? { inmobiliaria: String(m.inmobiliaria) } : {}),
+})
 
 const abrirApp = () => chrome.tabs.create({ url: `${APP}/nueva-propiedad`, active: true })
 
@@ -143,11 +172,21 @@ async function manejar(m, sender) {
   switch (m?.tipo) {
     case 'buscar': return buscar(m.slugs ?? [], m.ebIds ?? [])
     case 'actualizar': return actualizar(m.id, m.cambios)
+    case 'buscarHabi': return buscarHabi(m.nids ?? [])
     case 'enviarUna':
-      await aCola({ html: m.html, url: m.url, ts: Date.now() }, true)
+      await aCola(itemDeCola(m), true)
       await abrirApp()
       return { ok: true }
     case 'encolar': return encolar(m.urls ?? [])
+    // Anuncios que se importan por su link (TuHabi): no hay que abrir fichas,
+    // van directo a la cola.
+    case 'encolarAnuncios': {
+      const anuncios = (m.anuncios ?? []).filter(a => /^https:\/\//.test(a?.url ?? '')).slice(0, 30)
+      if (!anuncios.length) throw new Error('No hay inmuebles marcados')
+      for (const a of anuncios) await aCola(itemDeCola(a))
+      await abrirApp()
+      return { total: anuncios.length }
+    }
     case 'soyCaptura': {
       const c = await estado()
       return { captura: !!c && !c.terminado && c.tabId === sender.tab?.id }
