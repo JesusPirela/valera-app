@@ -2053,6 +2053,53 @@ serve(async (req) => {
       if (!idMatch) throw new Error('No se encontró el ID de inmueble en la URL de TuFicha.')
       const propertyId = idMatch[1]
 
+      // Desde dic/2026 tuficha.mx lee sus fichas de get_public_listing (sin
+      // llave); la consulta vieja con x-api-key contesta 401. Se intenta la
+      // nueva primero y la vieja queda de respaldo.
+      const pubRes = await fetch(
+        `https://apiv2.habi.co/cms-globack-api/get_public_listing?id=${propertyId}&country=MX`,
+        { headers: { 'Origin': 'https://tuficha.mx', 'Referer': 'https://tuficha.mx/', ...BROWSER_HEADERS } },
+      ).catch(() => null)
+      const pub = pubRes?.ok ? (await pubRes.json().catch(() => null))?.data : null
+      if (pubRes && (pubRes.status === 404 || pubRes.status === 400)) {
+        throw new Error('Este inmueble ya no está disponible en TuFicha (se vendió o el link está incompleto).')
+      }
+      if (pub && typeof pub === 'object' && pub.availability) {
+        const CDN = 'https://d1yv9l2s30ohmg.cloudfront.net/'
+        const locHay = [pub.metropolitan_zone, pub.city, pub.median_zone].join(' ').toLowerCase()
+        const zonaPub = /quer[eé]taro|qro\b/.test(locHay) ? 'queretaro'
+          : /monterrey|nuevo\s*le[oó]n|\bmty\b/.test(locHay) ? 'monterrey'
+          : /puebla/.test(locHay) ? 'puebla' : null
+        const precioPub = parseNum(pub.price)
+        const areaPub = parseNum(pub.area)
+        const imagenesPub: string[] = (Array.isArray(pub.images) ? pub.images : [])
+          .filter((i: any) => i?.url)
+          .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0))
+          .map((i: any) => String(i.url).startsWith('http') ? String(i.url) : CDN + String(i.url).replace(/^\//, ''))
+          .slice(0, TOPE_FOTOS)
+        const lugar = [pub.neighborhood, pub.city].filter(Boolean)
+        const lat = parseNum(pub.location?.lat), lng = parseNum(pub.location?.lng)
+        return new Response(JSON.stringify({
+          titulo: String(pub.title ?? '').trim()
+            || [pub.property_type, pub.neighborhood, pub.city].filter(Boolean).join(' en '),
+          descripcion: pub.description ?? '',
+          precio: precioPub && precioPub >= 1000 ? String(Math.round(precioPub)) : '',
+          direccion: lugar.join(', '),
+          zona: zonaPub,
+          modelo: '',
+          recamaras: conteo(parseNum(pub.rooms), TOPE.recamaras),
+          banos: conteo(parseNum(pub.bathrooms), TOPE.banos),
+          mediosBanos: null,
+          estacionamientos: conteo(parseNum(pub.garages), TOPE.estacionamientos),
+          m2: areaPub ? String(Math.round(areaPub)) : '',
+          m2Terreno: '',
+          tipo: mapTipo(String(pub.property_type ?? '')),
+          operacion: 'venta',
+          imagenes: imagenesPub,
+          ...(lat && lng ? { lat, lng } : {}),
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+
       const habiRes = await fetch(
         `https://apiv2.habi.co/cms-globack-api/get_property_card?property_id=${propertyId}&country=MX`,
         {
