@@ -19,6 +19,7 @@ import { useFocusEffect, router } from 'expo-router'
 import { supabase } from '../lib/supabase'
 import { getUsuarioActual } from '../lib/sesion'
 import { useColors } from '../lib/ThemeContext'
+import { abrirChatWhatsApp } from '../lib/whatsapp'
 
 type Recurrencia = 'none' | 'daily' | 'weekly' | 'monthly'
 type Evento = {
@@ -215,7 +216,7 @@ export default function CalendarioView({ esAsesor = false }: { esAsesor?: boolea
     if (it.tipo === 'evento' && it.evento) setEditando(it.evento)
     else if (it.ruta) router.push(it.ruta as any)
   }
-  function whatsapp(tel: string) { Linking.openURL(`https://wa.me/${limpiarTel(tel).replace(/^\+/, '')}`) }
+  function whatsapp(tel: string) { abrirChatWhatsApp(`https://wa.me/${limpiarTel(tel).replace(/^\+/, '')}`) }
   function llamar(tel: string) { Linking.openURL(`tel:${limpiarTel(tel)}`) }
 
   // Arrastrar un evento personal a otro día (web, vista Mes): conserva la hora.

@@ -26,6 +26,7 @@ import SelectorEtapa from '../../components/SelectorEtapa'
 import { mezclar, legibleSobre } from '../../lib/color'
 import { mensajeCoordinacion, enlaceWhatsAppValera, fechaCitaLegible } from '../../lib/cita'
 import { registrarLlamada } from '../../lib/llamada-pendiente'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 /** Una cita todavía viva de este cliente (ver la consulta más abajo). */
 type CitaPendiente = {
@@ -614,7 +615,7 @@ export default function DetalleCliente() {
       parchearListasClientes(lista => lista.map(cl => cl.id !== cliente.id ? cl
         : { ...cl, estado: 'cita_agendada', proximo_contacto: fechaCita.toISOString(), updated_at: ahora }))
 
-      Linking.openURL(enlaceWhatsAppValera(mensajeCoordinacion({
+      abrirChatWhatsApp(enlaceWhatsAppValera(mensajeCoordinacion({
         cliente,
         propiedad: propElegida.codigo ?? 'sin código',
         constructora: propElegida.nombre_constructora,
@@ -656,7 +657,7 @@ export default function DetalleCliente() {
         : { ...cl, proximo_contacto: fechaReagenda.toISOString(), updated_at: new Date().toISOString() }))
 
       const codigo = propDeCita(citaPendiente)?.codigo ?? citaPendiente.propiedad_externa ?? 'la propiedad'
-      Linking.openURL(enlaceWhatsAppValera(mensajeCoordinacion({
+      abrirChatWhatsApp(enlaceWhatsAppValera(mensajeCoordinacion({
         cliente,
         propiedad: codigo,
         constructora: propDeCita(citaPendiente)?.nombre_constructora,
@@ -1023,9 +1024,7 @@ export default function DetalleCliente() {
     if (phone.startsWith('5252')) phone = phone.slice(2)
     if (phone.startsWith('521') && phone.length === 13) phone = '52' + phone.slice(3)
     const tel = phone.length === 10 ? `52${phone}` : phone
-    const url = `https://wa.me/${tel}?text=${encodeURIComponent(msg)}`
-    if (Platform.OS === 'web') window.open(url, '_blank')
-    else Linking.openURL(url)
+    abrirChatWhatsApp(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`)
     // Contactar por WhatsApp cuenta para la misión de interacción.
     if (!esAliado(userRole)) {
       getUsuarioActual().then(({ data: { user } }) => { if (user) registrarContacto(user.id, cliente.id, 'whatsapp').catch(() => {}) })

@@ -14,6 +14,7 @@ import { BadgeUbicacion } from '../../components/BadgeUbicacion'
 import {
   IdiomaFicha, tf, tipoLabel, formatPrecioLang, traducirFicha,
 } from '../../lib/ficha-i18n'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 type Propiedad = {
   id: string
@@ -219,7 +220,7 @@ export default function FichaPublica() {
           <TouchableOpacity
             style={[s.compBtn, s.compWa]}
             activeOpacity={0.85}
-            onPress={() => abrirFuera(`https://wa.me/?text=${encodeURIComponent(textoCompartir)}`)}
+            onPress={() => abrirChatWhatsApp(`https://wa.me/?text=${encodeURIComponent(textoCompartir)}`)}
           >
             <Text style={[s.compBtnTxt, { color: '#fff' }]}>WhatsApp</Text>
           </TouchableOpacity>

@@ -12,6 +12,7 @@ import { normalizar } from '../../lib/texto'
 import { zonaDetallada } from '../../lib/zonas-interes'
 import { detectarEstadoMexico } from '../../lib/estados-mexico'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 type Modelo = {
   id: string
@@ -905,7 +906,7 @@ export default function AdminConstructoras() {
                             const tel = item.telefono_contacto!.replace(/\D/g, '')
                             const nombre = item.coordinador_nombre ? ` con ${item.coordinador_nombre}` : ''
                             const txt = encodeURIComponent(`Hola${nombre}, soy de Valera. Me gustaría agendar una cita para presentar a un prospecto interesado en ${item.nombre}.`)
-                            Linking.openURL(`https://wa.me/52${tel}?text=${txt}`)
+                            abrirChatWhatsApp(`https://wa.me/52${tel}?text=${txt}`)
                           }}
                         >
                           <Text style={styles.contactoWaTxt}>WhatsApp</Text>

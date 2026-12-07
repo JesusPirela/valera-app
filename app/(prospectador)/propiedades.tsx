@@ -59,6 +59,7 @@ import { getDesbloqueadas } from '../../lib/publicarUnlock'
 import { fetchPublicacionesUsuario, explicarBloqueo, type PublicacionesData } from '../../lib/publicaciones'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propiedad'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 type Propiedad = {
   id: string
@@ -1218,7 +1219,7 @@ export default function ProspectadorPropiedades() {
     if (!msg) return
     const nombre = queryData?.nombreUsuario ?? 'Un prospectador'
     const texto = `Hola, soy ${nombre} (prospectador Valera). ${msg}`
-    Linking.openURL(`https://wa.me/527821954946?text=${encodeURIComponent(texto)}`)
+    abrirChatWhatsApp(`https://wa.me/527821954946?text=${encodeURIComponent(texto)}`)
     setShowHelp(false)
     setMensajeAyuda('')
   }

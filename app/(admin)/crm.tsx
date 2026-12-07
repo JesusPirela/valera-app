@@ -14,6 +14,7 @@ import { ESTADOS, ORDEN_ESTADOS as ORDEN_ESTADOS_BASE } from '../(prospectador)/
 import ImportCSVModal, { parsearCSV, type ImportedRow } from '../../components/ImportCSVModal'
 import { normalizarTelefono } from '../../lib/telefono'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 // Pantalla recuperable + log si el CRM lanza un error al renderizar (en vez de
 // quedarse en blanco/negro). expo-router usa este export por ruta.
 export { ErrorBoundary } from '../../components/PantallaError'
@@ -75,9 +76,7 @@ function iniciales(nombre: string) {
 function abrirWhatsApp(telefono: string, nombre: string) {
   const num = normalizarTelefono(telefono)
   const msg = encodeURIComponent(`Hola ${nombre}, te contacto de Valera Real Estate. ¿Cómo estás?`)
-  const url = `https://wa.me/${num}?text=${msg}`
-  if (Platform.OS === 'web') window.open(url, '_blank')
-  else Linking.openURL(url)
+  abrirChatWhatsApp(`https://wa.me/${num}?text=${msg}`)
 }
 
 type UsuarioSimple = { id: string; nombre: string }

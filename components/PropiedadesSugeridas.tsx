@@ -11,6 +11,7 @@ import { useColors, useTheme } from '../lib/ThemeContext'
 import { parsePresupuesto, parseZonas, formatPrecioCorto } from '../lib/match-propiedades'
 import { avisar } from '../lib/db'
 import { ThumbImage } from './ThumbImage'
+import { abrirChatWhatsApp } from '../lib/whatsapp'
 
 // Propiedades que le quedan a este cliente, dentro de su propia ficha.
 //
@@ -148,20 +149,21 @@ export default function PropiedadesSugeridas({
       '',
       '¿Me pueden ayudar a buscarle opciones?',
     ].filter(v => v !== null)
-    const url = `https://wa.me/${WA_SOPORTE}?text=${encodeURIComponent(partes.join('\n'))}`
-    if (Platform.OS === 'web') window.open(url, '_blank')
-    else Linking.openURL(url).catch(() => {})
+    abrirChatWhatsApp(`https://wa.me/${WA_SOPORTE}?text=${encodeURIComponent(partes.join('\n'))}`)
   }
 
   function mandarAlCliente(p: Sugerencia) {
     const link = `https://valeraapp.valerarealestate.com/ficha/${p.codigo}`
     const msg = `${p.titulo ?? 'Propiedad'}\n${precioLargo(p.precio)}\n\n${link}`
     const num = waNumero(clienteTelefono)
-    const url = num
-      ? `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`
-    if (Platform.OS === 'web') window.open(url, '_blank')
-    else Linking.openURL(url).catch(() => Share.share({ message: msg, url: link }).catch(() => {}))
+    abrirChatWhatsApp(
+      num
+        ? `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+      // Sin ninguna app de WhatsApp en el telefono, el menu de compartir del
+      // sistema sigue siendo una salida: es lo que ya hacia antes.
+      () => { Share.share({ message: msg, url: link }).catch(() => {}) },
+    )
   }
 
   // Manda las seleccionadas a una colección nueva del cliente, que es el

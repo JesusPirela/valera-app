@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 type Solicitud = {
   id: string
@@ -95,7 +96,7 @@ export default function SolicitudesAliado() {
             </View>
             <View style={s.acciones}>
               {!!tel(item.telefono) && (
-                <TouchableOpacity onPress={() => Linking.openURL(waUrl(tel(item.telefono)))} style={s.wa}>
+                <TouchableOpacity onPress={() => abrirChatWhatsApp(waUrl(tel(item.telefono)))} style={s.wa}>
                   <Ionicons name="logo-whatsapp" size={17} color="#128C7E" />
                 </TouchableOpacity>
               )}

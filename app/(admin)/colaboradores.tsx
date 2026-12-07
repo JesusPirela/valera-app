@@ -21,6 +21,7 @@ import TablaDirectorio, {
   type ColTabla, type CtxCelda, type RenglonTabla,
 } from '../../components/TablaDirectorio'
 import HojaOrden, { type OpcionOrden } from '../../components/HojaOrden'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 /** La vista elegida se recuerda hasta que el usuario la cambie. */
 const VISTA_KEY = '@valera_colaboradores_vista'
@@ -553,7 +554,7 @@ export default function AdminColaboradores() {
             {!!tel && (
               <CeldaBoton
                 icono="logo-whatsapp" color="#128C7E" ctx={ctx}
-                onPress={() => Linking.openURL(`https://wa.me/${tel}`)}
+                onPress={() => abrirChatWhatsApp(`https://wa.me/${tel}`)}
                 etiqueta={`WhatsApp a ${col.nombre}`}
               />
             )}
@@ -816,7 +817,7 @@ export default function AdminColaboradores() {
                         },
                         !!tel && {
                           icono: 'logo-whatsapp' as const, color: '#128C7E',
-                          onPress: () => Linking.openURL(`https://wa.me/${tel}`),
+                          onPress: () => abrirChatWhatsApp(`https://wa.me/${tel}`),
                           etiqueta: 'WhatsApp',
                         },
                         !!col.link && {

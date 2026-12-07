@@ -9,6 +9,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as ImagePicker from 'expo-image-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../lib/supabase'
+import { abrirChatWhatsApp } from '../lib/whatsapp'
 
 type TarjetaEquipo = {
   nombre: string
@@ -37,7 +38,7 @@ function TarjetaMensaje({ t }: { t: TarjetaEquipo }) {
     if (!t.telefono) return
     const digits = t.telefono.replace(/\D/g, '')
     const tel = digits.startsWith('52') && digits.length >= 12 ? digits : `52${digits}`
-    Linking.openURL(`whatsapp://send?phone=${tel}&text=${encodeURIComponent(t.mensaje)}`)
+    abrirChatWhatsApp(`https://wa.me/${tel}?text=${encodeURIComponent(t.mensaje)}`)
   }
   return (
     <View style={ts.tarjeta}>

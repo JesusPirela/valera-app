@@ -14,6 +14,7 @@ import { useColors } from '../../lib/ThemeContext'
 import CompartirFormulario from '../../components/CompartirFormulario'
 import { FiltrosBusquedaPropiedad, FiltrosPropiedad, FILTROS_VACIOS, hayFiltrosActivos, aplicarFiltrosPropiedad } from '../../components/FiltrosBusquedaPropiedad'
 import { infoEstadoPropiedad, ESTADO_PRINCIPAL } from '../../lib/estados-mexico'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 const BASE_LINK = 'https://valeraapp.valerarealestate.com/coleccion/'
 
@@ -172,10 +173,9 @@ export default function ColeccionDetalle() {
       const msg = `${det.titulo ? det.titulo + '\n\n' : ''}Te preparé una selección de propiedades. Míralas y marca tus favoritas:\n${link}`
       // Con teléfono del cliente → abre DIRECTO su chat; si no, el selector.
       const num = waNumero(det.cliente_telefono)
-      const url = num
+      abrirChatWhatsApp(num
         ? `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
-        : `https://wa.me/?text=${encodeURIComponent(msg)}`
-      Platform.OS === 'web' ? window.open(url, '_blank') : Linking.openURL(url)
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`)
     } else {
       Clipboard.setStringAsync(link)
       Platform.OS === 'web' ? window.alert('✓ Link copiado') : Alert.alert('✓ Copiado', 'El link se copió al portapapeles.')

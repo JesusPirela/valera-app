@@ -30,6 +30,7 @@ import { Tooltip } from '../../components/Tooltip'
 // en vez de quedarse en blanco/negro (expo-router usa este export por ruta).
 export { ErrorBoundary } from '../../components/PantallaError'
 import { parseZonasGuardadas } from '../../lib/zonas-interes'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 type Cliente = {
   id: string
@@ -349,9 +350,7 @@ export function abrirWhatsApp(telefono: string, nombre: string) {
   if (phone.startsWith('521') && phone.length === 13) phone = '52' + phone.slice(3) // formato viejo con 1
   const num = phone.length === 10 ? `52${phone}` : phone
   const msg = encodeURIComponent(`Hola ${nombre}, te contacto de Valera Real Estate. ¿Cómo estás?`)
-  const url = `https://wa.me/${num}?text=${msg}`
-  if (Platform.OS === 'web') window.open(url, '_blank')
-  else Linking.openURL(url)
+  abrirChatWhatsApp(`https://wa.me/${num}?text=${msg}`)
 }
 
 function llamar(tel: string) { Linking.openURL(`tel:${tel}`) }

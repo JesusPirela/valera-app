@@ -24,6 +24,7 @@ import TablaDirectorio, {
 import HojaOrden, { type OpcionOrden } from '../../components/HojaOrden'
 import { legibleSobre } from '../../lib/color'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 /** La vista elegida se recuerda hasta que el usuario la cambie. */
 const VISTA_KEY = '@valera_asesores_externos_vista'
@@ -415,7 +416,7 @@ export default function AsesoresExternos() {
             {!!tel && (
               <CeldaBoton
                 icono="logo-whatsapp" color="#128C7E" ctx={ctx}
-                onPress={() => Linking.openURL(`https://wa.me/${tel.replace(/^\+/, '')}`)}
+                onPress={() => abrirChatWhatsApp(`https://wa.me/${tel.replace(/^\+/, '')}`)}
                 etiqueta={`WhatsApp a ${a.nombre}`}
               />
             )}
@@ -675,7 +676,7 @@ export default function AsesoresExternos() {
               acciones={[
                 !!tel && {
                   icono: 'logo-whatsapp' as const, color: '#128C7E',
-                  onPress: () => Linking.openURL(`https://wa.me/${tel.replace(/^\+/, '')}`),
+                  onPress: () => abrirChatWhatsApp(`https://wa.me/${tel.replace(/^\+/, '')}`),
                   etiqueta: 'WhatsApp',
                 },
                 !!tel && {

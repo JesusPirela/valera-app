@@ -18,6 +18,7 @@ import { useLocalSearchParams } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { thumb } from '../../lib/img'
 import { normalizarTelefono } from '../../lib/telefono'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 const AZUL = '#0a2a5e'
 const AZUL_MED = '#1e3a5f'
@@ -212,7 +213,7 @@ export default function HojaDeRutaPublica() {
                     {hay(p.asesorTel) && (
                       <TouchableOpacity
                         style={s.wa}
-                        onPress={() => abrir(tel.length === 12 ? `https://wa.me/${tel}` : `tel:${p.asesorTel}`)}
+                        onPress={() => abrirChatWhatsApp(tel.length === 12 ? `https://wa.me/${tel}` : `tel:${p.asesorTel}`)}
                       >
                         <Ionicons name="logo-whatsapp" size={15} color="#25d366" />
                         <Text style={s.waTxt}>{p.asesorTel}</Text>

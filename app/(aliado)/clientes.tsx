@@ -20,6 +20,7 @@ import { useColors } from '../../lib/ThemeContext'
 import { ESTADOS, ORDEN_ESTADOS } from '../(prospectador)/crm'
 import PillSelector from '../../components/ui/PillSelector'
 import { normalizar } from '../../lib/texto'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 type Cliente = {
   id: string; nombre: string | null; telefono: string | null
@@ -265,7 +266,7 @@ export default function AliadoClientes() {
         <Text style={[s.td, s.colNotas, { color: c.textSub }]} numberOfLines={1}>{item.notas ?? '—'}</Text>
         <View style={[s.colAccion]}>
           {!!tel(item.telefono) && (
-            <TouchableOpacity onPress={() => Linking.openURL(`https://wa.me/${tel(item.telefono).length === 10 ? '52' : ''}${tel(item.telefono)}`)}>
+            <TouchableOpacity onPress={() => abrirChatWhatsApp(`https://wa.me/${tel(item.telefono).length === 10 ? '52' : ''}${tel(item.telefono)}`)}>
               <Ionicons name="logo-whatsapp" size={16} color="#128C7E" />
             </TouchableOpacity>
           )}
@@ -313,7 +314,7 @@ export default function AliadoClientes() {
             {!!tel(item.telefono) && (
               <TouchableOpacity
                 style={s.waMeta}
-                onPress={() => Linking.openURL(`https://wa.me/${tel(item.telefono).length === 10 ? '52' : ''}${tel(item.telefono)}`)}
+                onPress={() => abrirChatWhatsApp(`https://wa.me/${tel(item.telefono).length === 10 ? '52' : ''}${tel(item.telefono)}`)}
               >
                 <Ionicons name="logo-whatsapp" size={13} color="#128C7E" />
                 <Text style={[s.metaTxt, { color: '#128C7E', fontWeight: '700' }]}>WhatsApp</Text>

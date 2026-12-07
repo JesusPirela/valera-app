@@ -21,6 +21,7 @@ import * as Notifications from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context'
 import { crearCanalesAndroid, crearCategoriasNotificacion } from '../lib/notificaciones-locales'
+import HojaWhatsApp from '../components/HojaWhatsApp'
 
 const OTA_FORCE_KEY = '@valera_ota_force_ts'
 
@@ -557,6 +558,12 @@ export default function RootLayout() {
           <Stack.Screen name="coleccion" />
           <Stack.Screen name="formulario" />
         </Stack>
+
+        {/* Pregunta con cuál WhatsApp se manda, cada vez. Se monta aquí y no
+            en cada pantalla porque lo piden más de treinta sitios, incluidas
+            las rutas públicas (ficha, colección, hoja de ruta) que también
+            cuelgan de este layout. Invisible mientras nadie la pide. */}
+        <HojaWhatsApp />
 
         <Modal visible={updateRequerido} transparent animationType="fade" statusBarTranslucent>
           <View style={styles.overlay}>

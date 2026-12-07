@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 // Agenda de "asesores de contacto": los agentes/inmobiliarias externos que se
 // eligen (o se crean) al dar de alta una propiedad (tabla `asesores`, usada por
@@ -26,8 +27,7 @@ function waNum(tel: string): string {
   return p.length === 10 ? '52' + p : p
 }
 function abrirWhatsApp(tel: string) {
-  const url = `https://wa.me/${waNum(tel)}`
-  if (Platform.OS === 'web') window.open(url, '_blank'); else Linking.openURL(url)
+  abrirChatWhatsApp(`https://wa.me/${waNum(tel)}`)
 }
 function llamar(tel: string) { Linking.openURL(`tel:${tel.replace(/[^\d+]/g, '')}`) }
 

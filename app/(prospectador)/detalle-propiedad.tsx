@@ -48,6 +48,7 @@ import { fetchPublicacionesUsuario, explicarBloqueo, type PublicacionesData } fr
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { esCerrada, colorEstado } from '../../lib/estado-propiedad'
 import { olvidarPropiedad } from '../../lib/queryClient'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 
 type Propiedad = {
@@ -837,7 +838,7 @@ export default function DetallePropiedad() {
     const msg = en
       ? `Hi, I'd like to share this property with you:\n\n${tituloTxt}\n${formatPrecioLang(propiedad.precio, 'en')}\n\n${link}`
       : `Hola, te comparto esta propiedad:\n\n${tituloTxt}\n${formatPrecio(propiedad.precio)}\n\n${link}`
-    Linking.openURL(`https://wa.me/52${tel}?text=${encodeURIComponent(msg)}`)
+    abrirChatWhatsApp(`https://wa.me/52${tel}?text=${encodeURIComponent(msg)}`)
     setModalEnviar(false)
   }
 
@@ -1726,7 +1727,7 @@ export default function DetallePropiedad() {
     if (!propiedad) return
     const nombre = nombreUsuario ?? 'Un prospectador'
     const mensaje = `Hola André, soy *${nombre}* y quisiera solicitar un diseño para la propiedad *${propiedad.codigo}* (ID: ${propiedad.id}). ¿Me puedes ayudar?`
-    Linking.openURL(`https://wa.me/524428790740?text=${encodeURIComponent(mensaje)}`)
+    abrirChatWhatsApp(`https://wa.me/524428790740?text=${encodeURIComponent(mensaje)}`)
   }
 
   // Pedir un diseño: consume 1 token. Si no hay, abre el modal para conseguirlo.
@@ -1882,7 +1883,7 @@ export default function DetallePropiedad() {
     if (!propiedad) return
     const nombre = nombreUsuario ?? 'Un prospectador'
     const mensaje = `Hola, ${nombre} quiere agendar una cita para la propiedad *${propiedad.codigo}* con Valera Estudios.`
-    Linking.openURL(`https://wa.me/${VALERA_WA}?text=${encodeURIComponent(mensaje)}`)
+    abrirChatWhatsApp(`https://wa.me/${VALERA_WA}?text=${encodeURIComponent(mensaje)}`)
   }
 
   async function abrirModalCita(forzar = false) {
@@ -1998,7 +1999,7 @@ export default function DetallePropiedad() {
       : ''
     const infoCliente = construirInfoCliente(clienteParaCita)
     const mensaje = `Hola, quiero coordinar una cita para *${clienteParaCita.nombre}* (${clienteParaCita.telefono}) para la propiedad *${propiedad.codigo}*${constructoraStr} el *${fechaStr}*.${infoCliente}`
-    Linking.openURL(`https://wa.me/${VALERA_WA}?text=${encodeURIComponent(mensaje)}`)
+    abrirChatWhatsApp(`https://wa.me/${VALERA_WA}?text=${encodeURIComponent(mensaje)}`)
   }
 
 
@@ -2431,9 +2432,7 @@ export default function DetallePropiedad() {
           <TouchableOpacity
             style={[styles.accionBtn, { backgroundColor: '#25d366' }]}
             onPress={() => {
-              const url = `https://wa.me/${VALERA_WA}?text=${encodeURIComponent(`Hola, me interesa la propiedad ${propiedad.codigo}: ${propiedad.titulo}`)}`
-              if (Platform.OS === 'web') window.open(url, '_blank')
-              else Linking.openURL(url)
+              abrirChatWhatsApp(`https://wa.me/${VALERA_WA}?text=${encodeURIComponent(`Hola, me interesa la propiedad ${propiedad.codigo}: ${propiedad.titulo}`)}`)
             }}
           >
             <Text style={styles.accionBtnText}>📱 WhatsApp Valera</Text>

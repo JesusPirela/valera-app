@@ -14,6 +14,7 @@ import {
   Linking,
 } from 'react-native'
 import { supabase } from '../../lib/supabase'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 // Normaliza un teléfono mexicano para WhatsApp (52 + 10 dígitos).
 function waNum(tel: string): string {
@@ -23,8 +24,7 @@ function waNum(tel: string): string {
   return p.length === 10 ? '52' + p : p
 }
 function abrirWhatsApp(tel: string) {
-  const url = `https://wa.me/${waNum(tel)}`
-  if (Platform.OS === 'web') window.open(url, '_blank'); else Linking.openURL(url)
+  abrirChatWhatsApp(`https://wa.me/${waNum(tel)}`)
 }
 function llamar(tel: string) { Linking.openURL(`tel:${tel.replace(/[^\d+]/g, '')}`) }
 

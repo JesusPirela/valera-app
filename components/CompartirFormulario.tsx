@@ -5,6 +5,7 @@ import {
 } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { CAMPOS_OPCIONALES } from '../lib/formulario-campos'
+import { abrirChatWhatsApp } from '../lib/whatsapp'
 
 const TEAL = '#1a6470'
 const BASE = 'https://valeraapp.valerarealestate.com/formulario/'
@@ -82,8 +83,7 @@ export default function CompartirFormulario({ tipo, refId, titulo, onClose }: {
   }
   function compartirWA() {
     const msg = `Hola, déjame tus datos aquí para atenderte mejor:\n${link}`
-    const url = `https://wa.me/?text=${encodeURIComponent(msg)}`
-    if (Platform.OS === 'web') window.open(url, '_blank'); else Linking.openURL(url)
+    abrirChatWhatsApp(`https://wa.me/?text=${encodeURIComponent(msg)}`)
   }
 
   return (

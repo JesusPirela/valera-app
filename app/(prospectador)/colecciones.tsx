@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 const BASE_LINK = 'https://valeraapp.valerarealestate.com/coleccion/'
 
@@ -95,10 +96,9 @@ export default function Colecciones() {
     const msg = `${col.titulo ? col.titulo + '\n\n' : ''}Te preparé una selección de propiedades. Míralas aquí y marca tus favoritas:\n${link}`
     if (wa) {
       const num = waNumero(col.cliente_telefono)
-      const url = num
+      abrirChatWhatsApp(num
         ? `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
-        : `https://wa.me/?text=${encodeURIComponent(msg)}`
-      Platform.OS === 'web' ? window.open(url, '_blank') : Linking.openURL(url)
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`)
     } else {
       Clipboard.setStringAsync(link)
       Platform.OS === 'web' ? window.alert('✓ Link copiado') : Alert.alert('✓ Copiado', 'El link se copió al portapapeles.')

@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 const SWIPE_THRESHOLD = -80
@@ -252,8 +253,9 @@ export default function AdminNotificaciones() {
     if (!item.leida) marcarLeida(item.id)
 
     if (item.tipo === 'registro_constructora' && item.accion_url) {
-      if (Platform.OS === 'web') window.open(item.accion_url, '_blank')
-      else Linking.openURL(item.accion_url)
+      // Es un link de WhatsApp (el registro para la constructora), asi que
+      // pasa por el selector: lo manda quien recibe el aviso, desde su cuenta.
+      abrirChatWhatsApp(item.accion_url)
     } else if ((item.tipo === 'apartado' || item.tipo === 'nuevo_cliente') && item.cliente_id) {
       router.push(`/(admin)/detalle-cliente?id=${item.cliente_id}`)
     } else if (item.tipo === 'lead_caliente' && item.chatbot_lead_id) {

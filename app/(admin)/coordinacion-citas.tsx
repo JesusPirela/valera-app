@@ -14,6 +14,7 @@ import { textoClienteWhatsApp } from '../../lib/texto-cliente'
 import RetroCitaWizard, { CitaRetro } from '../../components/RetroCitaWizard'
 
 import { getUsuarioActual } from '../../lib/sesion'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
 type EstadoCita =
@@ -1091,9 +1092,7 @@ function MensajeRapidoBtn({
       : null
     const msg = plantilla.texto(nombreCliente, fechaFmt)
     const tel = normalizarTelWA(telefonoProspectador)
-    const url = `https://wa.me/${tel}?text=${encodeURIComponent(msg)}`
-    if (Platform.OS === 'web') window.open(url, '_blank')
-    else Linking.openURL(url)
+    abrirChatWhatsApp(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`)
     setAbierto(false)
   }
 

@@ -8,6 +8,7 @@ import { useLocalSearchParams, router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { thumb } from '../../lib/img'
 import { formatPrecioLang, tipoLabel } from '../../lib/ficha-i18n'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 const TEAL = '#1a6470'
 const MORADO = '#5e35b1'
@@ -118,8 +119,7 @@ export default function ColeccionPublica() {
     const msg = favCodigos.length
       ? `Hola${col?.agente?.nombre ? ' ' + col.agente.nombre : ''}, me interesan estas propiedades de la colección: ${favCodigos.join(', ')}`
       : `Hola${col?.agente?.nombre ? ' ' + col.agente.nombre : ''}, vi la colección que me enviaste y me gustaría más información.`
-    const url = `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
-    if (Platform.OS === 'web') window.open(url, '_blank'); else Linking.openURL(url)
+    abrirChatWhatsApp(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`)
   }
 
   if (loading) {

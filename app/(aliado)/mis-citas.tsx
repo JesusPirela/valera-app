@@ -17,6 +17,7 @@ import { supabase } from '../../lib/supabase'
 import { useColors, useTheme } from '../../lib/ThemeContext'
 import { ESTADOS, ORDEN } from '../(prospectador)/asesor-citas'
 import SelectorFechaHora from '../../components/SelectorFechaHora'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 type Estado = typeof ORDEN[number]
 
@@ -478,7 +479,7 @@ function DetalleModal({ cita, soloLectura, onClose, onMover, c }: {
 
             {tel ? (
               <View style={dm.accionRow}>
-                <TouchableOpacity style={[dm.accion, { backgroundColor: '#16a34a' }]} onPress={() => Linking.openURL(`https://wa.me/52${tel.replace(/^\+?52/, '')}`)}><Text style={dm.accionTxt}>💬 WhatsApp</Text></TouchableOpacity>
+                <TouchableOpacity style={[dm.accion, { backgroundColor: '#16a34a' }]} onPress={() => abrirChatWhatsApp(`https://wa.me/52${tel.replace(/^\+?52/, '')}`)}><Text style={dm.accionTxt}>💬 WhatsApp</Text></TouchableOpacity>
                 <TouchableOpacity style={[dm.accion, { backgroundColor: '#1a6470' }]} onPress={() => Linking.openURL(`tel:${tel}`)}><Text style={dm.accionTxt}>📞 Llamar</Text></TouchableOpacity>
               </View>
             ) : null}
