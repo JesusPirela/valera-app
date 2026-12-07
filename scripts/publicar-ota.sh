@@ -21,10 +21,11 @@
 #    where push_token is not null and app_platform in ('android','ios')
 #    group by 1 order by 2 desc;
 #
-# Medido el 13/oct/2026: 54 personas en 1.0.6, 18 en 1.0.7, 13 en 1.0.8, 7 en
-# 1.0.9 y 2 en 1.0.4. Las de 1.0.4 quedan fuera a propósito: son 2
-# instalaciones de hace meses, y publicar a una versión tan vieja arriesga
-# mandar JavaScript que espera código nativo que ese binario no tiene.
+# Medido el 7/dic/2026: 74 personas en 1.0.9 (48 Android + 26 iOS), 36 en
+# 1.0.6 (23 + 13), 3 en 1.0.7, 1 en 1.0.8 y 2 en 1.0.4. Las de 1.0.4 quedan
+# fuera a propósito: son 2 instalaciones de hace meses, y publicar a una
+# versión tan vieja arriesga mandar JavaScript que espera código nativo que
+# ese binario no tiene.
 #
 # ── Cuándo NO usar esto ────────────────────────────────────────────────────
 # Si el cambio toca código nativo —plugins, permisos, pantallas en Kotlin, un
