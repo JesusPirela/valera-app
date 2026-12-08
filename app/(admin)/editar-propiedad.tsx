@@ -21,6 +21,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
+import { completarDireccionConPin } from '../../lib/direccion-desde-pin'
 import EditorTextoGrande from '../../components/EditorTextoGrande'
 import { leerPrecio } from '../../lib/precio'
 import { leerArchivo } from '../../lib/leer-archivo'
@@ -521,7 +522,8 @@ export default function EditarPropiedad() {
       //    entonces se usa el que venga dentro del propio anuncio.
       const linkEscrito = /^https?:\/\//i.test(url) && url.length <= 500 ? url : ''
       setUrlOrigen(linkEscrito || (data as any)?.urlOriginal || '')
-      const d = data as any
+      // Fichas que solo dicen "El Marqués, Querétaro": el pin sabe la colonia.
+      const d = await completarDireccionConPin(data as any)
 
       // Vinte: múltiples modelos — mostrar picker, aplicar el primero por defecto
       if (Array.isArray(d._modelos) && d._modelos.length > 1) {

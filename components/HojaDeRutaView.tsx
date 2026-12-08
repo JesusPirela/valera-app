@@ -24,6 +24,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { supabase } from '../lib/supabase'
+import { completarDireccionConPin } from '../lib/direccion-desde-pin'
 import { normalizar } from '../lib/texto'
 import { useColors } from '../lib/ThemeContext'
 import { esStaffSupervision } from '../lib/permisos'
@@ -451,6 +452,8 @@ export default function HojaDeRutaView() {
         if (d?.titulo || d?.precio || d?.direccion) break
         if (intento === 0) setAvisoImport('Ese anuncio no respondió a la primera. Reintentando…')
       }
+      // Fichas que solo dicen "El Marqués, Querétaro": el pin sabe la colonia.
+      d = await completarDireccionConPin(d)
 
       const car: string[] = []
       if (d.recamaras) car.push(`${d.recamaras} recámaras`)

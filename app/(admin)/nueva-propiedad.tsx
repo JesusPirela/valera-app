@@ -33,6 +33,7 @@ import AsesorPicker from '../../components/ui/AsesorPicker'
 import { reconocerAsesor, etiquetaAsesor } from '../../lib/asesor-anuncio'
 import { legibleSobre } from '../../lib/color'
 import { COLONIAS } from '../../lib/colonias'
+import { completarDireccionConPin } from '../../lib/direccion-desde-pin'
 import { extraerLinkMaps } from '../../lib/maps-link'
 import { ubicacionDesdeLink } from '../../lib/maps-resolver'
 import { detectarEstadoMexico } from '../../lib/estados-mexico'
@@ -617,7 +618,8 @@ export default function NuevaPropiedad() {
       // llenado del formulario ni tumbar la importación si falla.
       if (pastedHtml) void ponerAsesorDelAnuncio(pastedHtml).catch(() => {})
       else if (inmobiliaria) void ponerAsesorPorInmobiliaria(inmobiliaria).catch(() => {})
-      const d = data as any
+      // Fichas que solo dicen "El Marqués, Querétaro": el pin sabe la colonia.
+      const d = await completarDireccionConPin(data as any)
 
       // Vinte: múltiples modelos — mostrar picker, aplicar el primero por defecto
       if (Array.isArray(d._modelos) && d._modelos.length > 1) {

@@ -2884,7 +2884,10 @@ serve(async (req) => {
       /https?:\/\/assets\.easybroker\.com\/property_images\/[^\s"'<>?]+\.(?:jpg|jpeg|png|webp)(?:\?[^\s"'<>]+)?/gi,
       /https?:\/\/static\.tokkobroker\.com\/pictures\/[^\s"'<>?]+\.(?:jpg|jpeg|png|webp)/gi,    // reval (Tokko)
       /https?:\/\/[^\s"'<>?]*inmobay\.com\/[^\s"'<>?]+\.(?:jpg|jpeg|png|webp)/gi, // inmobay (cualquier ruta)
-      /https?:\/\/[^\s"'<>?]+\/wp-content\/uploads\/[^\s"'<>?]+\.(?:jpg|jpeg|png|webp)/gi,        // WordPress (gminmobiliaria)
+      // WordPress (gminmobiliaria, paxcobienesraices). avif: hay sitios que con
+      // su plugin de optimización ya SOLO guardan .avif (no existe el .jpg) y la
+      // propiedad entraba con la pura imagen de redes sociales.
+      /https?:\/\/[^\s"'<>?]+\/wp-content\/uploads\/[^\s"'<>?]+\.(?:jpg|jpeg|png|webp|avif)/gi,
       /https?:\/\/[^\s"'<>?]+\.(?:cloudfront\.net|amazonaws\.com)\/[^\s"'<>?]+\.(?:jpg|jpeg|png|webp)/gi,
       // Lamudi: URLs base64 SIN extensión (img.lamudi.com.mx/<token>)
       /https?:\/\/img\.lamudi\.com\.mx\/[^\s"'<>)]+/gi,
@@ -2911,7 +2914,8 @@ serve(async (req) => {
       }
     }
     // Descarta logos, íconos, avatares y recortes (no son fotos de la propiedad).
-    const junk = /(logo|icon|favicon|avatar|sprite|placeholder|cropped-|whatsapp-image-2021|-32x32|-150x150|-180x180|-192x192|-270x270)/i
+    // og-propiedad-NNNN: tarjeta para redes que arma el sitio (Pax), no una foto.
+    const junk = /(logo|icon|favicon|avatar|sprite|placeholder|cropped-|whatsapp-image-2021|og-propiedad-\d|-32x32|-150x150|-180x180|-192x192|-270x270)/i
     const limpiados = rawImgs.filter(u => !junk.test(u))
     // Dedup conservando la variante más grande de cada imagen.
     const best = new Map<string, { url: string; w: number }>()
@@ -2930,9 +2934,9 @@ serve(async (req) => {
           w = Number(j?.edits?.resize?.width) || 0
         } catch { base = u; w = 999999 }
       } else {
-        const m = u.match(/-(\d+)x(\d+)(\.(?:jpe?g|png|webp))$/i)
+        const m = u.match(/-(\d+)x(\d+)(\.(?:jpe?g|png|webp|avif))$/i)
         w = m ? parseInt(m[1], 10) : 999999
-        base = m ? u.replace(/-\d+x\d+(\.(?:jpe?g|png|webp))$/i, '$1') : u
+        base = m ? u.replace(/-\d+x\d+(\.(?:jpe?g|png|webp|avif))$/i, '$1') : u
       }
       const cur = best.get(base)
       if (!cur || w > cur.w) best.set(base, { url: u, w })
