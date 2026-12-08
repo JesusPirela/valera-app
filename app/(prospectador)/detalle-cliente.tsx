@@ -27,6 +27,8 @@ import { mezclar, legibleSobre } from '../../lib/color'
 import { mensajeCoordinacion, enlaceWhatsAppValera, fechaCitaLegible } from '../../lib/cita'
 import { registrarLlamada } from '../../lib/llamada-pendiente'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import MensajeGrupoCitas from '../../components/MensajeGrupoCitas'
+import { OperacionCita, ContextoCita } from '../../lib/mensaje-grupo-citas'
 
 /** Una cita todavía viva de este cliente (ver la consulta más abajo). */
 type CitaPendiente = {
@@ -39,6 +41,8 @@ type CitaPendiente = {
   // muchos-a-uno, pero los tipos generados lo dan como arreglo. Se acepta
   // cualquiera de las dos formas y se normaliza con propDeCita().
   propiedades: unknown
+  /** Quien coordino la cita, para el mensaje del grupo. Se escribe una vez. */
+  coordino_nombre?: string | null
 }
 
 /** Lo mínimo de una propiedad para poder elegirla y nombrarla en el mensaje. */
@@ -71,6 +75,13 @@ type Cliente = {
   donado_por_nombre?: string | null
   recibido_de_nombre?: string | null
   recibido_at?: string | null
+  // Los de la ficha que alimentan el mensaje del grupo de citas. Ya venian en
+  // el select('*'); solo faltaba declararlos.
+  num_personas?: string | null
+  tiene_mascotas?: boolean | null
+  detalle_mascotas?: string | null
+  fecha_mudanza?: string | null
+  problemas_poliza?: boolean | null
 }
 
 type Interaccion = { id: string; tipo: string; descripcion: string; created_at: string }
@@ -301,7 +312,7 @@ export default function DetalleCliente() {
         // La cita que sigue viva: ni realizada ni cancelada, y todavía sin
         // confirmar. Es la que se puede mover de fecha.
         supabase.from('citas_coordinacion')
-          .select('id, fecha_cita, estado, propiedad_id, propiedad_externa, propiedades(codigo, nombre_constructora)')
+          .select('id, fecha_cita, estado, propiedad_id, propiedad_externa, coordino_nombre, propiedades(codigo, nombre_constructora)')
           .eq('cliente_id', id)
           .in('estado', ['coordinada', 'reagendada', 'en_coordinacion', 'buscando_opciones'])
           .is('confirmada_at', null)
@@ -345,6 +356,16 @@ export default function DetalleCliente() {
   const [guardandoSeguimiento, setGuardandoSeguimiento] = useState(false)
 
   const [userRole, setUserRole] = useState<string | null>(null)
+  // El nombre de quien esta usando la app: va al pie del mensaje del grupo,
+  // en el renglon "Prospectador".
+  const [miNombre, setMiNombre] = useState('')
+
+  // ── El mensaje para el grupo de citas ─────────────────────────────────────
+  // Se abre solo en cuanto la cita queda agendada, y tambien desde el boton de
+  // la tarjeta de la cita, por si se cerro sin copiarlo.
+  const [grupoCtx, setGrupoCtx] = useState<ContextoCita | null>(null)
+  const [grupoOperacion, setGrupoOperacion] = useState<OperacionCita>('venta')
+  const [grupoCitaId, setGrupoCitaId] = useState<string | null>(null)
   // Donar cliente (menú: al pool o a una persona)
   const [donarModal, setDonarModal] = useState(false)
   const [donarModo, setDonarModo] = useState<'menu' | 'persona'>('menu')
@@ -382,8 +403,9 @@ export default function DetalleCliente() {
     supabase.auth.getSession().then(({ data: s }) => {
       const uid = s.session?.user?.id
       if (uid) {
-        supabase.from('profiles').select('role').eq('id', uid).maybeSingle().then(({ data: p }) => {
+        supabase.from('profiles').select('role, nombre').eq('id', uid).maybeSingle().then(({ data: p }) => {
           if (p?.role) setUserRole(p.role)
+          if (p?.nombre) setMiNombre(p.nombre)
         })
       }
     })
@@ -600,13 +622,13 @@ export default function DetalleCliente() {
         fecha_hora: new Date(fechaCita.getTime() - 60 * 60 * 1000).toISOString(),
       })
 
-      const { error } = await supabase.from('citas_coordinacion').insert({
+      const { data: citaCreada, error } = await supabase.from('citas_coordinacion').insert({
         cliente_id: cliente.id,
         prospectador_id: user.id,
         propiedad_id: propElegida.id,
         estado: 'coordinada',
         fecha_cita: fechaCita.toISOString(),
-      })
+      }).select('id').maybeSingle()
       if (error) { Alert.alert('Error', `No se pudo registrar la cita: ${error.message}`); return }
 
       registrarAccion(user.id, 'agendar_cita').catch(() => {})
@@ -621,9 +643,35 @@ export default function DetalleCliente() {
         constructora: propElegida.nombre_constructora,
         fecha: fechaCita,
       })))
+
+      // Y el aviso para el grupo, justo despues de agendar, que es cuando la
+      // persona todavia tiene en la cabeza lo que el cliente le acaba de
+      // contar. Si lo cierra, el boton de la tarjeta lo vuelve a abrir.
+      setGrupoOperacion(cliente.tipo_operacion === 'renta' ? 'renta' : 'venta')
+      setGrupoCitaId(citaCreada?.id ?? null)
+      setGrupoCtx({
+        propiedad: propElegida.codigo ?? propElegida.titulo ?? 'Sin propiedad',
+        fecha: fechaCita,
+        prospectador: miNombre,
+        coordino: null,
+      })
     } finally {
       setGuardandoCita(false)
     }
+  }
+
+  function abrirMensajeGrupo() {
+    if (!citaPendiente?.fecha_cita) return
+    setGrupoOperacion(cliente?.tipo_operacion === 'renta' ? 'renta' : 'venta')
+    setGrupoCitaId(citaPendiente.id)
+    setGrupoCtx({
+      propiedad: propDeCita(citaPendiente)?.codigo
+        ?? citaPendiente.propiedad_externa
+        ?? 'Sin propiedad',
+      fecha: new Date(citaPendiente.fecha_cita),
+      prospectador: miNombre,
+      coordino: citaPendiente.coordino_nombre ?? null,
+    })
   }
 
   function abrirReagendar() {
@@ -1301,6 +1349,21 @@ export default function DetalleCliente() {
               </TouchableOpacity>
             )}
           </View>
+
+          {/* Se pidio que este boton se VEA. El mensaje del grupo es lo que
+              hace que todas las citas lleguen con los mismos datos, asi que no
+              puede quedar escondido detras de un icono. */}
+          {!soloLectura && (
+            <TouchableOpacity
+              style={[styles.grupoBtn, { backgroundColor: '#1a6470' }]}
+              onPress={abrirMensajeGrupo}
+              accessibilityRole="button"
+              accessibilityLabel="Armar el mensaje para el grupo de citas"
+            >
+              <Ionicons name="chatbubbles" size={16} color="#fff" />
+              <Text style={styles.grupoBtnTxt}>Mensaje para el grupo</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 
@@ -1736,8 +1799,9 @@ export default function DetalleCliente() {
                 </Text>
                 <DateTimePicker label="Fecha y hora *" value={fechaCita} onChange={setFechaCita} />
                 <Text style={[modal.fieldLabel, { marginTop: 14 }]}>
-                  Al guardar se agenda la cita, te queda un recordatorio una hora antes y se abre
-                  WhatsApp con el mensaje listo para mandárnoslo.
+                  Al guardar se agenda la cita, te queda un recordatorio una hora antes, se abre
+                  WhatsApp con el mensaje listo para mandárnoslo y después el mensaje para pegar
+                  en el grupo de citas.
                 </Text>
                 <View style={modal.actions}>
                   <TouchableOpacity style={modal.btnCancel} onPress={() => setPasoCita('propiedad')}>
@@ -1793,6 +1857,35 @@ export default function DetalleCliente() {
       </Modal>
 
       {/* ── Modal: Agregar recordatorio ────────────────── */}
+      {/* ── El mensaje para el grupo de citas ──────────────
+          Se monta solo cuando hace falta para que vuelva a leer la ficha cada
+          vez: entre una cita y otra el cliente pudo haber cambiado. */}
+      {!!grupoCtx && !!cliente && (
+        <MensajeGrupoCitas
+          visible
+          onCerrar={() => { setGrupoCtx(null); setGrupoCitaId(null) }}
+          operacion={grupoOperacion}
+          onCambiarOperacion={setGrupoOperacion}
+          cliente={cliente}
+          contexto={grupoCtx}
+          onGuardarCliente={async (cambios) => {
+            // Lo que se contesto aqui se queda en la ficha. Sin esto, el mismo
+            // cliente volveria a pedir las mismas mascotas en cada cita.
+            await supabase.from('clientes')
+              .update({ ...cambios, updated_at: new Date().toISOString() })
+              .eq('id', cliente.id)
+            await refetch()
+          }}
+          onGuardarCoordino={async (nombre) => {
+            if (!grupoCitaId) return
+            await supabase.from('citas_coordinacion')
+              .update({ coordino_nombre: nombre })
+              .eq('id', grupoCitaId)
+            await refetch()
+          }}
+        />
+      )}
+
       <Modal visible={modalRecordatorio} transparent animationType="slide">
         <View style={modal.overlay}>
           <ScrollView style={modal.sheetScroll} contentContainerStyle={modal.sheetContent} keyboardShouldPersistTaps="handled">
@@ -2148,6 +2241,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 6,
   },
   citaBtnTxt: { color: '#1a6470', fontWeight: '800', fontSize: 12 },
+  grupoBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderRadius: 12, paddingVertical: 12, marginTop: 9,
+  },
+  grupoBtnTxt: { color: '#fff', fontSize: 14, fontWeight: '800' },
   propOpcion: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
     borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 10,
