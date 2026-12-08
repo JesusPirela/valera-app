@@ -232,6 +232,30 @@ function limpiarUrlImg(u: string): string {
   }
 }
 
+// Junta las medidas de una misma foto de WordPress (/wp-content/uploads/):
+//   foto.webp · foto-scaled.webp · foto-rotated.webp · foto-1536x1157.webp
+// y se queda con la más grande, en el lugar donde apareció la primera.
+// Las URLs que no son de WordPress pasan tal cual.
+function dedupTamanosWp(urls: string[]): string[] {
+  const orden: string[] = []
+  const mejor = new Map<string, { url: string; peso: number }>()
+  for (const u of urls) {
+    let clave = u
+    let peso = Number.MAX_SAFE_INTEGER
+    if (/\/wp-content\/uploads\//i.test(u)) {
+      const m = u.match(/^(.*?)(?:-(\d+)x\d+|-scaled|-rotated)(\.(?:jpe?g|png|webp|avif))$/i)
+      if (m) {
+        clave = m[1] + m[3]
+        peso = m[2] ? parseInt(m[2], 10) : 2560 // -scaled: WP lo deja en 2560 px
+      }
+    }
+    const cur = mejor.get(clave)
+    if (!cur) { orden.push(clave); mejor.set(clave, { url: u, peso }) }
+    else if (peso > cur.peso) mejor.set(clave, { url: u, peso })
+  }
+  return orden.map(k => mejor.get(k)!.url)
+}
+
 /**
  * ¿El anuncio dice que se renta amueblada?
  *
@@ -3197,6 +3221,24 @@ serve(async (req) => {
         }
       }
     } catch { /* URL inválida */ }
+
+    // WordPress guarda cada foto en varias medidas: el original, la versión
+    // "-scaled" (o "-rotated") y recortes "-1536x1157". El dedup de arriba solo
+    // juntaba el original con sus recortes, así que una foto -scaled y su
+    // -1536x1157 entraban como dos (paxcobienesraices: 32 fotos, eran 23).
+    imagenes = dedupTamanosWp(imagenes)
+
+    // Muchas fichas dicen "Estacionamiento: 2 Plazas" (la etiqueta ANTES del
+    // número) y el lector de arriba solo entiende "2 estacionamientos".
+    // Se exige ":" para no leer "estacionamiento 24/7" ni "a 2 min".
+    if (estacionamientos === null) {
+      const mEst = textoPlano(dhtml).match(/\b(?:estacionamientos?|cocheras?|cajones?(?:\s+de\s+estacionamiento)?|garage)\s*:\s*(?:para\s+)?(\d{1,2})\b(?!\s*(?:\/|%|m\b|m²|min))/i)
+      if (mEst) estacionamientos = conteo(parseInt(mEst[1], 10), TOPE.estacionamientos)
+    }
+
+    // Los editores de WordPress dejan párrafos vacíos entre cada línea y la
+    // descripción llegaba con 4-9 saltos seguidos. Máximo un renglón en blanco.
+    descripcion = descripcion.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 
     const coords = extraerLatLng(html)
     if (coords) { lat = coords.lat; lng = coords.lng }
