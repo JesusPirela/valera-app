@@ -220,6 +220,11 @@ export default function AdminPropiedades() {
   const [ordenPrecio, setOrdenPrecio] = useState<OrdenPrecio>(null)
   const [ordenPublicaciones, setOrdenPublicaciones] = useState<OrdenPublicaciones>(null)
   const [filtroDirecta, setFiltroDirecta] = useState(false)
+  // Calificación de la ficha (0-100, ver calificacion_propiedades en la base).
+  // Solo la reciben admin y supervisor.
+  const [calificaciones, setCalificaciones] = useState<Record<string, { c: number; faltan: string[] }>>({})
+  const [filtroCalif, setFiltroCalif] = useState<'baja' | 'media' | 'alta' | null>(null)
+  const [ordenArreglar, setOrdenArreglar] = useState(false)
   const [generandoLinkDirectas, setGenerandoLinkDirectas] = useState(false)
   const [generandoLinkInvitacion, setGenerandoLinkInvitacion] = useState(false)
   const [publicacionesMap, setPublicacionesMap] = useState<Record<string, number>>({})
@@ -313,6 +318,14 @@ export default function AdminPropiedades() {
       supabase.from('candidatos_reclutamiento').select('id', { count: 'exact', head: true }).eq('estado', 'nuevo'),
     ])
     setRole(rolActual)
+    if (rolActual === 'admin' || rolActual === 'supervisor') {
+      supabase.rpc('calificacion_propiedades').then(({ data }) => {
+        if (!data) return
+        setCalificaciones(Object.fromEntries(
+          (data as { id: string; calificacion: number; faltan: string[] | null }[])
+            .map(r => [r.id, { c: r.calificacion, faltan: r.faltan ?? [] }])))
+      })
+    }
     const conteo = (conteoRes as any).data
     if (conteo) {
       setPublicacionesMap(Object.fromEntries(
@@ -349,7 +362,7 @@ export default function AdminPropiedades() {
       ].includes(item.route))
     : NAV_ITEMS
 
-  const filtrosActivos = [filtroOperacion, filtroEstado, filtroTipo, ordenPrecio, ordenPublicaciones, busquedaContacto, filtroDirecta || null].filter(Boolean).length
+  const filtrosActivos = [filtroOperacion, filtroEstado, filtroTipo, ordenPrecio, ordenPublicaciones, busquedaContacto, filtroDirecta || null, filtroCalif, ordenArreglar || null].filter(Boolean).length
 
   const inventarioCount = propiedades.filter((p) => p.es_inventario).length
   const { propiedadesFiltradas, propiedadesParaSugerenciasContacto } = useMemo(() => {
@@ -404,6 +417,20 @@ export default function AdminPropiedades() {
   if (filtroDirecta) {
     propiedadesFiltradas = propiedadesFiltradas.filter(p => p.directa === true)
   }
+  if (filtroCalif) {
+    propiedadesFiltradas = propiedadesFiltradas.filter(p => {
+      const c = calificaciones[p.id]?.c
+      if (c == null) return false
+      return filtroCalif === 'baja' ? c < 50 : filtroCalif === 'media' ? c >= 50 && c < 80 : c >= 80
+    })
+  }
+  // "Arreglar primero": la peor calificada arriba y, a igual calificación, la
+  // que más se publica (una ficha mala que circula mucho es la que más daña).
+  if (ordenArreglar) {
+    propiedadesFiltradas = [...propiedadesFiltradas].sort((a, b) =>
+      (calificaciones[a.id]?.c ?? 101) - (calificaciones[b.id]?.c ?? 101) ||
+      (publicacionesMap[b.id] ?? 0) - (publicacionesMap[a.id] ?? 0))
+  }
 
   // Destacadas siempre al tope (dentro de lo que queda tras filtros y sort)
   const ahora = Date.now()
@@ -419,13 +446,12 @@ export default function AdminPropiedades() {
   if (filtroOperacion) propiedadesFiltradas = propiedadesFiltradas.filter(p => p.operacion === filtroOperacion)
 
   return { propiedadesFiltradas, propiedadesParaSugerenciasContacto }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [propiedades, busqueda, filtroOperacion, filtroEstado, filtroTipo, busquedaContacto, ordenPrecio, ordenPublicaciones, publicacionesMap, filtroDirecta])
+  }, [propiedades, busqueda, filtroOperacion, filtroEstado, filtroTipo, busquedaContacto, ordenPrecio, ordenPublicaciones, publicacionesMap, filtroDirecta, filtroCalif, ordenArreglar, calificaciones])
 
   // Al cambiar cualquier filtro/búsqueda, volver al primer bloque visible
   useEffect(() => { setVisibleCount(PAGE_WEB) }, [
     busqueda, filtroOperacion, filtroEstado, filtroTipo, ordenPrecio,
-    ordenPublicaciones, busquedaContacto, filtroDirecta,
+    ordenPublicaciones, busquedaContacto, filtroDirecta, filtroCalif, ordenArreglar,
   ])
 
   // Link evergreen con las propiedades directas para mandar a aliados externos.
@@ -620,6 +646,8 @@ export default function AdminPropiedades() {
     setOrdenPrecio(null)
     setOrdenPublicaciones(null)
     setBusquedaContacto('')
+    setFiltroCalif(null)
+    setOrdenArreglar(false)
   }
 
   const { width: screenWidth } = useWindowDimensions()
@@ -768,6 +796,18 @@ export default function AdminPropiedades() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
             <FiltroChip label="🎯 Directas" active={filtroDirecta} onPress={() => setFiltroDirecta(v => !v)} textSubColor={c.textSub}/>
           </ScrollView>
+          {Object.keys(calificaciones).length > 0 && (
+            <>
+              <Text style={[styles.filtroLabel, { color: c.textMute }]}>Calificación de la ficha</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                <FiltroChip label="Todas" active={filtroCalif === null} onPress={() => setFiltroCalif(null)} textSubColor={c.textSub}/>
+                <FiltroChip label="🔴 Baja (<50)" active={filtroCalif === 'baja'} onPress={() => setFiltroCalif(filtroCalif === 'baja' ? null : 'baja')} textSubColor={c.textSub}/>
+                <FiltroChip label="🟡 Media (50-79)" active={filtroCalif === 'media'} onPress={() => setFiltroCalif(filtroCalif === 'media' ? null : 'media')} textSubColor={c.textSub}/>
+                <FiltroChip label="🟢 Alta (80+)" active={filtroCalif === 'alta'} onPress={() => setFiltroCalif(filtroCalif === 'alta' ? null : 'alta')} textSubColor={c.textSub}/>
+                <FiltroChip label="🛠 Arreglar primero" active={ordenArreglar} onPress={() => setOrdenArreglar(v => !v)} textSubColor={c.textSub}/>
+              </ScrollView>
+            </>
+          )}
           <TouchableOpacity
             style={[styles.btnLinkDirectas, generandoLinkDirectas && { opacity: 0.6 }]}
             onPress={generarLinkDirectas}
@@ -910,6 +950,13 @@ export default function AdminPropiedades() {
             <Text style={styles.codigoBadge}>{item.codigo ?? '—'}</Text>
             {item.destacada && <Text style={styles.destacadaBadge}>★ Destacada</Text>}
             {item.directa && <Text style={styles.directaBadge}>🎯 Directa</Text>}
+            {calificaciones[item.id] && (
+              <Text style={[styles.califBadge, {
+                backgroundColor: calificaciones[item.id].c >= 80 ? '#1a8a5a' : calificaciones[item.id].c >= 50 ? '#c98a0c' : '#d64545',
+              }]}>
+                {calificaciones[item.id].c}/100
+              </Text>
+            )}
             {/* El color va en el FONDO, no en el texto: el texto siempre en
                 blanco, que es lo que se lee sobre cualquier foto. */}
             <View style={[styles.estadoBadge, { backgroundColor: colorEstado(item.estado) },
@@ -925,6 +972,12 @@ export default function AdminPropiedades() {
         </View>
 
         <View style={styles.cardBody}>
+          {/* Qué le falta a la ficha, para arreglarla sin adivinar. */}
+          {calificaciones[item.id] && calificaciones[item.id].c < 80 && calificaciones[item.id].faltan.length > 0 && (
+            <Text style={styles.califFaltan} numberOfLines={2}>
+              🛠 {calificaciones[item.id].faltan.join(' · ')}
+            </Text>
+          )}
           {item.destacada && item.destacada_mensaje ? (
             <Text style={styles.destacadaMensaje}>{item.destacada_mensaje}</Text>
           ) : null}
@@ -1409,6 +1462,16 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
   },
+  califBadge: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#fff',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  califFaltan: { fontSize: 11.5, fontWeight: '700', color: '#b0452e', marginBottom: 4 },
   codigoBadge: {
     fontSize: 11,
     fontWeight: '800',
