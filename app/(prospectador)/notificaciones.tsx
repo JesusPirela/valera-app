@@ -30,9 +30,11 @@ type PropInfo = { id: string; codigo: string | null; precio: number | null; oper
 type ClienteInfo = { id: string; nombre: string | null; telefono: string | null }
 
 const COLOR_CAT: Record<Categoria, { fuerte: string; suave: string; suaveOscuro: string; etiqueta: string }> = {
-  accion:      { fuerte: '#d64545', suave: '#fff1f1', suaveOscuro: '#2a1214', etiqueta: '🔥 Requiere acción' },
-  oportunidad: { fuerte: '#1a8a5a', suave: '#eefaf3', suaveOscuro: '#0f2419', etiqueta: '💡 Oportunidades' },
-  novedad:     { fuerte: '#5b7183', suave: '#f6f8fa', suaveOscuro: '#141f2a', etiqueta: '📰 Novedades' },
+  // suave = fondo de la tarjeta SIN LEER en claro; suaveOscuro, en oscuro.
+  // Las novedades van en blanco: el tinte se guarda para lo que importa.
+  accion:      { fuerte: '#d64545', suave: '#ffeaea', suaveOscuro: '#3a1519', etiqueta: '🔥 Requiere acción' },
+  oportunidad: { fuerte: '#1a8a5a', suave: '#e3f6ec', suaveOscuro: '#10301f', etiqueta: '💡 Oportunidades' },
+  novedad:     { fuerte: '#5b7183', suave: '#ffffff', suaveOscuro: '#16263a', etiqueta: '📰 Novedades' },
 }
 
 const precioCorto = (n: number | null | undefined): string => {
@@ -932,8 +934,13 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderLeftWidth: 4,
+    borderLeftWidth: 5,
     borderColor: '#eee',
+    // Sombra: la tarjeta se despega del fondo en claro y en oscuro.
+    ...Platform.select({
+      web: { boxShadow: '0 2px 8px rgba(15,23,42,0.10)' } as any,
+      default: { elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+    }),
   },
   cardFila: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   foto: { width: 64, height: 64, borderRadius: 10, backgroundColor: '#e5e7eb' },
@@ -961,9 +968,10 @@ const styles = StyleSheet.create({
   seccionBadge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   seccionBadgeTxt: { color: '#fff', fontSize: 11, fontWeight: '900' },
   seccionVer: { fontSize: 12.5, fontWeight: '700' },
+  // Sin fondo propio: el color lo pone la sección (claro u oscuro). Un fondo
+  // fijo aquí dejaba las tarjetas casi blancas en modo oscuro.
   cardNoLeida: {
-    backgroundColor: '#f0f4ff',
-    borderColor: '#c5d5ff',
+    borderWidth: 1.5,
   },
   cardNavegable: {
     borderRightWidth: 3,
@@ -995,7 +1003,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   cardTitulo: { fontSize: 14, fontWeight: '600', color: '#555', flex: 1 },
-  cardTituloNoLeido: { color: '#1a6470' },
+  // Solo más grueso: el color lo pone el tema (un verde fijo no se leía en oscuro).
+  cardTituloNoLeido: { fontWeight: '800' },
   tiempo: { fontSize: 11, color: '#aaa' },
   deleteBtn: {
     padding: 2,

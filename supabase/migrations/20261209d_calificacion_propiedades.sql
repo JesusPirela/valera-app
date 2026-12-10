@@ -69,7 +69,8 @@ begin
            case when p_banos = 0 then 'Sin baños' end,
            case when p_extra = 0 then case when tipo = 'departamento' then 'Sin estacionamientos' else 'Sin m² de terreno' end end
          ], null)
-    from puntos pt;
+    from puntos pt
+   order by pt.id;  -- orden fijo: la app la pide en bloques de 1000
 end;
 $function$;
 

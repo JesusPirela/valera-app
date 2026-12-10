@@ -319,12 +319,18 @@ export default function AdminPropiedades() {
     ])
     setRole(rolActual)
     if (rolActual === 'admin' || rolActual === 'supervisor') {
-      supabase.rpc('calificacion_propiedades').then(({ data }) => {
-        if (!data) return
-        setCalificaciones(Object.fromEntries(
-          (data as { id: string; calificacion: number; faltan: string[] | null }[])
-            .map(r => [r.id, { c: r.calificacion, faltan: r.faltan ?? [] }])))
-      })
+      // En bloques de 1000: la base no entrega más por consulta y hay ~3,000
+      // propiedades. Sin esto, dos tercios se quedaban sin calificación.
+      ;(async () => {
+        const todas: { id: string; calificacion: number; faltan: string[] | null }[] = []
+        for (let desde = 0; desde < 20000; desde += 1000) {
+          const { data, error } = await supabase.rpc('calificacion_propiedades').range(desde, desde + 999)
+          if (error || !data) break
+          todas.push(...(data as typeof todas))
+          if ((data as unknown[]).length < 1000) break
+        }
+        setCalificaciones(Object.fromEntries(todas.map(r => [r.id, { c: r.calificacion, faltan: r.faltan ?? [] }])))
+      })()
     }
     const conteo = (conteoRes as any).data
     if (conteo) {
