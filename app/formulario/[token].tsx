@@ -54,9 +54,11 @@ export default function FormularioCaptura() {
 
   const cargar = useCallback(async () => {
     if (!token) return
-    const { data } = await supabase.from('formularios_captura')
-      .select('id, tipo, ref, titulo, campos, activo').eq('id', token).maybeSingle()
-    const f = (data as Form) ?? null
+    // Por función y no por tabla: sin sesión ya no se pueden listar todos los
+    // formularios (de ahí salían los tokens de las colecciones). Solo se abre
+    // el de este link, y solo si está activo.
+    const { data } = await supabase.rpc('formulario_publico', { p_id: token })
+    const f = ((Array.isArray(data) ? data[0] : data) as Form) ?? null
     setForm(f)
     if (f?.activo) {
       try {
