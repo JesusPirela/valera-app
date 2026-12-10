@@ -25,6 +25,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # ¿Existe en la base todo lo que pide el código? Si falta una tabla,
+      # columna o función (migración guardada pero no aplicada), el deploy se
+      # detiene aquí en vez de llegarles roto a los asesores. Ver
+      # scripts/revisar-esquema.mjs. Sin el secreto SCHEMA_CHECK_KEY solo avisa.
+      - name: Revisar que la base tenga lo que pide el código
+        run: node scripts/revisar-esquema.mjs
+        env:
+          SB_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          SB_ANON: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+          SCHEMA_CHECK_KEY: ${{ secrets.SCHEMA_CHECK_KEY }}
+
       - name: Build web
         run: npx expo export --platform web --clear
         env:
