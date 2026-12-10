@@ -271,7 +271,11 @@ function NotifItem({ item, prop, cliente, onPress, onDelete, onMoverFecha, onMov
             {prop?.foto ? (
               <Image source={{ uri: thumb(prop.foto, { width: 160 }) }} style={styles.foto} contentFit="cover" />
             ) : (
-              <View style={[styles.iconoCirculo, { backgroundColor: col.fuerte + '1f' }]}>
+              <View style={[styles.iconoCirculo, {
+                // Círculo sólido con borde: en oscuro el tinte tenue se perdía.
+                backgroundColor: darkMode ? col.fuerte + '40' : col.fuerte + '24',
+                borderColor: col.fuerte + (darkMode ? 'cc' : '99'),
+              }]}>
                 <Text style={styles.icono}>{icono}</Text>
               </View>
             )}
@@ -356,23 +360,23 @@ function NotifItem({ item, prop, cliente, onPress, onDelete, onMoverFecha, onMov
                   seguía avisando de la fecha vieja. */}
               {esDeCita(item) && (
                 <TouchableOpacity
-                  style={styles.btnMover}
+                  style={[styles.btnMover, darkMode && { borderColor: '#7fd8e3' }]}
                   onPress={() => onMoverFecha(item)}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 >
-                  <Ionicons name="calendar-outline" size={14} color="#1a6470" />
-                  <Text style={styles.btnMoverTxt}>Mover fecha de la cita</Text>
+                  <Ionicons name="calendar-outline" size={14} color={darkMode ? '#7fd8e3' : '#1a6470'} />
+                  <Text style={[styles.btnMoverTxt, darkMode && { color: '#7fd8e3' }]}>Mover fecha de la cita</Text>
                 </TouchableOpacity>
               )}
               {/* Lo mismo para un seguimiento que no es una cita. */}
               {esDeSeguimiento(item) && (
                 <TouchableOpacity
-                  style={styles.btnMover}
+                  style={[styles.btnMover, darkMode && { borderColor: '#7fd8e3' }]}
                   onPress={() => onMoverSeguimiento(item)}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 >
-                  <Ionicons name="calendar-outline" size={14} color="#1a6470" />
-                  <Text style={styles.btnMoverTxt}>Cambiar fecha del seguimiento</Text>
+                  <Ionicons name="calendar-outline" size={14} color={darkMode ? '#7fd8e3' : '#1a6470'} />
+                  <Text style={[styles.btnMoverTxt, darkMode && { color: '#7fd8e3' }]}>Cambiar fecha del seguimiento</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -945,7 +949,7 @@ const styles = StyleSheet.create({
   },
   cardFila: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   foto: { width: 64, height: 64, borderRadius: 10, backgroundColor: '#e5e7eb' },
-  iconoCirculo: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  iconoCirculo: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', gap: 6, marginTop: 7, flexWrap: 'wrap' },
   chip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   chipTxt: { fontSize: 12, fontWeight: '800' },
@@ -995,7 +999,7 @@ const styles = StyleSheet.create({
     gap: 8,
     flexShrink: 0,
   },
-  icono: { fontSize: 16, flexShrink: 0 },
+  icono: { fontSize: 22, flexShrink: 0 },
   puntito: {
     width: 8,
     height: 8,
