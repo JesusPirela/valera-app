@@ -434,7 +434,8 @@ export default function Notificaciones() {
   })
 
   const [citaAbierta, setCitaAbierta] = useState<CitaPorConfirmar | null>(null)
-  const [verNovedades, setVerNovedades] = useState(false)
+  // Abiertas al entrar (lo pidió el usuario); se pueden plegar con su encabezado.
+  const [verNovedades, setVerNovedades] = useState(true)
 
   // Foto, precio y código de las propiedades de los avisos visibles (acción,
   // oportunidades y, si están abiertas, las novedades), en dos consultas.
