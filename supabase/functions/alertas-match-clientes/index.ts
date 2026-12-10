@@ -109,6 +109,23 @@ serve(async (req) => {
     // ── Un aviso por asesor (agrupa si le tocan varias propiedades) ───────
     const porAsesor = new Map<string, Alerta[]>()
     for (const a of alertas) porAsesor.set(a.userId, [...(porAsesor.get(a.userId) ?? []), a])
+
+    // Tope por persona: máximo TOPE_DIA avisos de este tipo al día. Lo de la
+    // noche se junta y sale en la mañana como un solo aviso, pero un día de
+    // muchas subidas no debe llenarle el celular a nadie. Pasado el tope, las
+    // coincidencias siguen en "Propiedades para este cliente" de cada ficha.
+    const TOPE_DIA = 6
+    if (!dry && porAsesor.size) {
+      const inicioDia = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }))
+      inicioDia.setHours(0, 0, 0, 0)
+      const offset = Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' })).getTime()
+      const desde = new Date(inicioDia.getTime() + offset).toISOString()
+      const { data: hoy } = await db.from('notificaciones').select('user_id')
+        .eq('tipo', 'match_cliente').gte('created_at', desde).in('user_id', [...porAsesor.keys()])
+      const cuenta = new Map<string, number>()
+      for (const r of hoy ?? []) cuenta.set(r.user_id, (cuenta.get(r.user_id) ?? 0) + 1)
+      for (const [u] of porAsesor) if ((cuenta.get(u) ?? 0) >= TOPE_DIA) porAsesor.delete(u)
+    }
     const filas = [...porAsesor.entries()].map(([userId, as]) => {
       if (as.length === 1) {
         const t = textoAviso(as[0])
