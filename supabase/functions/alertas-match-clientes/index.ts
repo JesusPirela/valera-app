@@ -112,13 +112,19 @@ serve(async (req) => {
     const filas = [...porAsesor.entries()].map(([userId, as]) => {
       if (as.length === 1) {
         const t = textoAviso(as[0])
-        return { user_id: userId, propiedad_id: as[0].prop.id, titulo: t.titulo, mensaje: t.mensaje,
+        // Con un solo cliente, el aviso lo lleva: la tarjeta ofrece
+        // "Mandársela por WhatsApp" sin abrir nada. accion_url manda el toque
+        // a la propiedad (si no, el cliente_id lo llevaría a la ficha del cliente).
+        const unico = as[0].clientes.length === 1 ? as[0].clientes[0].id : null
+        return { user_id: userId, propiedad_id: as[0].prop.id, cliente_id: unico,
+                 accion_url: `/(prospectador)/detalle-propiedad?id=${as[0].prop.id}`,
+                 titulo: t.titulo, mensaje: t.mensaje,
                  tipo: 'match_cliente', leida: false, push_enviado: false }
       }
       const codigos = as.map(a => a.prop.codigo ?? '').filter(Boolean)
       const clientesUnicos = new Set(as.flatMap(a => a.clientes.map(c => c.id))).size
       return {
-        user_id: userId, propiedad_id: null,
+        user_id: userId, propiedad_id: null, cliente_id: null, accion_url: '/(prospectador)/crm',
         titulo: `🏡 ${as.length} propiedades nuevas le quedan a tus clientes`,
         mensaje: `${codigos.slice(0, 5).join(', ')}${codigos.length > 5 ? ` y ${codigos.length - 5} más` : ''}. ` +
           `Coinciden en zona y presupuesto con ${clientesUnicos} ${clientesUnicos === 1 ? 'cliente' : 'clientes'}. ` +

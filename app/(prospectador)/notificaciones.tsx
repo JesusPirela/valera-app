@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useMemo } from 'react'
 import { Ionicons } from '@expo/vector-icons'
 import {
   Modal,
@@ -18,8 +18,50 @@ import { useFocusEffect, router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useColors, useTheme } from '../../lib/ThemeContext'
+import { Image } from 'expo-image'
 import ConfirmarCitaModal, { type CitaPorConfirmar } from '../../components/ConfirmarCitaModal'
 import SelectorFechaHora from '../../components/SelectorFechaHora'
+import { categoria, type Categoria } from '../../lib/notif-categorias'
+import { thumb } from '../../lib/img'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
+
+// Lo que hace falta para pintar la tarjeta con foto y precio.
+type PropInfo = { id: string; codigo: string | null; precio: number | null; operacion: string | null; titulo: string | null; foto: string | null }
+type ClienteInfo = { id: string; nombre: string | null; telefono: string | null }
+
+const COLOR_CAT: Record<Categoria, { fuerte: string; suave: string; suaveOscuro: string; etiqueta: string }> = {
+  accion:      { fuerte: '#d64545', suave: '#fff1f1', suaveOscuro: '#2a1214', etiqueta: '🔥 Requiere acción' },
+  oportunidad: { fuerte: '#1a8a5a', suave: '#eefaf3', suaveOscuro: '#0f2419', etiqueta: '💡 Oportunidades' },
+  novedad:     { fuerte: '#5b7183', suave: '#f6f8fa', suaveOscuro: '#141f2a', etiqueta: '📰 Novedades' },
+}
+
+const precioCorto = (n: number | null | undefined): string => {
+  if (!n || !isFinite(n)) return ''
+  if (n >= 1000000) return `$${(n / 1000000).toFixed(2).replace(/\.?0+$/, '')}M`
+  if (n >= 1000) return `$${Math.round(n / 1000)}k`
+  return `$${n}`
+}
+
+function waNumero(tel: string | null | undefined): string | null {
+  if (!tel) return null
+  let p = tel.replace(/\D/g, '')
+  if (p.startsWith('5252')) p = p.slice(2)
+  if (p.startsWith('521') && p.length === 13) p = '52' + p.slice(3)
+  if (p.length === 10) p = '52' + p
+  return p.length >= 12 ? p : null
+}
+
+/** Etiqueta del botón principal según el tipo. '' = sin botón. */
+function textoAccion(n: Notificacion): string {
+  if (n.tipo === 'alarma_lead' || n.tipo === 'nuevo_cliente' || n.tipo === 'lead_caliente') return 'Atender ahora'
+  if (n.tipo === 'alarma_retro') return 'Dar la retro'
+  if (n.tipo === 'apartado') return 'Revisar apartado'
+  if (n.tipo === 'coleccion_favorito') return 'Ver qué le gustó'
+  if (n.tipo === 'bajada_precio') return 'Ver propiedad'
+  if (n.tipo === 'match_cliente') return n.propiedad_id ? 'Ver propiedad' : 'Ir a mis clientes'
+  if (n.tipo === 'propiedad_libre') return 'Publicar ahora'
+  return ''
+}
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 const SWIPE_THRESHOLD = -80
@@ -145,13 +187,16 @@ function hintTexto(n: Notificacion): string {
 
 type NotifItemProps = {
   item: Notificacion
+  prop?: PropInfo
+  cliente?: ClienteInfo
   onPress: (item: Notificacion) => void
   onDelete: (id: string) => void
   onMoverFecha: (item: Notificacion) => void
   onMoverSeguimiento: (item: Notificacion) => void
+  onEnviarCliente: (item: Notificacion, prop: PropInfo, cliente: ClienteInfo) => void
 }
 
-function NotifItem({ item, onPress, onDelete, onMoverFecha, onMoverSeguimiento }: NotifItemProps) {
+function NotifItem({ item, prop, cliente, onPress, onDelete, onMoverFecha, onMoverSeguimiento, onEnviarCliente }: NotifItemProps) {
   const c = useColors()
   const { darkMode } = useTheme()
   const swipeX = useRef(new Animated.Value(0)).current
@@ -186,16 +231,16 @@ function NotifItem({ item, onPress, onDelete, onMoverFecha, onMoverSeguimiento }
     })
   ).current
 
-  const esRecordatorio = item.tipo === 'recordatorio'
-  const esDestacada    = item.tipo === 'destacada'
-  const esExclusiva    = item.tipo === 'exclusiva' || item.tipo === 'lead_caliente'
-  const esCofre        = item.tipo === 'cofre'
-  const navegable      = esNavegable(item)
-  const hint           = hintTexto(item)
+  const cat = categoria(item.tipo)
+  const col = COLOR_CAT[cat]
+  const hint = hintTexto(item)
+  const accion = textoAccion(item)
+  const puedeEnviar = item.tipo === 'match_cliente' && !!prop && !!cliente
 
   const { emoji: tituloEmoji, texto: tituloTexto } = extraerEmoji(item.titulo)
   const icono = tituloEmoji || iconoPorTipo(item.tipo)
   const mensajeNorm = nfc(item.mensaje)
+  const fondo = !item.leida ? (darkMode ? col.suaveOscuro : col.suave) : c.card
 
   return (
     <View style={styles.swipeContainer}>
@@ -212,108 +257,127 @@ function NotifItem({ item, onPress, onDelete, onMoverFecha, onMoverSeguimiento }
         <TouchableOpacity
           style={[
             styles.card,
-            { backgroundColor: c.card, borderColor: c.border },
+            { backgroundColor: fondo, borderColor: item.leida ? c.border : col.fuerte + '55', borderLeftColor: col.fuerte },
             !item.leida && styles.cardNoLeida,
-            esRecordatorio && styles.cardRecordatorio,
-            esRecordatorio && !item.leida && styles.cardRecordatorioNoLeida,
-            esDestacada && styles.cardDestacada,
-            esDestacada && !item.leida && styles.cardDestacadaNoLeida,
-            esExclusiva && styles.cardExclusiva,
-            esExclusiva && !item.leida && styles.cardExclusivaNoLeida,
-            esCofre && styles.cardCofre,
-            esCofre && !item.leida && styles.cardCofreNoLeida,
-            navegable && styles.cardNavegable,
-            darkMode && !item.leida && !esRecordatorio && !esDestacada && !esExclusiva && !esCofre && { backgroundColor: '#172030' },
-            darkMode && esRecordatorio && { backgroundColor: '#1e1609', borderColor: '#c0660a' },
-            darkMode && esRecordatorio && !item.leida && { backgroundColor: '#261e0a' },
-            darkMode && esDestacada && { backgroundColor: '#1e1b07', borderColor: '#b09010' },
-            darkMode && esDestacada && !item.leida && { backgroundColor: '#262107' },
-            darkMode && esExclusiva && { backgroundColor: '#1e0d0d', borderColor: '#c0392b' },
-            darkMode && esExclusiva && !item.leida && { backgroundColor: '#250d0d' },
-            darkMode && esCofre && { backgroundColor: '#1c1600', borderColor: '#c9a84c66' },
-            darkMode && esCofre && !item.leida && { backgroundColor: '#261e00' },
           ]}
           onPress={() => onPress(item)}
-          activeOpacity={0.75}
+          activeOpacity={0.8}
         >
-          <View style={styles.cardTop}>
-            <View style={styles.cardTituloCont}>
-              <Text style={styles.icono}>{icono}</Text>
-              {!item.leida && (
-                <View style={[
-                  styles.puntito,
-                  esRecordatorio && styles.puntitoRecordatorio,
-                  esDestacada && styles.puntitoDestacada,
-                  esExclusiva && styles.puntitoExclusiva,
-                  esCofre && styles.puntitoCofre,
-                ]} />
-              )}
-              <Text style={[
-                styles.cardTitulo,
-                !item.leida && styles.cardTituloNoLeido,
-                esRecordatorio && styles.cardTituloRecordatorio,
-                esDestacada && styles.cardTituloDestacada,
-                esExclusiva && styles.cardTituloExclusiva,
-                esCofre && styles.cardTituloCofre,
-              ]}>
-                {tituloTexto}
-              </Text>
-            </View>
-            <View style={styles.cardTopRight}>
-              <Text style={styles.tiempo}>{tiempoRelativo(item.created_at)}</Text>
-              {Platform.OS === 'web' && (
-                <TouchableOpacity
-                  style={styles.deleteBtn}
-                  onPress={() => onDelete(item.id)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          <View style={styles.cardFila}>
+            {/* Con propiedad: su foto. Sin ella: el ícono en un círculo del
+                color de la sección. */}
+            {prop?.foto ? (
+              <Image source={{ uri: thumb(prop.foto, { width: 160 }) }} style={styles.foto} contentFit="cover" />
+            ) : (
+              <View style={[styles.iconoCirculo, { backgroundColor: col.fuerte + '1f' }]}>
+                <Text style={styles.icono}>{icono}</Text>
+              </View>
+            )}
+
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={styles.cardTop}>
+                <Text
+                  style={[styles.cardTitulo, { color: item.leida ? c.textSub : c.text }, !item.leida && styles.cardTituloNoLeido]}
+                  numberOfLines={2}
                 >
-                  <Text style={styles.deleteBtnText}>✕</Text>
-                </TouchableOpacity>
-              )}
+                  {prop?.foto && tituloEmoji ? `${tituloEmoji} ` : ''}{tituloTexto}
+                </Text>
+                <View style={styles.cardTopRight}>
+                  {!item.leida && <View style={[styles.puntito, { backgroundColor: col.fuerte }]} />}
+                  <Text style={[styles.tiempo, { color: c.textMute }]}>{tiempoRelativo(item.created_at)}</Text>
+                  {Platform.OS === 'web' && (
+                    <TouchableOpacity
+                      style={styles.deleteBtn}
+                      onPress={() => onDelete(item.id)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={styles.deleteBtnText}>✕</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+
+              <Text style={[styles.cardMensaje, { color: item.leida ? c.textMute : c.textSub }]} numberOfLines={4}>
+                {mensajeNorm}
+              </Text>
+
+              {prop && (prop.precio || prop.codigo) ? (
+                <View style={styles.chips}>
+                  {prop.precio ? (
+                    <View style={[styles.chip, { backgroundColor: col.fuerte + '18' }]}>
+                      <Text style={[styles.chipTxt, { color: col.fuerte }]}>
+                        {precioCorto(prop.precio)}{prop.operacion === 'renta' ? '/mes' : ''}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {prop.codigo ? (
+                    <View style={[styles.chip, { backgroundColor: c.border }]}>
+                      <Text style={[styles.chipTxt, { color: c.textSub }]}>{prop.codigo}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           </View>
 
-          <Text style={[styles.cardMensaje, !item.leida && styles.cardMensajeNoLeido, darkMode && { color: c.textSub }]}>
-            {mensajeNorm}
-          </Text>
-
-          {hint !== '' && (
-            <Text style={[
-              styles.tapHint,
-              esRecordatorio && styles.tapHintRecordatorio,
-              esDestacada && styles.tapHintDestacada,
-              esExclusiva && styles.tapHintExclusiva,
-              esCofre && styles.tapHintCofre,
-            ]}>
-              {hint}
-            </Text>
+          {/* Botones: lo que el aviso pide hacer, sin tener que adivinar. */}
+          {(accion || puedeEnviar || esDeCita(item) || esDeSeguimiento(item)) && (
+            <View style={styles.acciones}>
+              {puedeEnviar && (
+                <TouchableOpacity
+                  style={[styles.btnPrincipal, { backgroundColor: '#25a244' }]}
+                  onPress={() => onEnviarCliente(item, prop!, cliente!)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Ionicons name="logo-whatsapp" size={14} color="#fff" />
+                  <Text style={styles.btnPrincipalTxt} numberOfLines={1}>
+                    Mandársela a {(cliente!.nombre ?? 'tu cliente').trim().split(/\s+/)[0]}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {accion !== '' && (
+                <TouchableOpacity
+                  style={[
+                    puedeEnviar ? styles.btnSecundario : styles.btnPrincipal,
+                    puedeEnviar ? { borderColor: col.fuerte } : { backgroundColor: col.fuerte },
+                  ]}
+                  onPress={() => onPress(item)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={puedeEnviar ? [styles.btnSecundarioTxt, { color: col.fuerte }] : styles.btnPrincipalTxt}>
+                    {accion}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {/* Si el aviso habla de una cita, se puede mover la fecha desde
+                  aquí mismo: una cita que ya se movió de palabra y el sistema
+                  seguía avisando de la fecha vieja. */}
+              {esDeCita(item) && (
+                <TouchableOpacity
+                  style={styles.btnMover}
+                  onPress={() => onMoverFecha(item)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Ionicons name="calendar-outline" size={14} color="#1a6470" />
+                  <Text style={styles.btnMoverTxt}>Mover fecha de la cita</Text>
+                </TouchableOpacity>
+              )}
+              {/* Lo mismo para un seguimiento que no es una cita. */}
+              {esDeSeguimiento(item) && (
+                <TouchableOpacity
+                  style={styles.btnMover}
+                  onPress={() => onMoverSeguimiento(item)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Ionicons name="calendar-outline" size={14} color="#1a6470" />
+                  <Text style={styles.btnMoverTxt}>Cambiar fecha del seguimiento</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           )}
 
-          {/* Si el aviso habla de una cita, se puede mover la fecha desde aqui
-              mismo. Es la razon de ser de este boton: una cita que ya se movio
-              de palabra y el sistema sigue avisando de la fecha vieja. */}
-          {esDeCita(item) && (
-            <TouchableOpacity
-              style={styles.btnMover}
-              onPress={() => onMoverFecha(item)}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            >
-              <Ionicons name="calendar-outline" size={14} color="#1a6470" />
-              <Text style={styles.btnMoverTxt}>Mover fecha de la cita</Text>
-            </TouchableOpacity>
-          )}
-
-          {/* Lo mismo para un seguimiento que no es una cita: se corre la
-              fecha sin salir de aquí. */}
-          {esDeSeguimiento(item) && (
-            <TouchableOpacity
-              style={styles.btnMover}
-              onPress={() => onMoverSeguimiento(item)}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            >
-              <Ionicons name="calendar-outline" size={14} color="#1a6470" />
-              <Text style={styles.btnMoverTxt}>Cambiar fecha del seguimiento</Text>
-            </TouchableOpacity>
+          {!accion && !puedeEnviar && hint !== '' && (
+            <Text style={[styles.tapHint, { color: col.fuerte }]}>{hint}</Text>
           )}
         </TouchableOpacity>
       </Animated.View>
@@ -368,6 +432,79 @@ export default function Notificaciones() {
   })
 
   const [citaAbierta, setCitaAbierta] = useState<CitaPorConfirmar | null>(null)
+  const [verNovedades, setVerNovedades] = useState(false)
+
+  // Foto, precio y código de las propiedades de los avisos visibles (acción,
+  // oportunidades y, si están abiertas, las novedades), en dos consultas.
+  const idsProp = useMemo(() => {
+    const visibles = notificaciones.filter(n => categoria(n.tipo) !== 'novedad' || verNovedades).slice(0, 120)
+    return [...new Set(visibles.map(n => n.propiedad_id).filter(Boolean) as string[])].sort()
+  }, [notificaciones, verNovedades])
+  const { data: props = {} } = useQuery({
+    queryKey: ['notif-props', idsProp],
+    enabled: idsProp.length > 0,
+    staleTime: 1000 * 60 * 5,
+    queryFn: async () => {
+      const [{ data: ps }, { data: fotos }] = await Promise.all([
+        supabase.from('propiedades').select('id, codigo, precio, operacion, titulo').in('id', idsProp),
+        supabase.from('propiedad_imagenes').select('propiedad_id, url, thumb_url, orden').in('propiedad_id', idsProp).order('orden', { nullsFirst: false }),
+      ])
+      const primera = new Map<string, string>()
+      for (const f of (fotos ?? []) as any[]) if (!primera.has(f.propiedad_id)) primera.set(f.propiedad_id, f.thumb_url ?? f.url)
+      const out: Record<string, PropInfo> = {}
+      for (const p of (ps ?? []) as any[]) out[p.id] = { ...p, precio: p.precio != null ? Number(p.precio) : null, foto: primera.get(p.id) ?? null }
+      return out
+    },
+  })
+
+  // El cliente de las alertas "le queda a tu cliente" (para mandársela).
+  const idsCliente = useMemo(() => [...new Set(notificaciones
+    .filter(n => n.tipo === 'match_cliente' && n.cliente_id).map(n => n.cliente_id as string))].sort(), [notificaciones])
+  const { data: clientes = {} } = useQuery({
+    queryKey: ['notif-clientes', idsCliente],
+    enabled: idsCliente.length > 0,
+    staleTime: 1000 * 60 * 5,
+    queryFn: async () => {
+      const { data } = await supabase.from('clientes').select('id, nombre, telefono').in('id', idsCliente)
+      return Object.fromEntries(((data ?? []) as ClienteInfo[]).map(c => [c.id, c])) as Record<string, ClienteInfo>
+    },
+  })
+
+  function enviarACliente(item: Notificacion, prop: PropInfo, cliente: ClienteInfo) {
+    if (!item.leida) marcarLeida(item.id)
+    const link = `https://valeraapp.valerarealestate.com/ficha/${prop.codigo ?? ''}`
+    const nombre = (cliente.nombre ?? '').trim().split(/\s+/)[0]
+    const msg = `Hola${nombre ? ' ' + nombre : ''}, acaba de entrar esta propiedad que va con lo que buscas:\n` +
+      `${prop.titulo ?? ''}\n${precioCorto(prop.precio)}${prop.operacion === 'renta' ? ' al mes' : ''}\n\n${link}`
+    const num = waNumero(cliente.telefono)
+    abrirChatWhatsApp(num
+      ? `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`)
+  }
+
+  // Secciones. Dentro de cada una: sin leer primero, luego por fecha.
+  const secciones = useMemo(() => {
+    const g: Record<Categoria, Notificacion[]> = { accion: [], oportunidad: [], novedad: [] }
+    for (const n of notificaciones) g[categoria(n.tipo)].push(n)
+    for (const k of Object.keys(g) as Categoria[]) g[k].sort((a, b) =>
+      Number(a.leida) - Number(b.leida) || b.created_at.localeCompare(a.created_at))
+    return g
+  }, [notificaciones])
+  const pendientesAccion = secciones.accion.filter(n => !n.leida).length
+  const nuevasOport = secciones.oportunidad.filter(n => !n.leida).length
+
+  type Fila = { k: 'h'; cat: Categoria; total: number; sinLeer: number } | { k: 'n'; n: Notificacion }
+  const filas = useMemo(() => {
+    const out: Fila[] = []
+    for (const cat of ['accion', 'oportunidad', 'novedad'] as Categoria[]) {
+      const lista = secciones[cat]
+      if (!lista.length) continue
+      out.push({ k: 'h', cat, total: lista.length, sinLeer: lista.filter(n => !n.leida).length })
+      if (cat === 'novedad' && !verNovedades) continue
+      for (const n of lista) out.push({ k: 'n', n })
+    }
+    return out
+  }, [secciones, verNovedades])
 
   // Jalar para actualizar
   const [refreshing, setRefreshing] = useState(false)
@@ -395,22 +532,23 @@ export default function Notificaciones() {
     if (!error) setNotis((prev) => prev.map((n) => (n.id === id ? { ...n, leida: true } : n)))
   }
 
+  // "Marcar leídas" NO toca lo que requiere acción: eso solo se quita
+  // atendiéndolo (tocarlo lleva a atenderlo). Si se pudiera barrer con un
+  // botón, volveríamos al 0% de leads leídos.
   async function marcarTodasLeidas() {
-    const noLeidas = notificaciones.filter((n) => !n.leida)
-    if (noLeidas.length === 0) return
+    const ids = notificaciones.filter((n) => !n.leida && categoria(n.tipo) !== 'accion').map(n => n.id)
+    if (ids.length === 0) return
 
     setMarcandoTodas(true)
-    const { data: { session } } = await supabase.auth.getSession()
-    const uid = session?.user?.id
-    if (!uid) { setMarcandoTodas(false); return }
-
-    const { error } = await supabase
-      .from('notificaciones')
-      .update({ leida: true })
-      .eq('user_id', uid)
-      .eq('leida', false)
-
-    if (!error) setNotis((prev) => prev.map((n) => ({ ...n, leida: true })))
+    let ok = true
+    for (let i = 0; i < ids.length; i += 200) {
+      const { error } = await supabase.from('notificaciones').update({ leida: true }).in('id', ids.slice(i, i + 200))
+      if (error) { ok = false; break }
+    }
+    if (ok) {
+      const set = new Set(ids)
+      setNotis((prev) => prev.map((n) => (set.has(n.id) ? { ...n, leida: true } : n)))
+    }
     setMarcandoTodas(false)
   }
 
@@ -555,7 +693,7 @@ export default function Notificaciones() {
     }
   }
 
-  const hayNoLeidas = notificaciones.some((n) => !n.leida)
+  const hayNoLeidas = notificaciones.some((n) => !n.leida && categoria(n.tipo) !== 'accion')
 
   return (
     <View style={[styles.container, { backgroundColor: c.bg }]}>
@@ -587,6 +725,29 @@ export default function Notificaciones() {
           queryClient.invalidateQueries({ queryKey: ['ranking'] })
         }}
       />
+
+      {/* Encabezado: lo primero que se ve es si hay algo que atender. */}
+      {!loading && notificaciones.length > 0 && (
+        <View style={[styles.hero, { backgroundColor: pendientesAccion > 0 ? '#d64545' : nuevasOport > 0 ? '#1a8a5a' : '#1a6470' }]}>
+          <Text style={styles.heroIcono}>{pendientesAccion > 0 ? '🔥' : nuevasOport > 0 ? '💡' : '✅'}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.heroTitulo}>
+              {pendientesAccion > 0
+                ? `Tienes ${pendientesAccion} ${pendientesAccion === 1 ? 'pendiente' : 'pendientes'} por atender`
+                : nuevasOport > 0
+                  ? `${nuevasOport} ${nuevasOport === 1 ? 'oportunidad nueva' : 'oportunidades nuevas'}`
+                  : 'Estás al día'}
+            </Text>
+            <Text style={styles.heroSub}>
+              {pendientesAccion > 0
+                ? 'No se quitan con "Marcar leídas": se quitan atendiéndolos.'
+                : nuevasOport > 0
+                  ? 'Propiedades que les quedan a tus clientes y cambios de precio.'
+                  : 'No tienes nada pendiente. ¡Bien!'}
+            </Text>
+          </View>
+        </View>
+      )}
 
       {(hayNoLeidas || notificaciones.some((n) => n.leida)) && (
         <View style={styles.accionesRow}>
@@ -626,21 +787,44 @@ export default function Notificaciones() {
         </View>
       ) : (
         <FlatList
-          data={notificaciones}
-          keyExtractor={(item) => item.id}
+          data={filas}
+          keyExtractor={(f) => (f.k === 'h' ? `h-${f.cat}` : f.n.id)}
           contentContainerStyle={{ paddingBottom: 24 }}
           removeClippedSubviews
           maxToRenderPerBatch={10}
           windowSize={7}
           initialNumToRender={15}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onPull} tintColor="#1a6470" colors={['#1a6470']} />}
-          renderItem={({ item }) => (
+          renderItem={({ item: f }) => f.k === 'h' ? (
+            <TouchableOpacity
+              disabled={f.cat !== 'novedad'}
+              onPress={() => setVerNovedades(v => !v)}
+              style={styles.seccion}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.seccionTxt, { color: COLOR_CAT[f.cat].fuerte }]}>{COLOR_CAT[f.cat].etiqueta}</Text>
+              {f.sinLeer > 0 && (
+                <View style={[styles.seccionBadge, { backgroundColor: COLOR_CAT[f.cat].fuerte }]}>
+                  <Text style={styles.seccionBadgeTxt}>{f.sinLeer > 99 ? '99+' : f.sinLeer}</Text>
+                </View>
+              )}
+              <View style={{ flex: 1 }} />
+              {f.cat === 'novedad' && (
+                <Text style={[styles.seccionVer, { color: c.textSub }]}>
+                  {verNovedades ? 'Ocultar' : `Ver ${f.total}`} {verNovedades ? '▲' : '▼'}
+                </Text>
+              )}
+            </TouchableOpacity>
+          ) : (
             <NotifItem
-              item={item}
+              item={f.n}
+              prop={f.n.propiedad_id ? props[f.n.propiedad_id] : undefined}
+              cliente={f.n.cliente_id ? clientes[f.n.cliente_id] : undefined}
               onPress={handlePress}
               onDelete={eliminarNotificacion}
               onMoverFecha={moverFecha}
               onMoverSeguimiento={(n) => { setMoviendo(n); setFechaNueva(null) }}
+              onEnviarCliente={enviarACliente}
             />
           )}
           ItemSeparatorComponent={ListSeparator10}
@@ -745,11 +929,38 @@ const styles = StyleSheet.create({
 
   card: {
     backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 14,
+    padding: 12,
     borderWidth: 1,
+    borderLeftWidth: 4,
     borderColor: '#eee',
   },
+  cardFila: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  foto: { width: 64, height: 64, borderRadius: 10, backgroundColor: '#e5e7eb' },
+  iconoCirculo: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  chips: { flexDirection: 'row', gap: 6, marginTop: 7, flexWrap: 'wrap' },
+  chip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  chipTxt: { fontSize: 12, fontWeight: '800' },
+  acciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  btnPrincipal: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 13, paddingVertical: 8, borderRadius: 9, maxWidth: '100%',
+  },
+  btnPrincipalTxt: { color: '#fff', fontWeight: '800', fontSize: 12.5 },
+  btnSecundario: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, borderWidth: 1.5 },
+  btnSecundarioTxt: { fontWeight: '800', fontSize: 12.5 },
+  hero: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderRadius: 14, padding: 14, marginBottom: 12,
+  },
+  heroIcono: { fontSize: 28 },
+  heroTitulo: { color: '#fff', fontSize: 16, fontWeight: '900' },
+  heroSub: { color: 'rgba(255,255,255,0.88)', fontSize: 12.5, marginTop: 2 },
+  seccion: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 2 },
+  seccionTxt: { fontSize: 13.5, fontWeight: '900', letterSpacing: 0.2 },
+  seccionBadge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  seccionBadgeTxt: { color: '#fff', fontSize: 11, fontWeight: '900' },
+  seccionVer: { fontSize: 12.5, fontWeight: '700' },
   cardNoLeida: {
     backgroundColor: '#f0f4ff',
     borderColor: '#c5d5ff',

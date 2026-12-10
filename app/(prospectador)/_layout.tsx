@@ -22,6 +22,7 @@ import RetroPendientesPopup from '../../components/RetroPendientesPopup'
 import AnunciosPopup from '../../components/AnunciosPopup'
 import PopupTrasLlamada from '../../components/PopupTrasLlamada'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
+import { TIPOS_CON_GLOBO } from '../../lib/notif-categorias'
 
 const LOGO = require('../../assets/logo-recortado.png')
 
@@ -103,6 +104,9 @@ export default function ProspectadorLayout() {
       .select('*', { count: 'exact', head: true })
       .eq('user_id', user.id)
       .eq('leida', false)
+      // Solo lo que pide hacer algo o puede dar una venta. Con las novedades
+      // contando, el globo vivía en 200+ y nadie lo miraba.
+      .in('tipo', TIPOS_CON_GLOBO)
     if (mountedRef.current) setNoLeidas(count ?? 0)
   }
 
