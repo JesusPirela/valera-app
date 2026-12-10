@@ -1,154 +1,228 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator,
-  TouchableOpacity, RefreshControl, Platform,
+  TouchableOpacity, RefreshControl, Platform, Linking,
 } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import { hoyMX, limitesDiaMX } from '../../lib/fecha-mx'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { registrarContacto, registrarSeguimiento } from '../../lib/gamification'
 import AlarmaPendientes from '../../components/AlarmaPendientes'
+import ProximoContactoModal from '../../components/ProximoContactoModal'
+
+// "Mi día" es la COLA de trabajo: una sola lista, en orden de urgencia, con
+// los botones para resolver cada cosa sin salir de aquí. Antes eran cuatro
+// listas sueltas y el asesor tenía que decidir solo por dónde empezar; el
+// 76% de los clientes activos acabó sin próximo contacto (9/dic/2026).
+//
+// Orden: 1) leads nuevos sin tocar, 2) citas y recordatorios de hoy,
+// 3) seguimientos vencidos, 4) seguimientos de hoy, 5) clientes dormidos.
+// "✓ Listo" registra el seguimiento (cuenta para misiones) y pide la fecha
+// del próximo contacto; la fila sale de la cola.
 
 const TEAL = '#1a6470'
 
-type Recordatorio = {
-  id: string
-  titulo: string
-  descripcion: string | null
-  fecha_hora: string
-  cliente_id: string | null
-  clientes: { nombre: string } | null
-}
+type Tipo = 'lead' | 'cita' | 'vencido' | 'hoy' | 'dormido'
 
-type ClienteDormido = {
-  id: string
+type Item = {
+  key: string
+  tipo: Tipo
+  clienteId: string | null
+  recordatorioId?: string
   nombre: string
-  estado: string
-  updated_at: string
+  telefono: string | null
+  motivo: string
+  orden: number // dentro del mismo tipo (fecha)
 }
 
-type ClienteSeguimientoHoy = {
-  id: string
-  nombre: string
-  estado: string
-  proximo_contacto: string
-  tipo_operacion: string | null
+const TIPO: Record<Tipo, { etiqueta: string; color: string; icono: string; prioridad: number }> = {
+  lead:    { etiqueta: 'Lead nuevo',          color: '#d64545', icono: '🔥', prioridad: 1 },
+  cita:    { etiqueta: 'Hoy',                 color: '#7c3aed', icono: '📅', prioridad: 2 },
+  vencido: { etiqueta: 'Seguimiento vencido', color: '#c2410c', icono: '⏰', prioridad: 3 },
+  hoy:     { etiqueta: 'Seguimiento de hoy',  color: TEAL,      icono: '📞', prioridad: 4 },
+  dormido: { etiqueta: 'Sin contacto',        color: '#64748b', icono: '😴', prioridad: 5 },
 }
 
-type Mision = {
-  id: string
-  nombre: string
-  descripcion: string | null
-  progreso: number
-  meta: number
-  tipo: string
-}
+type Mision = { id: string; nombre: string; progreso: number; meta: number }
 
-const ESTADO_LABEL: Record<string, string> = {
-  por_perfilar: 'Por perfilar', cita_por_agendar: 'Cita por agendar',
-  cita_agendada: 'Cita agendada', seguimiento_cierre: 'En cierre',
-  no_contesta: 'No contesta', descartado: 'Descartado', compro: 'Compró',
-}
+const ACTIVOS_EXCLUIDOS = '("compro","compro_externo","descartado")'
 
-const ESTADO_COLOR: Record<string, string> = {
-  por_perfilar: '#ca8a04', cita_por_agendar: '#7c3aed',
-  cita_agendada: '#16a34a', seguimiento_cierre: '#0369a1',
-  no_contesta: '#64748b', descartado: '#dc2626', compro: '#0d9488',
+function hace(iso: string): string {
+  const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000)
+  if (min < 60) return `hace ${Math.max(min, 1)} min`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `hace ${h} h`
+  const d = Math.floor(h / 24)
+  return d === 1 ? 'hace 1 día' : `hace ${d} días`
 }
+const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
 
-function formatHora(iso: string) {
-  return new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
-}
-
-function diasDesde(iso: string) {
-  return Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
+function waNumero(tel: string | null | undefined): string | null {
+  if (!tel) return null
+  let p = tel.replace(/\D/g, '')
+  if (p.startsWith('5252')) p = p.slice(2)
+  if (p.startsWith('521') && p.length === 13) p = '52' + p.slice(3)
+  if (p.length === 10) p = '52' + p
+  return p.length >= 12 ? p : null
 }
 
 export default function MiDia() {
   const c = useColors()
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [recordatorios, setRecordatorios] = useState<Recordatorio[]>([])
-  const [dormidos, setDormidos] = useState<ClienteDormido[]>([])
-  const [seguimientosHoy, setSeguimientosHoy] = useState<ClienteSeguimientoHoy[]>([])
+  const [userId, setUserId] = useState<string | null>(null)
+  const [items, setItems] = useState<Item[]>([])
+  const [hechos, setHechos] = useState<Set<string>>(new Set())
+  const [verTodo, setVerTodo] = useState(false)
   const [misiones, setMisiones] = useState<Mision[]>([])
-  const [pubsHoy, setPubsHoy] = useState(0)
   const [nombreUsuario, setNombreUsuario] = useState('')
-  // Asesores y gerentes no usan Misiones: se ocultan de esta pantalla.
   const [role, setRole] = useState<string | null>(null)
+  const [cerrando, setCerrando] = useState<Item | null>(null)
+  // Asesores y gerentes no usan Misiones: se ocultan de esta pantalla.
   const ocultarMisiones = role === 'asesor' || role === 'gerente'
 
   async function cargar(silent = false) {
     if (!silent) setLoading(true)
-
     const { data: { user } } = await getUsuarioActual()
     if (!user) { setLoading(false); return }
+    setUserId(user.id)
 
     // El día va de medianoche a medianoche EN MÉXICO, no según el reloj del
-    // teléfono. Con setHours(0,0,0,0) se usaba la medianoche del dispositivo, y
-    // a quien lo tuviera en otra zona se le adelantaba o atrasaba el día: las
-    // misiones y los seguimientos "de hoy" se le vaciaban antes de tiempo.
+    // teléfono (si no, a quien lo tuviera en otra zona se le corría el día).
     const diaMX = hoyMX()
     const { inicio, fin } = limitesDiaMX(diaMX)
-    const hace7dias = new Date(Date.now() - 7 * 86_400_000)
+    const hace14 = new Date(Date.now() - 14 * 86_400_000).toISOString()
+    const hace7 = new Date(Date.now() - 7 * 86_400_000).toISOString()
 
-    const [perfilRes, recsRes, dormidosRes, segHoyRes, misionesRes, pubsRes] = await Promise.all([
+    const [perfilRes, leadsRes, recsRes, vencRes, hoyRes, dormRes, misRes] = await Promise.all([
       supabase.from('profiles').select('nombre, role').eq('id', user.id).maybeSingle(),
+      // Leads que nadie ha tocado: ni WhatsApp, ni llamada, ni primer contacto.
+      supabase.from('clientes')
+        .select('id, nombre, telefono, created_at, wa_count, call_count')
+        .eq('responsable_id', user.id).is('eliminado_at', null)
+        .in('estado', ['por_perfilar', 'primer_contacto'])
+        .is('primer_contacto_at', null)
+        .gte('created_at', hace14)
+        .order('created_at', { ascending: true }).limit(40),
       supabase.from('recordatorios')
-        .select('id, titulo, descripcion, fecha_hora, cliente_id, clientes(nombre)')
-        .eq('user_id', user.id)
-        .eq('completado', false)
-        .gte('fecha_hora', inicio)
-        .lt('fecha_hora', fin)
+        .select('id, titulo, fecha_hora, cliente_id, clientes(nombre, telefono)')
+        .eq('user_id', user.id).eq('completado', false)
+        .gte('fecha_hora', inicio).lt('fecha_hora', fin)
         .order('fecha_hora', { ascending: true }),
       supabase.from('clientes')
-        .select('id, nombre, estado, updated_at')
-        .eq('responsable_id', user.id)
-        .is('eliminado_at', null)
-        .not('estado', 'in', '("compro","compro_externo","descartado")')
-        .lte('updated_at', hace7dias.toISOString())
-        .order('updated_at', { ascending: true })
-        .limit(10),
-      // Clientes con seguimiento programado para HOY (proximo_contacto = hoy).
+        .select('id, nombre, telefono, proximo_contacto')
+        .eq('responsable_id', user.id).is('eliminado_at', null)
+        .not('estado', 'in', ACTIVOS_EXCLUIDOS)
+        .lt('proximo_contacto', inicio)
+        .order('proximo_contacto', { ascending: true }).limit(40),
       supabase.from('clientes')
-        .select('id, nombre, estado, proximo_contacto, tipo_operacion')
-        .eq('responsable_id', user.id)
-        .is('eliminado_at', null)
-        .not('estado', 'in', '("compro","compro_externo","descartado")')
-        .gte('proximo_contacto', inicio)
-        .lt('proximo_contacto', fin)
-        .order('proximo_contacto', { ascending: true })
-        .limit(15),
+        .select('id, nombre, telefono, proximo_contacto')
+        .eq('responsable_id', user.id).is('eliminado_at', null)
+        .not('estado', 'in', ACTIVOS_EXCLUIDOS)
+        .gte('proximo_contacto', inicio).lt('proximo_contacto', fin)
+        .order('proximo_contacto', { ascending: true }).limit(40),
+      // Dormidos: sin movimiento en 7 días y SIN fecha de próximo contacto.
+      supabase.from('clientes')
+        .select('id, nombre, telefono, updated_at')
+        .eq('responsable_id', user.id).is('eliminado_at', null)
+        .not('estado', 'in', ACTIVOS_EXCLUIDOS)
+        .is('proximo_contacto', null)
+        .lte('updated_at', hace7)
+        .order('updated_at', { ascending: true }).limit(15),
       supabase.from('user_misiones')
-        .select('id, progreso, fecha_reset, mision:misiones(nombre:titulo, descripcion, meta, tipo)')
-        .eq('user_id', user.id)
-        .eq('fecha_reset', diaMX)
-        .eq('completada', false),
-      supabase.from('publicacion_log')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .gte('created_at', inicio),
+        .select('id, progreso, mision:misiones(nombre:titulo, meta)')
+        .eq('user_id', user.id).eq('fecha_reset', diaMX).eq('completada', false),
     ])
+
+    const lista: Item[] = []
+    const vistos = new Set<string>()
+    const meter = (it: Item) => {
+      // Un cliente aparece una sola vez, en su motivo más urgente.
+      if (it.clienteId) { if (vistos.has(it.clienteId)) return; vistos.add(it.clienteId) }
+      lista.push(it)
+    }
+    for (const l of (leadsRes.data ?? []) as any[]) {
+      if ((l.wa_count ?? 0) > 0 || (l.call_count ?? 0) > 0) continue
+      meter({ key: 'l' + l.id, tipo: 'lead', clienteId: l.id, nombre: l.nombre, telefono: l.telefono,
+              motivo: `Entró ${hace(l.created_at)} y nadie lo ha contactado`, orden: +new Date(l.created_at) })
+    }
+    for (const r of (recsRes.data ?? []) as any[]) {
+      meter({ key: 'r' + r.id, tipo: 'cita', clienteId: r.cliente_id, recordatorioId: r.id,
+              nombre: r.clientes?.nombre ?? r.titulo, telefono: r.clientes?.telefono ?? null,
+              motivo: `${hora(r.fecha_hora)} · ${r.titulo}`, orden: +new Date(r.fecha_hora) })
+    }
+    for (const v of (vencRes.data ?? []) as any[]) {
+      meter({ key: 'v' + v.id, tipo: 'vencido', clienteId: v.id, nombre: v.nombre, telefono: v.telefono,
+              motivo: `Tocaba ${hace(v.proximo_contacto)}`, orden: +new Date(v.proximo_contacto) })
+    }
+    for (const h of (hoyRes.data ?? []) as any[]) {
+      meter({ key: 'h' + h.id, tipo: 'hoy', clienteId: h.id, nombre: h.nombre, telefono: h.telefono,
+              motivo: `Programado a las ${hora(h.proximo_contacto)}`, orden: +new Date(h.proximo_contacto) })
+    }
+    for (const d of (dormRes.data ?? []) as any[]) {
+      meter({ key: 'd' + d.id, tipo: 'dormido', clienteId: d.id, nombre: d.nombre, telefono: d.telefono,
+              motivo: `Sin movimiento ${hace(d.updated_at)} y sin fecha de seguimiento`, orden: +new Date(d.updated_at) })
+    }
+    lista.sort((a, b) => TIPO[a.tipo].prioridad - TIPO[b.tipo].prioridad || a.orden - b.orden)
 
     setNombreUsuario((perfilRes.data as any)?.nombre?.split(' ')[0] ?? '')
     setRole((perfilRes.data as any)?.role ?? null)
-    setRecordatorios((recsRes.data ?? []) as unknown as Recordatorio[])
-    setDormidos((dormidosRes.data ?? []) as ClienteDormido[])
-    setSeguimientosHoy((segHoyRes.data ?? []) as ClienteSeguimientoHoy[])
-    setMisiones(((misionesRes.data ?? []) as any[]).map(um => ({
-      id: um.id, progreso: um.progreso,
-      nombre: um.mision?.nombre, descripcion: um.mision?.descripcion,
-      meta: um.mision?.meta, tipo: um.mision?.tipo,
-    })) as unknown as Mision[])
-    setPubsHoy(pubsRes.count ?? 0)
+    setItems(lista)
+    setHechos(new Set())
+    setMisiones(((misRes.data ?? []) as any[]).map(um => ({
+      id: um.id, progreso: um.progreso, nombre: um.mision?.nombre, meta: um.mision?.meta,
+    })))
     setLoading(false)
     setRefreshing(false)
   }
 
   useFocusEffect(useCallback(() => { cargar() }, []))
-
   function onRefresh() { setRefreshing(true); cargar(true) }
+
+  const pendientes = useMemo(() => items.filter(i => !hechos.has(i.key)), [items, hechos])
+  const total = items.length
+  const resueltos = hechos.size
+  const visibles = verTodo ? pendientes : pendientes.slice(0, 12)
+
+  // WhatsApp / llamada: cuenta como contacto (misión de interacción) y, si era
+  // el primer toque de un lead, deja la hora del primer contacto: es lo que
+  // mide la velocidad de respuesta.
+  function apuntarToque(it: Item, canal: 'whatsapp' | 'llamada') {
+    if (!it.clienteId || !userId) return
+    registrarContacto(userId, it.clienteId, canal).catch(() => {})
+    if (it.tipo === 'lead') {
+      supabase.from('clientes').update({ primer_contacto_at: new Date().toISOString() })
+        .eq('id', it.clienteId).is('primer_contacto_at', null).then(undefined, () => {})
+    }
+  }
+  function whatsapp(it: Item) {
+    apuntarToque(it, 'whatsapp')
+    const num = waNumero(it.telefono)
+    if (num) abrirChatWhatsApp(`https://wa.me/${num}`)
+  }
+  function llamar(it: Item) {
+    apuntarToque(it, 'llamada')
+    if (it.telefono) Linking.openURL(`tel:${it.telefono.replace(/[^\d+]/g, '')}`).catch(() => {})
+  }
+
+  // "✓ Listo": seguimiento registrado + próximo contacto. Si es una cita o
+  // recordatorio, además se completa.
+  async function terminar(it: Item, proximo: Date | null) {
+    setHechos(prev => new Set(prev).add(it.key))
+    setCerrando(null)
+    if (it.recordatorioId) {
+      supabase.from('recordatorios').update({ completado: true }).eq('id', it.recordatorioId).then(undefined, () => {})
+    }
+    if (!it.clienteId) return
+    if (proximo) {
+      await supabase.from('clientes').update({ proximo_contacto: proximo.toISOString() }).eq('id', it.clienteId)
+    }
+    if (userId) registrarSeguimiento(userId, it.clienteId).catch(() => {})
+  }
 
   const horaActual = new Date().getHours()
   const saludo = horaActual < 12 ? 'Buenos días' : horaActual < 19 ? 'Buenas tardes' : 'Buenas noches'
@@ -159,128 +233,98 @@ export default function MiDia() {
     </View>
   )
 
+  const pct = total ? Math.round((resueltos / total) * 100) : 100
+
   return (
     <ScrollView
       style={{ backgroundColor: c.bg }}
       contentContainerStyle={st.container}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={TEAL} />}
     >
-      {/* Lo que la alarma está reclamando. Va ARRIBA del saludo a propósito:
-          si el push dice "pospón el aviso desde la app", el botón tiene que ser
-          lo primero que se ve al abrirla, no algo que haya que buscar. */}
+      {/* Lo que la alarma está reclamando va primero: si el push dice
+          "pospón el aviso desde la app", el botón tiene que estar a la vista. */}
       <AlarmaPendientes />
 
-      {/* Header saludo */}
       <View style={[st.headerCard, { backgroundColor: TEAL }]}>
         <Text style={st.saludoSub}>
           {new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })}
         </Text>
-        <Text style={st.saludoTxt}>
-          {saludo}{nombreUsuario ? `, ${nombreUsuario}` : ''} 👋
+        <Text style={st.saludoTxt}>{saludo}{nombreUsuario ? `, ${nombreUsuario}` : ''} 👋</Text>
+        <Text style={st.headerMeta}>
+          {pendientes.length === 0
+            ? (total ? '¡Terminaste tu lista de hoy! 🎉' : 'No tienes pendientes. Buen momento para publicar.')
+            : `Tienes ${pendientes.length} ${pendientes.length === 1 ? 'pendiente' : 'pendientes'}. Empieza por arriba.`}
         </Text>
-      </View>
-
-      {/* Stats rápidos */}
-      <View style={st.statsRow}>
-        <View style={[st.statBox, { backgroundColor: c.card, borderColor: c.border }]}>
-          <Text style={[st.statNum, { color: TEAL }]}>{recordatorios.length}</Text>
-          <Text style={[st.statLbl, { color: c.textMute }]}>recordatorios{'\n'}hoy</Text>
-        </View>
-        <View style={[st.statBox, { backgroundColor: c.card, borderColor: c.border }]}>
-          <Text style={[st.statNum, { color: '#7c3aed' }]}>{dormidos.length}</Text>
-          <Text style={[st.statLbl, { color: c.textMute }]}>clientes{'\n'}sin contacto</Text>
-        </View>
-        <View style={[st.statBox, { backgroundColor: c.card, borderColor: c.border }]}>
-          <Text style={[st.statNum, { color: '#16a34a' }]}>{pubsHoy}</Text>
-          <Text style={[st.statLbl, { color: c.textMute }]}>publicaciones{'\n'}hoy</Text>
-        </View>
-        {!ocultarMisiones && (
-          <View style={[st.statBox, { backgroundColor: c.card, borderColor: c.border }]}>
-            <Text style={[st.statNum, { color: '#d97706' }]}>{misiones.length}</Text>
-            <Text style={[st.statLbl, { color: c.textMute }]}>misiones{'\n'}pendientes</Text>
-          </View>
+        {total > 0 && (
+          <>
+            <View style={st.barra}><View style={[st.barraFill, { width: `${pct}%` as any }]} /></View>
+            <Text style={st.barraTxt}>{resueltos} de {total} resueltos hoy</Text>
+          </>
         )}
       </View>
 
-      {/* Recordatorios de hoy */}
-      <View style={[st.section, { backgroundColor: c.card, borderColor: c.border }]}>
-        <View style={st.sectionHead}>
-          <Text style={[st.sectionTitle, { color: c.text }]}>⏰ Recordatorios de hoy</Text>
-          <TouchableOpacity onPress={() => router.push('/(prospectador)/tareas')}>
-            <Text style={st.verTodas}>Ver todos ›</Text>
-          </TouchableOpacity>
-        </View>
-        {recordatorios.length === 0 ? (
-          <Text style={[st.emptyTxt, { color: c.textMute }]}>Sin recordatorios para hoy. ¡Buen día!</Text>
-        ) : (
-          recordatorios.map(r => (
-            <TouchableOpacity
-              key={r.id}
-              style={st.recRow}
-              onPress={() => r.cliente_id && router.push(`/(prospectador)/detalle-cliente?id=${r.cliente_id}` as any)}
-              activeOpacity={r.cliente_id ? 0.8 : 1}
-            >
-              <View style={st.recHoraBadge}>
-                <Text style={st.recHora}>{formatHora(r.fecha_hora)}</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[st.recTitulo, { color: c.text }]} numberOfLines={1}>{r.titulo}</Text>
-                {r.clientes?.nombre && (
-                  <Text style={[st.recCliente, { color: c.textMute }]} numberOfLines={1}>
-                    👤 {r.clientes.nombre}
-                  </Text>
-                )}
-                {r.descripcion && (
-                  <Text style={[st.recDesc, { color: c.textMute }]} numberOfLines={1}>{r.descripcion}</Text>
-                )}
-              </View>
-              {r.cliente_id && <Text style={{ color: TEAL, fontSize: 18 }}>›</Text>}
-            </TouchableOpacity>
-          ))
-        )}
-      </View>
-
-      {/* Seguimiento programado hoy */}
-      {seguimientosHoy.length > 0 && (
-        <View style={[st.section, { backgroundColor: c.card, borderColor: c.border }]}>
-          <View style={st.sectionHead}>
-            <Text style={[st.sectionTitle, { color: c.text }]}>
-              📅 Seguimiento programado hoy ({seguimientosHoy.length})
-            </Text>
-            <TouchableOpacity onPress={() => router.push('/(prospectador)/crm')}>
-              <Text style={st.verTodas}>Ver CRM ›</Text>
-            </TouchableOpacity>
-          </View>
-          {seguimientosHoy.map(cl => {
-            const colorEstado = ESTADO_COLOR[cl.estado] ?? '#64748b'
-            const hora = new Date(cl.proximo_contacto)
-              .toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
-            return (
+      {/* La cola */}
+      <View style={{ paddingHorizontal: 12, paddingTop: 12, gap: 10 }}>
+        {visibles.map((it, idx) => {
+          const t = TIPO[it.tipo]
+          const primero = idx === 0
+          return (
+            <View key={it.key} style={[st.fila, { backgroundColor: c.card, borderColor: primero ? t.color : c.border, borderLeftColor: t.color },
+                                       primero && st.filaPrimera]}>
               <TouchableOpacity
-                key={cl.id}
-                style={st.dormidoRow}
-                onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${cl.id}` as any)}
+                style={st.filaTop}
                 activeOpacity={0.8}
+                disabled={!it.clienteId}
+                onPress={() => it.clienteId && router.push(`/(prospectador)/detalle-cliente?id=${it.clienteId}` as any)}
               >
-                <View style={[st.dormidoAvatar, { backgroundColor: colorEstado + '20' }]}>
-                  <Text style={[st.dormidoIniciales, { color: colorEstado }]}>
-                    {cl.nombre.charAt(0).toUpperCase()}
-                  </Text>
+                <View style={[st.avatar, { backgroundColor: t.color + '1f' }]}>
+                  <Text style={{ fontSize: 17 }}>{t.icono}</Text>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[st.dormidoNombre, { color: c.text }]} numberOfLines={1}>{cl.nombre}</Text>
-                  <Text style={[st.dormidoEstado, { color: colorEstado }]}>
-                    {ESTADO_LABEL[cl.estado] ?? cl.estado}
-                  </Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[st.etiqueta, { color: t.color }]}>{primero ? `AHORA · ${t.etiqueta.toUpperCase()}` : t.etiqueta}</Text>
+                  <Text style={[st.nombre, { color: c.text }]} numberOfLines={1}>{it.nombre}</Text>
+                  <Text style={[st.motivo, { color: c.textSub }]} numberOfLines={2}>{it.motivo}</Text>
                 </View>
-                <View style={[st.diasBadge, { backgroundColor: TEAL + '18' }]}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: TEAL }}>{hora}</Text>
-                </View>
+                {it.clienteId && <Ionicons name="chevron-forward" size={18} color={c.textMute} />}
               </TouchableOpacity>
-            )
-          })}
-        </View>
-      )}
+              <View style={st.botones}>
+                {it.telefono ? (
+                  <>
+                    <TouchableOpacity style={[st.btn, { backgroundColor: '#25a244' }]} onPress={() => whatsapp(it)}>
+                      <Ionicons name="logo-whatsapp" size={15} color="#fff" />
+                      <Text style={st.btnTxt}>WhatsApp</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[st.btn, { backgroundColor: '#2563eb' }]} onPress={() => llamar(it)}>
+                      <Ionicons name="call" size={14} color="#fff" />
+                      <Text style={st.btnTxt}>Llamar</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : null}
+                <TouchableOpacity style={[st.btn, st.btnListo, { borderColor: TEAL }]}
+                  onPress={() => (it.clienteId ? setCerrando(it) : terminar(it, null))}>
+                  <Ionicons name="checkmark" size={15} color={TEAL} />
+                  <Text style={[st.btnTxt, { color: TEAL }]}>Listo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )
+        })}
+
+        {pendientes.length > visibles.length && (
+          <TouchableOpacity onPress={() => setVerTodo(true)} style={st.verMas}>
+            <Text style={st.verMasTxt}>Ver los {pendientes.length - visibles.length} que siguen ▼</Text>
+          </TouchableOpacity>
+        )}
+
+        {pendientes.length === 0 && (
+          <View style={[st.vacio, { backgroundColor: c.card, borderColor: c.border }]}>
+            <Text style={{ fontSize: 34 }}>✅</Text>
+            <Text style={[st.vacioTxt, { color: c.textSub }]}>
+              {total ? 'Resolviste todo lo de hoy. ¡Así se hace!' : 'Nada pendiente por ahora.'}
+            </Text>
+          </View>
+        )}
+      </View>
 
       {/* Misiones pendientes (ocultas para asesor/gerente) */}
       {!ocultarMisiones && misiones.length > 0 && (
@@ -292,19 +336,12 @@ export default function MiDia() {
             </TouchableOpacity>
           </View>
           {misiones.map(m => {
-            const pct = Math.min(100, Math.round((m.progreso / Math.max(m.meta, 1)) * 100))
+            const p = Math.min(100, Math.round((m.progreso / Math.max(m.meta, 1)) * 100))
             return (
-              <TouchableOpacity
-                key={m.id}
-                style={st.misionRow}
-                onPress={() => router.push('/(prospectador)/misiones')}
-                activeOpacity={0.8}
-              >
+              <TouchableOpacity key={m.id} style={st.misionRow} onPress={() => router.push('/(prospectador)/misiones')} activeOpacity={0.8}>
                 <View style={{ flex: 1 }}>
                   <Text style={[st.misionNombre, { color: c.text }]} numberOfLines={1}>{m.nombre}</Text>
-                  <View style={st.progressBg}>
-                    <View style={[st.progressFill, { width: `${pct}%` as any }]} />
-                  </View>
+                  <View style={st.progressBg}><View style={[st.progressFill, { width: `${p}%` as any }]} /></View>
                 </View>
                 <Text style={[st.misionPct, { color: c.textMute }]}>{m.progreso}/{m.meta}</Text>
               </TouchableOpacity>
@@ -313,69 +350,27 @@ export default function MiDia() {
         </View>
       )}
 
-      {/* Clientes sin contacto */}
-      <View style={[st.section, { backgroundColor: c.card, borderColor: c.border }]}>
-        <View style={st.sectionHead}>
-          <Text style={[st.sectionTitle, { color: c.text }]}>
-            😴 Clientes sin contacto ({dormidos.length})
-          </Text>
-          <TouchableOpacity onPress={() => router.push('/(prospectador)/crm')}>
-            <Text style={st.verTodas}>Ver CRM ›</Text>
-          </TouchableOpacity>
-        </View>
-        {dormidos.length === 0 ? (
-          <Text style={[st.emptyTxt, { color: c.textMute }]}>
-            ¡Todos tus clientes tienen actividad reciente!
-          </Text>
-        ) : (
-          dormidos.map(cl => {
-            const dias = diasDesde(cl.updated_at)
-            const colorEstado = ESTADO_COLOR[cl.estado] ?? '#64748b'
-            return (
-              <TouchableOpacity
-                key={cl.id}
-                style={st.dormidoRow}
-                onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${cl.id}` as any)}
-                activeOpacity={0.8}
-              >
-                <View style={[st.dormidoAvatar, { backgroundColor: colorEstado + '20' }]}>
-                  <Text style={[st.dormidoIniciales, { color: colorEstado }]}>
-                    {cl.nombre.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[st.dormidoNombre, { color: c.text }]} numberOfLines={1}>{cl.nombre}</Text>
-                  <Text style={[st.dormidoEstado, { color: colorEstado }]}>
-                    {ESTADO_LABEL[cl.estado] ?? cl.estado}
-                  </Text>
-                </View>
-                <View style={[st.diasBadge, dias >= 14 && st.diasBadgeRojo]}>
-                  <Text style={[st.diasTxt, dias >= 14 && st.diasTxtRojo]}>{dias}d</Text>
-                </View>
-              </TouchableOpacity>
-            )
-          })
-        )}
-      </View>
-
       {/* Accesos rápidos */}
       <View style={st.quickRow}>
         {[
           { icon: '📤', label: 'Publicar', route: '/(prospectador)/propiedades' },
           { icon: '👥', label: 'Clientes', route: '/(prospectador)/crm' },
-          ...(ocultarMisiones ? [] : [{ icon: '⚡', label: 'Misiones', route: '/(prospectador)/misiones' }]),
-        ].map(item => (
-          <TouchableOpacity
-            key={item.route}
-            style={[st.quickBtn, { backgroundColor: c.card, borderColor: c.border }]}
-            onPress={() => router.push(item.route as any)}
-            activeOpacity={0.8}
-          >
-            <Text style={st.quickIcon}>{item.icon}</Text>
-            <Text style={[st.quickLabel, { color: c.textSub }]}>{item.label}</Text>
+          { icon: '⏰', label: 'Recordatorios', route: '/(prospectador)/tareas' },
+        ].map(q => (
+          <TouchableOpacity key={q.route} style={[st.quickBtn, { backgroundColor: c.card, borderColor: c.border }]}
+            onPress={() => router.push(q.route as any)} activeOpacity={0.8}>
+            <Text style={st.quickIcon}>{q.icon}</Text>
+            <Text style={[st.quickLabel, { color: c.textSub }]}>{q.label}</Text>
           </TouchableOpacity>
         ))}
       </View>
+
+      <ProximoContactoModal
+        visible={!!cerrando}
+        clienteNombre={cerrando?.nombre}
+        onElegir={(d) => cerrando ? terminar(cerrando, d) : undefined}
+        onCerrar={() => cerrando && terminar(cerrando, null)}
+      />
     </ScrollView>
   )
 }
@@ -384,56 +379,52 @@ const st = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   container: { paddingBottom: 40 },
 
-  headerCard: {
-    paddingHorizontal: 20, paddingTop: 20, paddingBottom: 22,
-  },
+  headerCard: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 20 },
   saludoSub: { fontSize: 12, color: 'rgba(255,255,255,0.65)', fontWeight: '500', textTransform: 'capitalize', marginBottom: 4 },
   saludoTxt: { fontSize: 22, fontWeight: '900', color: '#fff' },
+  headerMeta: { fontSize: 13.5, color: 'rgba(255,255,255,0.92)', fontWeight: '700', marginTop: 6 },
+  barra: { height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.25)', marginTop: 12, overflow: 'hidden' },
+  barraFill: { height: 8, borderRadius: 4, backgroundColor: '#4ade80' },
+  barraTxt: { fontSize: 11.5, color: 'rgba(255,255,255,0.8)', fontWeight: '600', marginTop: 5 },
 
-  statsRow: { flexDirection: 'row', padding: 12, gap: 8 },
-  statBox: {
-    flex: 1, borderRadius: 12, padding: 12, borderWidth: 1, alignItems: 'center',
-    ...Platform.select({ web: { boxShadow: '0 1px 3px rgba(0,0,0,0.06)' } as any }),
+  fila: {
+    borderRadius: 14, borderWidth: 1, borderLeftWidth: 4, padding: 12,
+    ...Platform.select({ web: { boxShadow: '0 1px 4px rgba(0,0,0,0.06)' } as any, default: { elevation: 1 } }),
   },
-  statNum: { fontSize: 24, fontWeight: '900', lineHeight: 30 },
-  statLbl: { fontSize: 10, fontWeight: '600', textAlign: 'center', marginTop: 3, lineHeight: 13 },
+  filaPrimera: {
+    borderWidth: 2, borderLeftWidth: 6,
+    ...Platform.select({ web: { boxShadow: '0 4px 16px rgba(0,0,0,0.12)' } as any, default: { elevation: 4 } }),
+  },
+  filaTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  avatar: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  etiqueta: { fontSize: 10.5, fontWeight: '900', letterSpacing: 0.4 },
+  nombre: { fontSize: 15, fontWeight: '800', marginTop: 1 },
+  motivo: { fontSize: 12.5, marginTop: 2 },
+  botones: { flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' },
+  btn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9 },
+  btnListo: { backgroundColor: 'transparent', borderWidth: 1.5, marginLeft: 'auto' },
+  btnTxt: { color: '#fff', fontWeight: '800', fontSize: 12.5 },
+  verMas: { alignSelf: 'center', padding: 10 },
+  verMasTxt: { color: TEAL, fontWeight: '800', fontSize: 13 },
+  vacio: { borderRadius: 14, borderWidth: 1, padding: 22, alignItems: 'center', gap: 8 },
+  vacioTxt: { fontSize: 14, fontWeight: '700', textAlign: 'center' },
 
   section: {
-    marginHorizontal: 12, marginBottom: 12, borderRadius: 14, borderWidth: 1, padding: 16,
+    marginHorizontal: 12, marginTop: 14, borderRadius: 14, borderWidth: 1, padding: 16,
     ...Platform.select({ web: { boxShadow: '0 1px 4px rgba(0,0,0,0.06)' } as any, default: { elevation: 1 } }),
   },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   sectionTitle: { fontSize: 14, fontWeight: '800' },
   verTodas: { fontSize: 12, color: TEAL, fontWeight: '700' },
-  emptyTxt: { fontSize: 13, textAlign: 'center', paddingVertical: 10 },
-
-  recRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 0.5, borderBottomColor: '#f1f5f9' },
-  recHoraBadge: { backgroundColor: TEAL + '15', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, minWidth: 50, alignItems: 'center' },
-  recHora: { fontSize: 12, fontWeight: '800', color: TEAL },
-  recTitulo: { fontSize: 13, fontWeight: '700' },
-  recCliente: { fontSize: 11, marginTop: 2 },
-  recDesc: { fontSize: 11, marginTop: 1, fontStyle: 'italic' },
-
   misionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   misionNombre: { fontSize: 13, fontWeight: '700', marginBottom: 6 },
   progressBg: { height: 6, backgroundColor: '#e2e8f0', borderRadius: 3, overflow: 'hidden' },
   progressFill: { height: 6, backgroundColor: '#f59e0b', borderRadius: 3 },
   misionPct: { fontSize: 12, fontWeight: '700', minWidth: 36, textAlign: 'right' },
 
-  dormidoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  dormidoAvatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  dormidoIniciales: { fontSize: 15, fontWeight: '800' },
-  dormidoNombre: { fontSize: 13, fontWeight: '700' },
-  dormidoEstado: { fontSize: 11, fontWeight: '600', marginTop: 2 },
-  diasBadge: { backgroundColor: '#fef9c3', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
-  diasBadgeRojo: { backgroundColor: '#fef2f2' },
-  diasTxt: { fontSize: 12, fontWeight: '900', color: '#92400e' },
-  diasTxtRojo: { color: '#b91c1c' },
-
-  quickRow: { flexDirection: 'row', gap: 10, marginHorizontal: 12, marginBottom: 12 },
+  quickRow: { flexDirection: 'row', gap: 10, marginHorizontal: 12, marginTop: 14, marginBottom: 12 },
   quickBtn: {
-    flex: 1, alignItems: 'center', borderRadius: 12, borderWidth: 1,
-    paddingVertical: 14, gap: 6,
+    flex: 1, alignItems: 'center', borderRadius: 12, borderWidth: 1, paddingVertical: 14, gap: 6,
     ...Platform.select({ web: { boxShadow: '0 1px 3px rgba(0,0,0,0.06)' } as any }),
   },
   quickIcon: { fontSize: 24 },

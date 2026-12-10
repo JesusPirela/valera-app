@@ -31,6 +31,7 @@ import { Tooltip } from '../../components/Tooltip'
 export { ErrorBoundary } from '../../components/PantallaError'
 import { parseZonasGuardadas } from '../../lib/zonas-interes'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import ProximoContactoModal from '../../components/ProximoContactoModal'
 
 type Cliente = {
   id: string
@@ -897,6 +898,9 @@ export default function CRM() {
   const [textoModal, setTextoModal] = useState<{ id: string; col: string; nombre: string } | null>(null)
   const [editValue, setEditValue] = useState('')
   const [savingCell, setSavingCell] = useState(false)
+  // Tras cambiar el estado: "¿cuándo lo vuelves a contactar?" (76% de los
+  // clientes activos no tenía próximo contacto y se perdían).
+  const [pedirProximo, setPedirProximo] = useState<{ id: string; nombre: string } | null>(null)
   // Confirmación visible tras guardar una celda: 'ok' (guardado) o 'pendiente'
   // (no llegó al servidor, quedó en cola y se reintenta solo).
   const [savedToast, setSavedToast] = useState<'ok' | 'pendiente' | null>(null)
@@ -1424,6 +1428,10 @@ export default function CRM() {
             const msg = '✅ Solicitud de apartado enviada. El equipo lo revisará y confirmará pronto.'
             Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Solicitud enviada', msg)
           }
+        }
+        // Si sigue activo, que no se quede sin siguiente paso.
+        if (value && !['compro', 'compro_externo', 'descartado'].includes(value)) {
+          setPedirProximo({ id, nombre: clientePrev?.nombre ?? '' })
         }
       }
       // Editar cualquier dato de un cliente ya existente ES dar seguimiento.
@@ -2096,6 +2104,16 @@ export default function CRM() {
   return (
     <>
       <OfflineBanner />
+      <ProximoContactoModal
+        visible={!!pedirProximo}
+        clienteNombre={pedirProximo?.nombre}
+        onCerrar={() => setPedirProximo(null)}
+        onElegir={async (d) => {
+          const p = pedirProximo
+          setPedirProximo(null)
+          if (p) await guardarCelda(p.id, 'fecha', d.toISOString())
+        }}
+      />
       <View style={[s.container, { backgroundColor: c.bg }]}>
         {savedToast && (
           <View style={[s.savedToast, savedToast === 'ok' ? s.savedToastOk : s.savedToastPend]} pointerEvents="none">
