@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { quitarInventado } from './sin-inventar.ts'
 
 const CORS = {
@@ -147,6 +148,11 @@ const PLANTILLAS = [
 ]
 
 serve(async (req) => {
+  // Gasta IA pagada: solo gente de la app. (auditoría 9/dic/2026)
+  if (req.method !== 'OPTIONS') {
+    const q = await quienLlama(req)
+    if (!q) return noAutorizado(CORS)
+  }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
   try {

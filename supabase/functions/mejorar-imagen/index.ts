@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const corsHeaders = {
@@ -48,6 +49,11 @@ async function porWsrv(url: string, w: number, h: number, fit: string): Promise<
 }
 
 serve(async (req) => {
+  // Gasta IA pagada: solo gente de la app. (auditoría 9/dic/2026)
+  if (req.method !== 'OPTIONS') {
+    const q = await quienLlama(req)
+    if (!q) return noAutorizado(corsHeaders)
+  }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })

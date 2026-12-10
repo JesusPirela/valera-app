@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const CORS = {
@@ -1006,6 +1007,12 @@ async function llamarGemini(
 }
 
 serve(async (req) => {
+  // Chat de IA de admins: consulta datos internos con la llave de servicio. Respondía sin sesión. (auditoría 9/dic/2026)
+  if (req.method !== 'OPTIONS') {
+    const q = await quienLlama(req)
+    if (!q) return noAutorizado(CORS)
+    if (!(q.servidor || q.role === 'admin' || q.role === 'supervisor')) return noAutorizado(CORS, 403)
+  }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
   try {

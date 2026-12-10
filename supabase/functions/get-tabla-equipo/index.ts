@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -97,6 +98,11 @@ function findHeaderRow(filas: string[][], maxLook = 4): number {
 }
 
 serve(async (req) => {
+  // Tabla de desarrollos y precios del equipo. Respondía sin sesión. (auditoría 9/dic/2026)
+  if (req.method !== 'OPTIONS') {
+    const q = await quienLlama(req)
+    if (!q) return noAutorizado(corsHeaders)
+  }
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
