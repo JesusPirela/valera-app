@@ -10,6 +10,23 @@
 
 ---
 
+## Estado al 9/dic/2026 (noche)
+
+| # | Qué | Estado |
+|---|---|---|
+| 1 | iOS / EAS | ✅ `eas.json` fijo en Xcode 26.2 (`latest` ya era Xcode 27). Falta: subir a SDK 54+ |
+| 3 | Mi día + próximo contacto | ✅ Cola por urgencia + "¿cuándo lo vuelves a contactar?" en Mi día y en el CRM |
+| 4 | Revisión de la base en CI | ✅ `scripts/revisar-esquema.mjs` en deploy.yml. ⏳ Falta el secreto `SCHEMA_CHECK_KEY` en GitHub |
+| 5 | Alertas de coincidencia | ✅ `alertas-match-clientes` cada 10 min, solo de 8 a 21 h |
+| 8 | Calificación de propiedades | ✅ 0-100, solo admin/supervisor, con filtro y orden "Arreglar primero" |
+| — | Notificaciones | ✅ Secciones, tarjetas con foto y botones, resumen 2 veces al día, bajadas de precio solo a quien publicó |
+| — | Seguridad | ✅ Edge functions cerradas. ⏳ Migración `20261209c_seguridad` sin aplicar (ver memoria project_auditoria_seguridad) |
+| — | Vinte | ⏳ `20261126b_clientes_vinte.sql` nunca se aplicó: la tabla Vinte de Citas de venta está rota |
+| — | valera-ai | ⚠️ Consulta 10 columnas que no existen (lo encontró la revisión de esquema) |
+| 9, 10 | University, cadencias | Pendientes por decisión del usuario |
+
+---
+
 ## 0. Cómo se armó y qué tan confiable es
 
 - **Lo interno está medido** con SQL sobre producción (`clientes`, `leads_campania`,
