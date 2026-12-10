@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
+import { proveedores, llamarProveedor } from '../_shared/ia.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const CORS = {
@@ -25,9 +26,81 @@ Pautas:
 - Si no tienes datos suficientes, dilo claramente
 - Si el usuario envía una imagen de una propiedad: (1) identifica visualmente tipo (casa/departamento/terreno), número de recámaras si son visibles, estilo (moderno/clásico/minimalista), color de fachada, y cualquier texto visible en la imagen (nombre de fraccionamiento, calle, señales). (2) Llama buscar_propiedades usando SOLO parámetros estructurados: tipo, recamaras_min, zona (si hay texto visible que indique zona o fraccionamiento). NO uses el campo "descripcion" para buscar por imagen — ese campo hace búsqueda literal de texto y no funciona para comparar imágenes. (3) Muestra los candidatos encontrados con sus datos y pide al usuario que confirme cuál es
 - Cuando uses generar_mensajes_equipo: presenta cada prospectador con su nombre, publicaciones del día y el campo "mensaje" exactamente como viene en el resultado — no lo reescribas ni parafrasees. Ese mensaje ya tiene el tono y el objetivo de 20 publicaciones correctamente calculado
-- Hoy es ${getHoyMX()}`
+- Hoy es ${getHoyMX()}
+- Para "¿cómo va [persona]?" o "resumen de [persona]" usa resumen_prospectador.
+- Para cualquier otra pregunta de datos que no cubra una herramienta específica, usa consulta_sql. Puedes hacer varias consultas seguidas. Si una consulta falla, lee el error, corrígela y vuelve a intentar.
+- Si piden una gráfica (o un "cómo ha ido" en el tiempo), usa crear_grafica. Después de la gráfica, explica en 2-4 líneas lo que se ve.
+- Fechas: se guardan en UTC; para "hoy", "este mes", etc. usa la hora de México: (columna at time zone 'America/Mexico_City'). El mes actual es date_trunc('month', now() at time zone 'America/Mexico_City').
+- Nunca inventes cifras: si la consulta no trae datos, dilo.
+- Si la pregunta pide un PERIODO (hoy, esta semana, este mes, noviembre…) y la herramienta que ibas a usar no filtra por ese periodo, NO la uses: escribe una consulta_sql con el filtro de fechas. Nunca presentes un total histórico como si fuera del periodo.
+- Formato: el chat muestra **negritas**, títulos con # y listas con - . NO uses tablas (|---|): usa listas numeradas.
+
+GUÍA DE DATOS (tablas principales; todas en el esquema public):
+- profiles(id, nombre, role, activo, bloque_id, last_seen, created_at). role: admin, supervisor, gerente, asesor, prospectador_plus, prospectador, nuevo, aliado_admin, aliado_agente. Las personas del equipo son profiles; busca por nombre con ILIKE.
+- clientes(id, nombre, telefono, estado, responsable_id→profiles.id, fuente_lead, tipo_operacion [venta|renta|captacion], presupuesto (TEXTO libre), zona_busqueda (texto), nivel_interes, proximo_contacto, primer_contacto_at, es_lead_campania, created_at, updated_at, eliminado_at). Activos: eliminado_at IS NULL. estado: por_perfilar, primer_contacto, no_contesta, cita_por_agendar, cita_a_futuro, cita_agendada, seguimiento_cierre, compro, compro_externo, descartado.
+- propiedades(id, codigo 'VR-####', titulo, precio, operacion [venta|renta], tipo [casa|departamento|local|terreno], estado [disponible|vendida|rentada|borrador], recamaras, banos, m2, m2_terreno, zona (es el ESTADO del país, no la colonia: la colonia está en titulo/direccion), direccion, es_inventario, es_constructora, nombre_constructora, destacada, exclusiva, created_by→profiles.id, created_at).
+- publicacion_log(propiedad_id, user_id, created_at): una fila cada vez que alguien PUBLICA una propiedad (Marketplace). Es la fuente para "publicaciones".
+- propiedad_publicacion(propiedad_id, user_id, fecha_publicacion, veces_publicada).
+- seguimientos_dia(user_id, cliente_id, fecha): seguimientos dados (uno por cliente por día).
+- interacciones(cliente_id, user_id, tipo, descripcion, created_at): llamadas, mensajes, notas.
+- recordatorios(user_id, cliente_id, titulo, fecha_hora, completado).
+- citas_coordinacion(cliente_id, prospectador_id→profiles.id, asesor_id, propiedad_id, estado, fecha_cita, resultado).
+- citas_venta(cliente_nombre, prospecto (NOMBRE en texto), coordino, atendio, fecha_cita, estado_seguimiento, interesado_en, zona_interesada, fecha_apartado).
+- cierres(cliente_nombre, prospecto, atendio, etapa, comision, fecha_escrituracion, tipo_operacion, created_at).
+- campanias(id, nombre, estado, asignado_a→profiles.id); leads_campania(campania_id, nombre, telefono, cliente_id, lead_created_at, estado).
+- xp_transactions / coin_transactions(user_id, cantidad, concepto, created_at); user_stats(id=profiles.id, xp, valera_coins…).
+- user_sessions(user_id, inicio, fin): tiempo en la app.
+Para otras tablas, usa ver_columnas.`
 
 const HERRAMIENTAS = [
+  // ── Herramientas "libres" (10/dic/2026) ───────────────────────────────
+  {
+    name: 'resumen_prospectador',
+    description: 'Resumen COMPLETO de un mes de un prospectador o asesor: publicaciones, clientes nuevos, seguimientos, interacciones, citas, compras, XP, horas en la app, comparación con el mes anterior y su lugar en el equipo. Además dibuja una gráfica de sus publicaciones por día. Úsala para "¿cómo va X este mes?", "resumen de X", "dame el mes de X".',
+    parameters: {
+      type: 'object',
+      properties: {
+        nombre: { type: 'string', description: 'Nombre completo o parcial de la persona' },
+        mes: { type: 'string', description: 'Mes en formato AAAA-MM. Si no lo dicen, el mes actual' },
+      },
+      required: ['nombre'],
+    },
+  },
+  {
+    name: 'consulta_sql',
+    description: 'Consulta LIBRE a la base de datos con un SELECT de PostgreSQL (solo lectura, máx. 500 filas). Úsala para cualquier pregunta sobre datos que las demás herramientas no cubran. Revisa la GUÍA DE DATOS; si dudas de una columna, usa ver_columnas antes.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sql: { type: 'string', description: 'Una sola consulta SELECT (o WITH … SELECT). Sin punto y coma ni comillas dobles.' },
+        para_que: { type: 'string', description: 'Qué quieres averiguar con esta consulta, en una frase' },
+      },
+      required: ['sql'],
+    },
+  },
+  {
+    name: 'ver_columnas',
+    description: 'Devuelve las columnas (y su tipo) de una tabla, para escribir bien una consulta_sql.',
+    parameters: {
+      type: 'object',
+      properties: { tabla: { type: 'string', description: 'Nombre de la tabla, p. ej. clientes' } },
+      required: ['tabla'],
+    },
+  },
+  {
+    name: 'crear_grafica',
+    description: 'Dibuja una gráfica en el chat. Se le da un SELECT que devuelva las columnas "etiqueta" (texto o fecha) y "valor" (número); opcionalmente "serie" para varias líneas o grupos de barras. Úsala SIEMPRE que pidan una gráfica, o cuando una comparación se entienda mejor viéndola.',
+    parameters: {
+      type: 'object',
+      properties: {
+        tipo: { type: 'string', enum: ['barras', 'lineas', 'pastel'], description: 'barras para comparar, lineas para evolución en el tiempo, pastel para proporciones de pocas categorías' },
+        titulo: { type: 'string', description: 'Título corto de la gráfica' },
+        sql: { type: 'string', description: 'SELECT que devuelve etiqueta, valor [, serie], ya ordenado' },
+        formato: { type: 'string', enum: ['numero', 'dinero', 'porcentaje'], description: 'Cómo mostrar los valores. Default numero' },
+      },
+      required: ['tipo', 'titulo', 'sql'],
+    },
+  },
   {
     name: 'consultar_actividad_equipo',
     description: 'Obtiene la actividad del equipo: publicaciones, clientes nuevos, seguimientos e interacciones por prospectador. Ideal para ver quién trabajó más, quién estuvo inactivo, o el resumen del equipo en un período.',
@@ -79,11 +152,12 @@ const HERRAMIENTAS = [
   },
   {
     name: 'consultar_pipeline_crm',
-    description: 'Resumen del CRM: total de clientes, distribución por etapa/interés y top prospectadores con más clientes.',
+    description: 'Clientes del CRM: cuántos hay en cada estado y quién tiene más. Sin "periodo" es TODA LA HISTORIA. Con periodo cuenta solo los clientes REGISTRADOS en ese periodo (para "¿quién registró más clientes este mes / esta semana / hoy?").',
     parameters: {
       type: 'object',
       properties: {
         limite: { type: 'integer', description: 'Cuántos prospectadores mostrar en el ranking. Default 10' },
+        periodo: { type: 'string', enum: ['hoy', 'semana', 'mes', 'mes_anterior'], description: 'Opcional. hoy, semana (últimos 7 días), mes (el mes en curso) o mes_anterior' },
       },
     },
   },
@@ -240,6 +314,21 @@ function generarMensajeWhatsApp(
 
 // Construye un mapa userId → nombre desde profiles.nombre
 // (crear-prospectador siempre guarda el nombre ahí al crear el usuario).
+// La base entrega máximo 1000 filas por consulta: con .limit(5000) se
+// contaban 1000 y la IA daba cifras falsas ("1000 propiedades" de ~3,000).
+// paginado() pide en bloques hasta traer todo. hacer() debe armar la consulta
+// desde cero cada vez (los builders de supabase-js no se reusan).
+async function paginado(hacer: () => any, tope = 50000): Promise<{ data: any[] }> {
+  const data: any[] = []
+  for (let desde = 0; desde < tope; desde += 1000) {
+    const { data: bloque, error } = await hacer().range(desde, desde + 999)
+    if (error) break
+    data.push(...(bloque ?? []))
+    if (!bloque || bloque.length < 1000) break
+  }
+  return { data }
+}
+
 async function buildNombresMap(supabase: ReturnType<typeof createClient>): Promise<Map<string, string>> {
   const { data } = await supabase
     .from('profiles')
@@ -292,10 +381,12 @@ async function ejecutarHerramienta(
     }
 
     if (nombre === 'consultar_inventario') {
-      let query = supabase.from('propiedades').select('tipo, operacion, publicada')
-      if (args.zona) query = query.ilike('zona', `%${args.zona}%`)
-      if (args.tipo) query = query.eq('tipo', args.tipo)
-      const { data } = await query.limit(5000)
+      const { data } = await paginado(() => {
+        let query = supabase.from('propiedades').select('tipo, operacion, estado').order('id')
+        if (args.zona) query = query.ilike('zona', `%${args.zona}%`)
+        if (args.tipo) query = query.eq('tipo', args.tipo)
+        return query
+      })
       if (!data?.length) return { total: 0, mensaje: 'No se encontraron propiedades' }
 
       const por_tipo: Record<string, number> = {}
@@ -304,7 +395,7 @@ async function ejecutarHerramienta(
       for (const p of data) {
         por_tipo[p.tipo] = (por_tipo[p.tipo] || 0) + 1
         por_operacion[p.operacion] = (por_operacion[p.operacion] || 0) + 1
-        if (p.publicada) publicadas++
+        if (p.estado === 'disponible') publicadas++
       }
 
       return { total: data.length, publicadas, sin_publicar: data.length - publicadas, por_tipo, por_operacion }
@@ -350,17 +441,29 @@ async function ejecutarHerramienta(
 
     if (nombre === 'consultar_pipeline_crm') {
       const limite = args.limite ?? 10
+      // Periodo por fecha de REGISTRO, en hora de México (UTC-6 fijo).
+      let desde: string | null = null, hasta: string | null = null
+      if (args.periodo) {
+        const mx = new Date(Date.now() - 6 * 3600_000)
+        const y = mx.getUTCFullYear(), m = mx.getUTCMonth(), d = mx.getUTCDate()
+        const mxUtc = (yy: number, mo: number, dd: number) => new Date(Date.UTC(yy, mo, dd, 6)).toISOString()
+        if (args.periodo === 'hoy') desde = mxUtc(y, m, d)
+        else if (args.periodo === 'semana') desde = new Date(Date.now() - 7 * 86400_000).toISOString()
+        else if (args.periodo === 'mes') desde = mxUtc(y, m, 1)
+        else if (args.periodo === 'mes_anterior') { desde = mxUtc(y, m - 1, 1); hasta = mxUtc(y, m, 1) }
+      }
+      const filtro = (q: any) => { if (desde) q = q.gte('created_at', desde); if (hasta) q = q.lt('created_at', hasta); return q }
 
       const [totalRes, etapaRes, porUserRes, nombresMap] = await Promise.all([
-        supabase.from('clientes').select('*', { count: 'exact', head: true }),
-        supabase.from('clientes').select('interes').limit(5000),
-        supabase.from('clientes').select('responsable_id').limit(5000),
+        filtro(supabase.from('clientes').select('*', { count: 'exact', head: true }).is('eliminado_at', null)),
+        paginado(() => filtro(supabase.from('clientes').select('estado').is('eliminado_at', null).order('id'))),
+        paginado(() => filtro(supabase.from('clientes').select('responsable_id').is('eliminado_at', null).order('id'))),
         buildNombresMap(supabase),
       ])
 
       const por_etapa: Record<string, number> = {}
       for (const c of etapaRes.data ?? []) {
-        const e = (c.interes || 'Sin clasificar').toString()
+        const e = (c.estado || 'Sin clasificar').toString()
         por_etapa[e] = (por_etapa[e] || 0) + 1
       }
 
@@ -369,12 +472,16 @@ async function ejecutarHerramienta(
         conteoPorId[c.responsable_id] = (conteoPorId[c.responsable_id] || 0) + 1
       }
 
+      // Nombres de TODOS (asesores y gerentes también tienen clientes); el
+      // mapa del "equipo" solo trae prospectadores y supervisores.
+      const { data: perfilesTodos } = await supabase.from('profiles').select('id, nombre').limit(1000)
+      const todos = new Map<string, string>(((perfilesTodos ?? []) as any[]).map(p => [p.id, p.nombre]))
       const ranking = Object.entries(conteoPorId)
         .sort(([, a], [, b]) => b - a)
         .slice(0, limite)
-        .map(([uid, total]) => ({ nombre: nombresMap.get(uid) ?? uid, clientes: total }))
+        .map(([uid, total]) => ({ nombre: nombresMap.get(uid) ?? todos.get(uid) ?? '(sin nombre)', clientes: total }))
 
-      return { total_clientes: totalRes.count ?? 0, por_etapa, top_prospectadores: ranking }
+      return { periodo: args.periodo ?? 'toda la historia', total_clientes: totalRes.count ?? 0, por_etapa, top_prospectadores: ranking }
     }
 
     if (nombre === 'consultar_ranking_publicaciones') {
@@ -384,10 +491,9 @@ async function ejecutarHerramienta(
       inicio.setDate(inicio.getDate() - dias)
 
       const [pubsRes, nombresMap] = await Promise.all([
-        supabase.from('propiedad_publicacion').select('user_id')
+        paginado(() => supabase.from('propiedad_publicacion').select('user_id')
           .eq('publicada', true)
-          .gte('fecha_publicacion', inicio.toISOString())
-          .limit(5000),
+          .gte('fecha_publicacion', inicio.toISOString()).order('id')),
         buildNombresMap(supabase),
       ])
 
@@ -498,7 +604,7 @@ async function ejecutarHerramienta(
       if (tipo === 'coordinacion' || tipo === 'ambas') {
         const { data: citas } = await supabase
           .from('citas_coordinacion')
-          .select('user_id, fecha_cita, estado')
+          .select('user_id:prospectador_id, fecha_cita, estado')
           .gte('fecha_cita', inicio.toISOString())
           .order('fecha_cita', { ascending: false })
           .limit(200)
@@ -520,7 +626,7 @@ async function ejecutarHerramienta(
       if (tipo === 'venta' || tipo === 'ambas') {
         const { data: ventas } = await supabase
           .from('citas_venta')
-          .select('user_id, fecha_cita, estado, tipo_operacion')
+          .select('user_id:prospecto, fecha_cita, estado:estado_seguimiento')
           .gte('fecha_cita', inicio.toISOString())
           .order('fecha_cita', { ascending: false })
           .limit(200)
@@ -603,7 +709,7 @@ async function ejecutarHerramienta(
       const [cursosRes, progresoRes, certRes] = await Promise.all([
         supabase.from('vu_cursos').select('id, titulo, nivel, publicado').eq('publicado', true),
         supabase.from('vu_progreso').select('user_id, completada_at').not('completada_at', 'is', null),
-        supabase.from('vu_certificados').select('user_id').limit(5000),
+        paginado(() => supabase.from('vu_certificados').select('user_id')),
       ])
 
       const leccionesCompletadasPorUser: Record<string, number> = {}
@@ -640,11 +746,10 @@ async function ejecutarHerramienta(
 
       const nombresMap = await buildNombresMap(supabase)
 
-      const { data: sesiones } = await supabase
+      const { data: sesiones } = await paginado(() => supabase
         .from('user_sessions')
         .select('user_id, inicio, fin')
-        .gte('inicio', inicio.toISOString())
-        .limit(5000)
+        .gte('inicio', inicio.toISOString()).order('id'))
 
       if (!sesiones?.length) {
         return { mensaje: 'No hay datos de sesiones en este período', periodo_dias: dias }
@@ -680,24 +785,23 @@ async function ejecutarHerramienta(
     if (nombre === 'consultar_campanias') {
       const { data: campanias } = await supabase
         .from('campanias')
-        .select('id, nombre, activa, created_at')
+        .select('id, nombre, estado, asignado_a, created_at')
         .order('created_at', { ascending: false })
         .limit(50)
 
       if (!campanias?.length) return { mensaje: 'No hay campañas registradas' }
 
       const ids = campanias.map((c: any) => c.id)
-      const { data: leads } = await supabase
+      const { data: leads } = await paginado(() => supabase
         .from('leads_campania')
-        .select('campania_id, asignado')
-        .in('campania_id', ids)
-        .limit(10000)
+        .select('campania_id, cliente_id')
+        .in('campania_id', ids).order('id'))
 
       const conteo: Record<string, { total: number; asignados: number; pendientes: number }> = {}
       for (const l of leads ?? []) {
         if (!conteo[l.campania_id]) conteo[l.campania_id] = { total: 0, asignados: 0, pendientes: 0 }
         conteo[l.campania_id].total++
-        if (l.asignado) conteo[l.campania_id].asignados++
+        if (l.cliente_id) conteo[l.campania_id].asignados++
         else conteo[l.campania_id].pendientes++
       }
 
@@ -705,7 +809,8 @@ async function ejecutarHerramienta(
         total_campanias: campanias.length,
         campanias: campanias.map((c: any) => ({
           nombre: c.nombre,
-          activa: c.activa,
+          estado: c.estado,
+          asignada: !!c.asignado_a,
           ...conteo[c.id] ?? { total: 0, asignados: 0, pendientes: 0 },
         })),
       }
@@ -719,10 +824,10 @@ async function ejecutarHerramienta(
 
       const { data: vencidos } = await supabase
         .from('recordatorios')
-        .select('user_id, cliente_id, fecha, descripcion, completado')
+        .select('user_id, cliente_id, fecha:fecha_hora, descripcion, completado')
         .eq('completado', false)
-        .lt('fecha', ahoraMX)
-        .order('fecha', { ascending: true })
+        .lt('fecha_hora', ahoraMX)
+        .order('fecha_hora', { ascending: true })
         .limit(limite)
 
       const porUser: Record<string, { nombre: string; vencidos: number }> = {}
@@ -771,7 +876,7 @@ async function ejecutarHerramienta(
         supabase.from('profiles').select('id, telefono').in('role', ['prospectador', 'prospectador_plus', 'supervisor', 'nuevo']),
         supabase.from('propiedad_publicacion').select('user_id').eq('publicada', true).gte('fecha_publicacion', hoyISO),
         supabase.from('clientes').select('responsable_id').gte('created_at', hoyISO),
-        supabase.from('citas_coordinacion').select('user_id').gte('created_at', hoyISO),
+        supabase.from('citas_coordinacion').select('user_id:prospectador_id').gte('created_at', hoyISO),
         supabase.from('seguimientos_dia').select('user_id').gte('created_at', hoyISO),
         supabase.from('interacciones').select('user_id').gte('created_at', hoyISO),
       ])
@@ -860,19 +965,20 @@ async function ejecutarHerramienta(
     }
 
     if (nombre === 'consultar_comparativa_zonas') {
-      let query = supabase
-        .from('propiedades')
-        .select('zona, precio, operacion, tipo')
-        .eq('estado', 'disponible')
-        .eq('es_inventario', false)
-        .not('zona', 'is', null)
-        .not('precio', 'is', null)
-        .gt('precio', 0)
-
-      if (args.operacion) query = query.eq('operacion', args.operacion)
-      if (args.tipo) query = query.eq('tipo', args.tipo)
-
-      const { data } = await query.limit(5000)
+      const { data } = await paginado(() => {
+        let query = supabase
+          .from('propiedades')
+          .select('zona, precio, operacion, tipo')
+          .eq('estado', 'disponible')
+          .eq('es_inventario', false)
+          .not('zona', 'is', null)
+          .not('precio', 'is', null)
+          .gt('precio', 0)
+          .order('id')
+        if (args.operacion) query = query.eq('operacion', args.operacion)
+        if (args.tipo) query = query.eq('tipo', args.tipo)
+        return query
+      })
 
       const zonaMap: Record<string, { total: number; precios: number[] }> = {}
       for (const p of data ?? []) {
@@ -974,37 +1080,184 @@ async function ejecutarHerramienta(
   }
 }
 
-const MODELOS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash']
+// ── Proveedores de IA: ver supabase/functions/_shared/ia.ts ─────────────────
 
-async function llamarGemini(
-  apiKey: string,
-  model: string,
-  contents: unknown[],
-  contexto?: string,
-): Promise<{ ok: boolean; json?: any; err?: string; retryAfter?: number }> {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: contexto ? `${SYSTEM_PROMPT}\n\n---\nCONTEXTO ADICIONAL PARA ESTA CONSULTA:\n${contexto}` : SYSTEM_PROMPT }] },
-        contents,
-        tools: [{ function_declarations: HERRAMIENTAS }],
-        tool_config: { function_calling_config: { mode: 'AUTO' } },
-        generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
-      }),
-    },
-  )
-  const json = await res.json()
-  if (!res.ok) {
-    const errMsg = json?.error?.message ?? `HTTP ${res.status}`
-    const match = errMsg.match(/Please retry in ([\d.]+)s/)
-    const retryAfter = match ? Math.ceil(parseFloat(match[1])) : undefined
-    return { ok: false, err: errMsg, retryAfter }
-  }
-  return { ok: true, json }
+const TOOLS_OPENAI = HERRAMIENTAS.map(h => ({ type: 'function', function: h }))
+
+// ── Herramientas libres ─────────────────────────────────────────────────────
+
+type Grafica = {
+  tipo: 'barras' | 'lineas' | 'pastel'
+  titulo: string
+  formato: 'numero' | 'dinero' | 'porcentaje'
+  puntos: { etiqueta: string; valor: number; serie?: string }[]
 }
+
+async function correrSQL(supabase: ReturnType<typeof createClient>, sql: string): Promise<{ filas?: any[]; error?: string }> {
+  const { data, error } = await supabase.rpc('ia_consulta', { p_sql: sql })
+  if (error) {
+    if (/ia_consulta/.test(error.message) && /(not find|does not exist|no existe)/i.test(error.message)) {
+      return { error: 'La consulta libre todavía no está activada en la base (falta aplicar la migración 20261210_valera_ia_libre).' }
+    }
+    return { error: error.message }
+  }
+  return { filas: (data ?? []) as any[] }
+}
+
+function etiquetaDe(v: unknown): string {
+  if (v == null) return '—'
+  const s = String(v)
+  // Fechas ISO → "8 dic"
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const d = new Date(s.length === 10 ? s + 'T12:00:00' : s)
+    if (!isNaN(+d)) return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
+  }
+  return s.slice(0, 40)
+}
+
+function rangoMes(mes?: string): { inicio: Date; fin: Date; etiqueta: string; anterior: { inicio: Date; fin: Date } } {
+  const hoy = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }))
+  let y = hoy.getFullYear(), m = hoy.getMonth()
+  const mm = (mes ?? '').match(/^(\d{4})-(\d{1,2})$/)
+  if (mm) { y = +mm[1]; m = +mm[2] - 1 }
+  // Medianoche de México = 06:00 UTC (UTC-6 fijo desde 2022).
+  const ini = (yy: number, mo: number) => new Date(Date.UTC(yy, mo, 1, 6, 0, 0))
+  return {
+    inicio: ini(y, m), fin: ini(y, m + 1),
+    etiqueta: new Date(Date.UTC(y, m, 15)).toLocaleDateString('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    anterior: { inicio: ini(y, m - 1), fin: ini(y, m) },
+  }
+}
+
+async function contar(q: any): Promise<number> {
+  const { count } = await q
+  return count ?? 0
+}
+
+async function resumenProspectador(
+  supabase: ReturnType<typeof createClient>, args: any, graficas: Grafica[],
+): Promise<unknown> {
+  const nombre = String(args.nombre ?? '').trim()
+  if (!nombre) return { error: 'Falta el nombre' }
+  // Sin acentos y por PALABRA: "martin" debe encontrar a "Martín Ballesteros",
+  // no a "Mixi Martínez" (pasó en la primera prueba).
+  const sinAcento = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+  const buscado = sinAcento(nombre)
+  const { data: perfiles } = await supabase.from('profiles').select('id, nombre, role, activo').limit(1000)
+  const todos = ((perfiles ?? []) as any[]).filter(c => c.nombre)
+  const palabras = buscado.split(/s+/)
+  const porPalabra = todos.filter(c => { const ws = sinAcento(c.nombre).split(/s+/); return palabras.every(w => ws.includes(w)) })
+  const exacto = todos.filter(c => sinAcento(c.nombre) === buscado)
+  const parcial = todos.filter(c => sinAcento(c.nombre).includes(buscado))
+  const candidatos = exacto.length ? exacto : porPalabra.length ? porPalabra : parcial
+  if (!candidatos.length) return { error: `No encontré a nadie que se llame "${nombre}"` }
+  if (candidatos.length > 1) {
+    const activos = candidatos.filter(c => c.activo !== false)
+    if (activos.length !== 1) return { varios: candidatos.slice(0, 8).map(c => c.nombre), pregunta: '¿A cuál de estas personas te refieres?' }
+    candidatos.splice(0, candidatos.length, activos[0])
+  }
+  const p: any = candidatos[0]
+  const r = rangoMes(args.mes)
+  const I = r.inicio.toISOString(), F = r.fin.toISOString()
+  const IA = r.anterior.inicio.toISOString(), FA = r.anterior.fin.toISOString()
+  const dI = r.inicio.toISOString().slice(0, 10), dF = r.fin.toISOString().slice(0, 10)
+
+  const [pubs, pubsAnt, clis, clisAnt, segs, inter, citas, compras, xp, sesiones, pubsEquipo] = await Promise.all([
+    supabase.from('publicacion_log').select('created_at').eq('user_id', p.id).gte('created_at', I).lt('created_at', F).limit(5000),
+    contar(supabase.from('publicacion_log').select('id', { count: 'exact', head: true }).eq('user_id', p.id).gte('created_at', IA).lt('created_at', FA)),
+    contar(supabase.from('clientes').select('id', { count: 'exact', head: true }).eq('responsable_id', p.id).gte('created_at', I).lt('created_at', F)),
+    contar(supabase.from('clientes').select('id', { count: 'exact', head: true }).eq('responsable_id', p.id).gte('created_at', IA).lt('created_at', FA)),
+    contar(supabase.from('seguimientos_dia').select('cliente_id', { count: 'exact', head: true }).eq('user_id', p.id).gte('fecha', dI).lt('fecha', dF)),
+    supabase.from('interacciones').select('tipo').eq('user_id', p.id).gte('created_at', I).lt('created_at', F).limit(5000),
+    supabase.from('citas_coordinacion').select('estado').eq('prospectador_id', p.id).gte('fecha_cita', I).lt('fecha_cita', F).limit(1000),
+    contar(supabase.from('clientes').select('id', { count: 'exact', head: true }).eq('responsable_id', p.id).in('estado', ['compro']).gte('updated_at', I).lt('updated_at', F)),
+    supabase.from('xp_transactions').select('cantidad').eq('user_id', p.id).gte('created_at', I).lt('created_at', F).limit(5000),
+    supabase.from('user_sessions').select('inicio, fin').eq('user_id', p.id).gte('inicio', I).lt('inicio', F).limit(5000),
+    paginado(() => supabase.from('publicacion_log').select('user_id').gte('created_at', I).lt('created_at', F).order('id')),
+  ])
+
+  // Publicaciones por día (hora de México) → gráfica.
+  const porDia = new Map<string, number>()
+  for (const x of (pubs.data ?? []) as any[]) {
+    const d = new Date(x.created_at).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+    porDia.set(d, (porDia.get(d) ?? 0) + 1)
+  }
+  const hoyMX = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+  const puntos: Grafica['puntos'] = []
+  for (let d = new Date(dI + 'T12:00:00Z'); d.toISOString().slice(0, 10) < dF && d.toISOString().slice(0, 10) <= hoyMX; d.setUTCDate(d.getUTCDate() + 1)) {
+    const k = d.toISOString().slice(0, 10)
+    puntos.push({ etiqueta: etiquetaDe(k), valor: porDia.get(k) ?? 0 })
+  }
+  const totalPubs = (pubs.data ?? []).length
+  if (puntos.length) {
+    graficas.push({ tipo: 'lineas', titulo: `Publicaciones por día · ${p.nombre} · ${r.etiqueta}`, formato: 'numero', puntos })
+  }
+
+  const interPorTipo: Record<string, number> = {}
+  for (const x of (inter.data ?? []) as any[]) interPorTipo[x.tipo ?? 'otro'] = (interPorTipo[x.tipo ?? 'otro'] ?? 0) + 1
+  const citasPorEstado: Record<string, number> = {}
+  for (const x of (citas.data ?? []) as any[]) citasPorEstado[x.estado ?? 'sin estado'] = (citasPorEstado[x.estado ?? 'sin estado'] ?? 0) + 1
+  const xpMes = ((xp.data ?? []) as any[]).reduce((s, x) => s + (x.cantidad > 0 ? x.cantidad : 0), 0)
+  let minutos = 0
+  for (const s of (sesiones.data ?? []) as any[]) {
+    if (s.inicio && s.fin) minutos += Math.max(0, Math.min(600, (+new Date(s.fin) - +new Date(s.inicio)) / 60000))
+  }
+  const ranking = new Map<string, number>()
+  for (const x of (pubsEquipo.data ?? []) as any[]) ranking.set(x.user_id, (ranking.get(x.user_id) ?? 0) + 1)
+  const orden = [...ranking.entries()].sort((a, b) => b[1] - a[1])
+  const lugar = orden.findIndex(([u]) => u === p.id)
+  const diasActivos = [...porDia.values()].filter(v => v > 0).length
+
+  return {
+    persona: { nombre: p.nombre, rol: p.role, activo: p.activo !== false },
+    mes: r.etiqueta,
+    publicaciones: { total: totalPubs, mes_anterior: pubsAnt, dias_con_publicaciones: diasActivos,
+                     lugar_en_equipo: lugar >= 0 ? `${lugar + 1} de ${orden.length}` : 'sin publicaciones este mes' },
+    clientes_nuevos: { total: clis, mes_anterior: clisAnt },
+    seguimientos: segs,
+    interacciones: interPorTipo,
+    citas_coordinadas: citasPorEstado,
+    clientes_que_compraron: compras,
+    xp_ganada: xpMes,
+    horas_en_app: +(minutos / 60).toFixed(1),
+    nota: 'Ya se dibujó la gráfica de publicaciones por día. Presenta el resumen con viñetas, compara con el mes anterior y cierra con 1-2 recomendaciones concretas.',
+  }
+}
+
+async function herramientaLibre(
+  nombre: string, args: any, supabase: ReturnType<typeof createClient>, graficas: Grafica[],
+): Promise<unknown | undefined> {
+  if (nombre === 'consulta_sql') {
+    const r = await correrSQL(supabase, String(args.sql ?? ''))
+    if (r.error) return { error: r.error, sugerencia: 'Corrige la consulta (revisa columnas con ver_columnas) e intenta otra vez.' }
+    return { filas: r.filas, total_filas: r.filas!.length, ...(r.filas!.length >= 500 ? { aviso: 'Se cortó en 500 filas: agrega GROUP BY o filtros.' } : {}) }
+  }
+  if (nombre === 'ver_columnas') {
+    const { data, error } = await supabase.rpc('ia_columnas', { p_tabla: String(args.tabla ?? '') })
+    if (error) return { error: error.message }
+    return (data as any[])?.length ? { tabla: args.tabla, columnas: data } : { error: `No existe la tabla ${args.tabla}` }
+  }
+  if (nombre === 'crear_grafica') {
+    const r = await correrSQL(supabase, String(args.sql ?? ''))
+    if (r.error) return { error: r.error, sugerencia: 'La consulta debe devolver columnas etiqueta y valor.' }
+    const filas = r.filas ?? []
+    if (!filas.length) return { error: 'La consulta no devolvió datos para graficar' }
+    if (!('etiqueta' in filas[0]) || !('valor' in filas[0])) {
+      return { error: 'La consulta debe devolver columnas llamadas exactamente "etiqueta" y "valor" (usa AS etiqueta, AS valor).' }
+    }
+    const tipo = ['barras', 'lineas', 'pastel'].includes(args.tipo) ? args.tipo : 'barras'
+    const puntos = filas.slice(0, 60).map((f: any) => ({
+      etiqueta: etiquetaDe(f.etiqueta), valor: Number(f.valor) || 0,
+      ...(f.serie != null ? { serie: String(f.serie).slice(0, 30) } : {}),
+    }))
+    graficas.push({ tipo, titulo: String(args.titulo ?? 'Gráfica').slice(0, 80), formato: args.formato ?? 'numero', puntos })
+    return { ok: true, dibujada: true, puntos: puntos.length, datos: puntos.slice(0, 30) }
+  }
+  if (nombre === 'resumen_prospectador') return resumenProspectador(supabase, args, graficas)
+  return undefined
+}
+
+// ── Servidor ────────────────────────────────────────────────────────────────
 
 serve(async (req) => {
   // Chat de IA de admins: consulta datos internos con la llave de servicio. Respondía sin sesión. (auditoría 9/dic/2026)
@@ -1016,9 +1269,6 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
   try {
-    const geminiKey = Deno.env.get('GEMINI_API_KEY')
-    if (!geminiKey) throw new Error('Falta GEMINI_API_KEY en los secrets de Supabase')
-
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -1027,77 +1277,79 @@ serve(async (req) => {
     const { mensaje, historial = [], imagen, contexto } = await req.json()
     if (!mensaje?.trim() && !imagen?.base64) throw new Error('Se requiere un mensaje o una imagen')
 
-    const contents: any[] = []
-    for (const m of historial) {
-      contents.push({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })
-    }
+    const conImagen = !!(imagen?.base64 && imagen?.mimeType)
+    let fila = proveedores()
+    if (conImagen) fila = [...fila.filter(p => p.vision), ...fila.filter(p => !p.vision)]
+    if (!fila.length) throw new Error('No hay ningún proveedor de IA configurado')
 
-    // Construir el turno del usuario: imagen inline (si viene) + texto
-    const userParts: any[] = []
-    if (imagen?.base64 && imagen?.mimeType) {
-      userParts.push({ inlineData: { mimeType: imagen.mimeType, data: imagen.base64 } })
+    const messages: any[] = [{
+      role: 'system',
+      content: contexto ? `${SYSTEM_PROMPT}\n\n---\nCONTEXTO ADICIONAL PARA ESTA CONSULTA:\n${contexto}` : SYSTEM_PROMPT,
+    }]
+    for (const m of historial) {
+      messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content ?? '') })
     }
-    userParts.push({ text: mensaje?.trim() || 'Analiza esta imagen de una propiedad e intenta encontrar coincidencias en el inventario usando buscar_propiedades.' })
-    contents.push({ role: 'user', parts: userParts })
+    const texto = mensaje?.trim() || 'Analiza esta imagen de una propiedad e intenta encontrar coincidencias en el inventario usando buscar_propiedades.'
+    messages.push(conImagen
+      ? { role: 'user', content: [
+          { type: 'text', text: texto },
+          { type: 'image_url', image_url: { url: `data:${imagen.mimeType};base64,${imagen.base64}` } },
+        ] }
+      : { role: 'user', content: texto })
 
     let respuestaFinal: string | null = null
-    let intentos = 0
     let tarjetasWhatsapp: any[] | null = null
+    const graficas: Grafica[] = []
+    const errores: string[] = []
+    // Se queda con el primer proveedor que responda: cambiar a media
+    // conversación de herramientas confunde a los modelos.
+    let actual = 0
+    let modeloUsado = ''
 
-    while (!respuestaFinal && intentos < 5) {
-      intentos++
+    for (let paso = 0; paso < 8 && !respuestaFinal; paso++) {
+      let r: { ok: boolean; msg?: any; err?: string } = { ok: false }
+      while (actual < fila.length) {
+        r = await llamarProveedor(fila[actual], messages, { tools: TOOLS_OPENAI })
+        if (r.ok) break
+        errores.push(`${fila[actual].nombre}/${fila[actual].modelo}: ${r.err}`)
+        console.warn('[valera-ai]', errores[errores.length - 1])
+        actual++
+      }
+      if (!r.ok || !r.msg) {
+        throw new Error('La IA no está disponible en este momento (fallaron todos los proveedores). Intenta en un minuto.')
+      }
+      modeloUsado = `${fila[actual].nombre}/${fila[actual].modelo}`
+      const msg = r.msg
+      const llamadas: any[] = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
 
-      let resultado: { ok: boolean; json?: any; err?: string; retryAfter?: number } = { ok: false, err: 'Sin modelos' }
-      let primerError = ''
-      for (const modelo of MODELOS) {
-        resultado = await llamarGemini(geminiKey, modelo, contents, contexto)
-        if (resultado.ok) break
-        // Si es quota con tiempo de espera razonable, esperamos y reintentamos
-        if (resultado.retryAfter && resultado.retryAfter <= 60) {
-          console.log(`[valera-ai] ${modelo} quota, esperando ${resultado.retryAfter}s...`)
-          await new Promise(r => setTimeout(r, resultado.retryAfter! * 1000))
-          resultado = await llamarGemini(geminiKey, modelo, contents, contexto)
-          if (resultado.ok) break
+      if (llamadas.length) {
+        messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: llamadas })
+        for (const tc of llamadas) {
+          const nombre = tc.function?.name ?? ''
+          let args: any = {}
+          try { args = typeof tc.function?.arguments === 'string' ? JSON.parse(tc.function.arguments || '{}') : (tc.function?.arguments ?? {}) } catch { /* args vacíos */ }
+          console.log(`[valera-ai] herramienta: ${nombre}`, JSON.stringify(args).slice(0, 300))
+          let res = await herramientaLibre(nombre, args, supabase, graficas)
+          if (res === undefined) res = await ejecutarHerramienta(nombre, args, supabase)
+          if (nombre === 'generar_mensajes_equipo' && Array.isArray((res as any)?.prospectadores)) {
+            tarjetasWhatsapp = (res as any).prospectadores
+          }
+          let contenido = JSON.stringify(res)
+          if (contenido.length > 14000) contenido = contenido.slice(0, 14000) + '…(recortado)'
+          messages.push({ role: 'tool', tool_call_id: tc.id ?? nombre, name: nombre, content: contenido })
         }
-        if (!primerError) primerError = `${modelo}: ${resultado.err}`
-        console.warn(`[valera-ai] ${modelo} falló definitivamente: ${resultado.err}`)
-      }
-
-      if (!resultado.ok || !resultado.json) {
-        const esQuota = primerError.toLowerCase().includes('quota') || primerError.toLowerCase().includes('exceeded')
-        throw new Error(esQuota
-          ? 'El servicio de IA está temporalmente saturado. Espera unos segundos e intenta de nuevo.'
-          : `Gemini no respondió: ${primerError}`)
-      }
-
-      const parts: any[] = resultado.json?.candidates?.[0]?.content?.parts ?? []
-      const llamadas = parts.filter((p: any) => p.functionCall)
-      const textos = parts.filter((p: any) => typeof p.text === 'string' && p.text.trim())
-
-      if (llamadas.length > 0) {
-        contents.push({ role: 'model', parts })
-        const resultados = await Promise.all(
-          llamadas.map(async (p: any) => {
-            const { name, args } = p.functionCall
-            console.log(`[valera-ai] herramienta: ${name}`, JSON.stringify(args))
-            const res = await ejecutarHerramienta(name, args ?? {}, supabase)
-            // Capturar tarjetas de mensajes de equipo
-            if (name === 'generar_mensajes_equipo' && Array.isArray((res as any)?.prospectadores)) {
-              tarjetasWhatsapp = (res as any).prospectadores
-            }
-            return { functionResponse: { name, response: res } }
-          }),
-        )
-        contents.push({ role: 'user', parts: resultados })
-      } else if (textos.length > 0) {
-        respuestaFinal = textos.map((p: any) => p.text).join('').trim()
       } else {
-        respuestaFinal = 'No pude generar una respuesta. Intenta de nuevo.'
+        const t = typeof msg.content === 'string' ? msg.content
+          : Array.isArray(msg.content) ? msg.content.map((c: any) => c.text ?? '').join('') : ''
+        respuestaFinal = t.trim() || 'No pude generar una respuesta. Intenta de nuevo.'
       }
     }
+    if (!respuestaFinal) respuestaFinal = graficas.length ? 'Aquí está la gráfica.' : 'No alcancé a terminar. Intenta con una pregunta más concreta.'
 
-    const responseBody: Record<string, unknown> = { respuesta: respuestaFinal }
+    const responseBody: Record<string, unknown> = { respuesta: respuestaFinal, modelo: modeloUsado }
+    if (errores.length) responseBody.proveedores_fallidos = errores
     if (tarjetasWhatsapp) responseBody.tarjetas = tarjetasWhatsapp
+    if (graficas.length) responseBody.graficas = graficas
     return new Response(JSON.stringify(responseBody), { headers: CORS })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

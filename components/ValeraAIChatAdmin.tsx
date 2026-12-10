@@ -10,6 +10,8 @@ import * as ImagePicker from 'expo-image-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
+import GraficaIA, { type GraficaDatos } from './GraficaIA'
+import TextoIA from './TextoIA'
 
 type TarjetaEquipo = {
   nombre: string
@@ -29,6 +31,7 @@ type Mensaje = {
   error?: boolean
   imagen_uri?: string
   tarjetas?: TarjetaEquipo[]
+  graficas?: GraficaDatos[]
 }
 
 type ImagenPendiente = { base64: string; mimeType: string; uri: string }
@@ -89,6 +92,10 @@ const ts = StyleSheet.create({
 })
 
 const SUGERENCIAS = [
+  'Dame el resumen de este mes de un prospectador',
+  'Gráfica de publicaciones por día de los últimos 30 días',
+  '¿Quiénes registraron más clientes nuevos este mes?',
+  'Gráfica de clientes por estado',
   '¿Cómo va el equipo hoy?',
   '¿Quién no ha publicado esta semana?',
   '¿Cómo van las misiones hoy?',
@@ -265,6 +272,7 @@ export default function ValeraAIChatAdmin() {
         role: 'assistant',
         content: data.respuesta ?? 'Sin respuesta.',
         tarjetas: data.tarjetas ?? undefined,
+        graficas: Array.isArray(data.graficas) ? data.graficas : undefined,
       }])
     } catch (e: any) {
       setMensajes(prev => [...prev, {
@@ -348,7 +356,7 @@ export default function ValeraAIChatAdmin() {
                   <Text style={s.bienvenidaIcon}>✦</Text>
                   <Text style={s.bienvenidaTitulo}>Hola, soy Valera IA</Text>
                   <Text style={s.bienvenidaSub}>
-                    Tu asistente de administración. Pregúntame sobre actividad del equipo, citas, misiones, XP, university, campañas, recordatorios vencidos, inventario y más.
+                    Pregúntame lo que quieras sobre la app: el equipo, clientes, propiedades, citas, campañas… Te armo resúmenes y gráficas.
                   </Text>
                   <View style={s.sugerencias}>
                     {SUGERENCIAS.map((s2, i) => (
@@ -364,7 +372,7 @@ export default function ValeraAIChatAdmin() {
                 <View key={m.id} style={[
                   s.burbuja,
                   m.role === 'user' ? s.burbujaUser : s.burbujaAI,
-                  m.tarjetas && s.burbujaAncha,
+                  (m.tarjetas || m.graficas) && s.burbujaAncha,
                 ]}>
                   {m.role === 'assistant' && (
                     <Text style={s.burbujaLabel}>✦ Valera IA</Text>
@@ -372,9 +380,14 @@ export default function ValeraAIChatAdmin() {
                   {m.imagen_uri && (
                     <Image source={{ uri: m.imagen_uri }} style={s.burbujaImg} resizeMode="cover" />
                   )}
-                  <Text style={[s.burbujaTxt, m.error && s.burbujaError]}>
-                    {m.content}
-                  </Text>
+                  {m.role === 'assistant' && !m.error
+                    ? <TextoIA texto={m.content} estilo={s.burbujaTxt} />
+                    : (
+                      <Text style={[s.burbujaTxt, m.error && s.burbujaError]}>
+                        {m.content}
+                      </Text>
+                    )}
+                  {m.graficas?.map((g, i) => <GraficaIA key={i} g={g} />)}
                   {m.tarjetas && m.tarjetas.map((t, i) => (
                     <TarjetaMensaje key={i} t={t} />
                   ))}

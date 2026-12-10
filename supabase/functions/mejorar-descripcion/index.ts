@@ -16,7 +16,8 @@ const CORS = {
 const MODELOS_OPENROUTER = [
   'google/gemma-4-31b-it:free',
   'google/gemma-4-26b-a4b-it:free',
-  'nvidia/nemotron-3-super-120b-a12b:free',
+  // 10/dic/2026: nemotron-3-super dejó de ser gratis; el 3.5 VL sí lo es.
+  'nvidia/nemotron-3.5-super-vl:free',
 ]
 
 // Groq como segundo respaldo: cuenta/cuota 100% independiente de OpenRouter.
@@ -293,6 +294,25 @@ ${t.amenidades}
         if (g.ok) return entregar(g.texto!, `gemini/${mdl}`)
         errores.push(`gemini/${mdl}: ${g.err}`)
         console.warn(`[mejorar-descripcion] gemini ${mdl} fallo: ${g.err}`)
+      }
+    }
+
+    // 4) Cloudflare Workers AI (cuota gratis diaria, cuenta independiente).
+    const cfCuenta = Deno.env.get('CF_ACCOUNT_ID'), cfToken = Deno.env.get('CF_API_TOKEN')
+    if (cfCuenta && cfToken) {
+      const mdl = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+      try {
+        const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfCuenta}/ai/v1/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfToken}` },
+          body: JSON.stringify({ model: mdl, messages: [{ role: 'user', content: prompt }], temperature: 0.7, max_tokens: 4096 }),
+        })
+        const j = await res.json().catch(() => null)
+        const texto = j?.choices?.[0]?.message?.content
+        if (res.ok && typeof texto === 'string' && texto.trim()) return entregar(texto.trim(), `cloudflare/${mdl}`)
+        errores.push(`cloudflare/${mdl}: ${res.status} ${JSON.stringify(j?.errors ?? j?.error ?? '').slice(0, 160)}`)
+      } catch (e) {
+        errores.push(`cloudflare/${mdl}: ${e instanceof Error ? e.message : String(e)}`)
       }
     }
 
