@@ -12,6 +12,8 @@ import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import GraficaIA, { type GraficaDatos } from './GraficaIA'
 import TextoIA from './TextoIA'
+import { TarjetaNovedad } from './NovedadesPopup'
+import { Novedad, novedadesPendientes, todasLasNovedades, marcarNovedadesVistas } from '../lib/novedades'
 
 type TarjetaEquipo = {
   nombre: string
@@ -309,6 +311,26 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     setImagenPendiente(null)
   }, [])
 
+  // ── 📰 Novedades de la app (lib/novedades.ts) ─────────────────────────────
+  // Al abrir el chat se revisa si hay alguna sin ver para prender el punto
+  // rojo; al abrir el panel se marcan vistas (así el popup ya no las repite).
+  const [verNovedades, setVerNovedades] = useState(false)
+  const [novedades, setNovedades] = useState<Novedad[] | null>(null)
+  const [nuevas, setNuevas] = useState<Set<number>>(new Set())
+  useEffect(() => {
+    if (!abierto) return
+    novedadesPendientes().then(l => setNuevas(new Set(l.map(n => n.id)))).catch(() => {})
+  }, [abierto])
+  const abrirNovedades = useCallback(() => {
+    setVerNovedades(true)
+    todasLasNovedades().then(setNovedades).catch(() => setNovedades([]))
+    if (nuevas.size) marcarNovedadesVistas(Math.max(...nuevas)).catch(() => {})
+  }, [nuevas])
+  const cerrarNovedades = useCallback(() => {
+    setVerNovedades(false)
+    setNuevas(new Set())
+  }, [])
+
   return (
     <>
       {/* Botón flotante ARRASTRABLE (mantén presionado y muévelo; toca para abrir) */}
@@ -345,6 +367,14 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
               </View>
             </View>
             <View style={s.headerBotones}>
+              <TouchableOpacity
+                onPress={verNovedades ? cerrarNovedades : abrirNovedades}
+                style={[s.btnIcono, verNovedades && { backgroundColor: '#c9a84c' }]}
+                accessibilityLabel="Novedades de la app"
+              >
+                <Text style={s.btnIconoTxt}>📰</Text>
+                {nuevas.size > 0 && !verNovedades ? <View style={s.puntoRojo} /> : null}
+              </TouchableOpacity>
               <TouchableOpacity onPress={limpiar} style={s.btnIcono}>
                 <Text style={s.btnIconoTxt}>🗑</Text>
               </TouchableOpacity>
@@ -354,6 +384,23 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
             </View>
           </View>
 
+          {verNovedades ? (
+            <View style={{ flex: 1 }}>
+              <View style={s.novHead}>
+                <Text style={s.novTitulo}>📰 Novedades de la app</Text>
+                <TouchableOpacity onPress={cerrarNovedades}>
+                  <Text style={s.novVolver}>Volver al chat ›</Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView style={s.scroll} contentContainerStyle={s.scrollContent}>
+                {novedades === null
+                  ? <ActivityIndicator color="#c9a84c" style={{ marginTop: 30 }} />
+                  : novedades.length === 0
+                    ? <Text style={s.novVacio}>Todavía no hay novedades publicadas.</Text>
+                    : novedades.map(n => <TarjetaNovedad key={n.id} n={n} nueva={nuevas.has(n.id)} oscuro />)}
+              </ScrollView>
+            </View>
+          ) : (
           <KeyboardAvoidingView
             style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -487,6 +534,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
+          )}
         </SafeAreaView>
       </Modal>
     </>
@@ -548,6 +596,11 @@ const s = StyleSheet.create({
     backgroundColor: '#1e3a4a',
   },
   btnIconoTxt: { fontSize: 16, color: '#9ab0bc' },
+  puntoRojo: { position: 'absolute', top: 4, right: 4, width: 9, height: 9, borderRadius: 5, backgroundColor: '#e11d48' },
+  novHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14 },
+  novTitulo: { color: '#f0e6c8', fontSize: 16, fontWeight: '800' },
+  novVolver: { color: '#c9a84c', fontSize: 14, fontWeight: '700' },
+  novVacio: { color: '#7a9aaa', textAlign: 'center', marginTop: 30 },
 
   // ── Scroll ─────────────────────────────────────────────────
   scroll: { flex: 1 },

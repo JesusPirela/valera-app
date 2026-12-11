@@ -463,6 +463,21 @@ serve(async (req) => {
       return responder({ respuesta, modo: 'directo' })
     }
 
+    // "¿Qué hay de nuevo?" → las últimas novedades de la app, sin IA. Se leen
+    // con la sesión de la persona, así que solo ve las de su rol.
+    const tNov = sinAcento(pregunta)
+    if (accion === 'novedades' || /(que hay de nuevo|que (hay|cambio|cambiaron) (nuevo|en la app)|novedades|actualizaciones de la app|ultima actualizacion|notas del parche|que es lo nuevo|ultimos cambios)/.test(tNov)) {
+      const { data: nov } = await db.from('novedades_app').select('fecha, titulo, puntos')
+        .eq('publicada', true).order('id', { ascending: false }).limit(3)
+      const lista = (nov ?? []) as { fecha: string; titulo: string; puntos: string[] }[]
+      const respuesta = lista.length
+        ? '**Lo último en la app** 📰\n\n' + lista.map(n => `**${n.titulo}** (${n.fecha})\n` + (n.puntos ?? []).map(p => `- ${p}`).join('\n')).join('\n\n') +
+          '\n\nTodas están en el botón 📰 de arriba.'
+        : 'Todavía no hay novedades publicadas.'
+      await log({ respuesta, modo: 'directo', intencion: 'novedades' })
+      return responder({ respuesta, modo: 'directo' })
+    }
+
     // Freno anti-spam (cualquier tipo de pregunta).
     const haceUnMinuto = new Date(Date.now() - 60_000).toISOString()
     const recientes = await contar(svc.from('ia_historial').select('id', { count: 'exact', head: true }).eq('user_id', yo).gte('created_at', haceUnMinuto))

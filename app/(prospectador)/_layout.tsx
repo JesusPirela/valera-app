@@ -20,6 +20,7 @@ import AscensoRolModal from '../../components/AscensoRolModal'
 import PopupLeadsCampania from '../../components/PopupLeadsCampania'
 import RetroPendientesPopup from '../../components/RetroPendientesPopup'
 import AnunciosPopup from '../../components/AnunciosPopup'
+import NovedadesPopup from '../../components/NovedadesPopup'
 import PopupTrasLlamada from '../../components/PopupTrasLlamada'
 import ValeraAIChatAdmin from '../../components/ValeraAIChatAdmin'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
@@ -324,6 +325,8 @@ export default function ProspectadorLayout() {
     {!esAliado && <PopupLeadsCampania />}
     <RetroPendientesPopup enabled />
     {!esAliado && <AnunciosPopup />}
+    {/* Novedades de la app: la primera vez que entra tras publicarse una. */}
+    {!esAliado && <NovedadesPopup />}
     <PopupTrasLlamada />
     <Tabs
       // "atrás" vuelve a la pantalla ANTERIOR de verdad, no al inicio.

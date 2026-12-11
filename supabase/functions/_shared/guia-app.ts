@@ -381,12 +381,13 @@ export const ARTICULOS: Articulo[] = [
       'Toca el botón flotante de Valera IA (lo puedes arrastrar a donde no te estorbe).',
       'Los botones de abajo ("¿A quién contacto hoy?", "Mis citas", "Mis números de hoy", "Mi XP y racha"…) contestan al instante y no tienen límite.',
       'También puedes escribir con tus palabras: buscar propiedades, preguntar por uno de tus clientes, pedir un guion para WhatsApp o preguntar cómo se usa algo de la app.',
+      'Con el botón 📰 de arriba ves las novedades de la app (lo que cambió en cada actualización). Si tiene punto rojo, hay algo que no has visto.',
     ],
     despues: 'Las preguntas que necesitan IA tienen un tope de 10 al día; se renuevan cada mañana. Las de "cómo se usa la app" se siguen contestando aunque ya no te queden.',
     errores: [
       'Valera IA solo ve TU información (tus clientes, tus citas, tus números) y el catálogo. No puede darte datos de compañeros ni de propietarios.',
     ],
-    claves: ['valera ia', 'ia', 'inteligencia artificial', 'asistente', 'chat ia', 'preguntas', 'limite de preguntas', 'tope de preguntas'],
+    claves: ['valera ia', 'ia', 'inteligencia artificial', 'asistente', 'chat ia', 'preguntas', 'limite de preguntas', 'tope de preguntas', 'boton de novedades'],
   },
 ]
 
