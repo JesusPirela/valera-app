@@ -30,7 +30,7 @@ Pautas:
 - Para "¿cómo va [persona]?" o "resumen de [persona]" usa resumen_prospectador.
 - Para cualquier otra pregunta de datos que no cubra una herramienta específica, usa consulta_sql. Puedes hacer varias consultas seguidas. Si una consulta falla, lee el error, corrígela y vuelve a intentar.
 - Si piden una gráfica (o un "cómo ha ido" en el tiempo), usa crear_grafica. Después de la gráfica, explica en 2-4 líneas lo que se ve.
-- Fechas: se guardan en UTC; para "hoy", "este mes", etc. usa la hora de México: (columna at time zone 'America/Mexico_City'). El mes actual es date_trunc('month', now() at time zone 'America/Mexico_City').
+- Fechas: se guardan en UTC; para "hoy", "este mes", etc. usa la hora de México: (columna at time zone 'America/Mexico_City'). El mes actual es date_trunc('month', now() at time zone 'America/Mexico_City'). Usa SIEMPRE la misma conversión al filtrar y al agrupar. Ejemplo por día del mes: select (created_at at time zone 'America/Mexico_City')::date as etiqueta, count(*) as valor from clientes where (created_at at time zone 'America/Mexico_City') >= date_trunc('month', now() at time zone 'America/Mexico_City') group by 1 order by 1.
 - Nunca inventes cifras: si la consulta no trae datos, dilo.
 - Si la pregunta pide un PERIODO (hoy, esta semana, este mes, noviembre…) y la herramienta que ibas a usar no filtra por ese periodo, NO la uses: escribe una consulta_sql con el filtro de fechas. Nunca presentes un total histórico como si fuera del periodo.
 - Formato: el chat muestra **negritas**, títulos con # y listas con - . NO uses tablas (|---|): usa listas numeradas.
@@ -1109,7 +1109,9 @@ function etiquetaDe(v: unknown): string {
   const s = String(v)
   // Fechas ISO → "8 dic"
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    const d = new Date(s.length === 10 ? s + 'T12:00:00' : s)
+    // Sin zona horaria (date o timestamp ya convertido a México): se toma el día tal cual.
+    const conZona = /\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/.test(s)
+    const d = new Date(conZona ? s : s.slice(0, 10) + 'T12:00:00Z')
     if (!isNaN(+d)) return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
   }
   return s.slice(0, 40)
@@ -1264,7 +1266,7 @@ serve(async (req) => {
   if (req.method !== 'OPTIONS') {
     const q = await quienLlama(req)
     if (!q) return noAutorizado(CORS)
-    if (!(q.servidor || q.role === 'admin' || q.role === 'supervisor')) return noAutorizado(CORS, 403)
+    if (!(q.servidor || q.role === 'admin')) return noAutorizado(CORS, 403)
   }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 

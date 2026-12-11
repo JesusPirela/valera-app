@@ -42,6 +42,9 @@ export default function AdminLayout() {
   // la lista de propiedades en vez de dejarte donde ibas. Ahora se conserva la
   // MISMA pantalla y sus parámetros; solo se cae a propiedades si esa pantalla
   // no existe del lado del prospectador.
+  // Valera IA es solo para admins (supervisor/gerente también entran a este layout).
+  const [esAdmin, setEsAdmin] = useState(false)
+
   const destinoProspectador = useCallback(() => {
     const ruta = (pathname || '').replace(/^\/+/, '')
     if (!COMPARTIDAS.has(ruta)) return '/(prospectador)/propiedades'
@@ -70,6 +73,7 @@ export default function AdminLayout() {
       if (!session || !activo) return
       supabase.from('profiles').select('role').eq('id', session.user.id).single()
         .then(({ data }) => {
+          if (activo && data) setEsAdmin(data.role === 'admin')
           if (!activo || !data || data.role === 'admin') return
           // Una cuenta de inmobiliaria aliada no pinta NADA en (admin), y
           // tampoco en nuestra app de prospectador: su casa es (aliado).
@@ -220,7 +224,7 @@ export default function AdminLayout() {
         ),
       }}
     />
-    <ValeraAIChatAdmin />
+    {esAdmin && <ValeraAIChatAdmin />}
     </View>
   )
 }

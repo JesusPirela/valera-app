@@ -3,7 +3,7 @@
 -- función lo corre, con candados:
 --
 --   · Solo la llama la edge function valera-ai con la llave de servicio, y
---     esa función solo atiende a admin/supervisor (_shared/auth.ts).
+--     esa función solo atiende a admins (_shared/auth.ts).
 --   · Solo lectura: una sola sentencia SELECT/WITH, y además la transacción
 --     se pone READ ONLY: aunque algo se colara, la base rechaza escribir.
 --   · 8 s máximo, 500 filas máximo.
