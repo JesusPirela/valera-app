@@ -44,7 +44,7 @@ GUÍA DE DATOS (tablas principales; todas en el esquema public):
 - seguimientos_dia(user_id, cliente_id, fecha): seguimientos dados (uno por cliente por día).
 - interacciones(cliente_id, user_id, tipo, descripcion, created_at): llamadas, mensajes, notas.
 - recordatorios(user_id, cliente_id, titulo, fecha_hora, completado).
-- citas_coordinacion(cliente_id, prospectador_id→profiles.id, asesor_id, propiedad_id, estado, fecha_cita, resultado).
+- citas_coordinacion(cliente_id→clientes.id, prospectador_id→profiles.id (dueño del cliente), coordinado_por→profiles.id (quién coordinó la cita), asesor_id→profiles.id (quién la atiende), propiedad_id, estado, fecha_cita, resultado, notas, pendiente_aprobacion). estado: coordinada, en_coordinacion, reagendada, realizada, cancelada, aparto, buscando_opciones, seguimiento_cierre_alto/bajo, no_responde_asesor. PENDIENTES = estado in ('coordinada','en_coordinacion','reagendada') y fecha_cita >= now(). Las citas "de" una persona son aquellas donde es prospectador_id, coordinado_por o asesor_id.
 - citas_venta(cliente_nombre, prospecto (NOMBRE en texto), coordino, atendio, fecha_cita, estado_seguimiento, interesado_en, zona_interesada, fecha_apartado).
 - cierres(cliente_nombre, prospecto, atendio, etapa, comision, fecha_escrituracion, tipo_operacion, created_at).
 - campanias(id, nombre, estado, asignado_a→profiles.id); leads_campania(campania_id, nombre, telefono, cliente_id, lead_created_at, estado).
@@ -195,12 +195,14 @@ const HERRAMIENTAS = [
   },
   {
     name: 'consultar_citas',
-    description: 'Consulta las citas coordinadas y citas de venta: cuántas hay, de quién, y en qué fechas. Úsala para "¿cuántas citas hay hoy/esta semana?", "¿quién tiene citas pendientes?", "¿cuántas ventas se han cerrado?".',
+    description: 'Consulta las citas coordinadas y citas de venta: cuántas hay, de quién, y en qué fechas. Con proximas=true lista las citas pendientes con fecha, cliente, prospectador y quién coordinó; con solo_mias=true filtra las de quien pregunta. Úsala para "¿cuántas citas hay hoy/esta semana?", "¿quién tiene citas pendientes?", "¿cuántas ventas se han cerrado?".',
     parameters: {
       type: 'object',
       properties: {
-        dias: { type: 'integer', description: 'Días hacia adelante o atrás a consultar. Default 7' },
+        dias: { type: 'integer', description: 'Días hacia atrás a consultar (historial). Default 7' },
         tipo: { type: 'string', description: 'coordinacion | venta | ambas. Default ambas' },
+        proximas: { type: 'boolean', description: 'true = citas coordinadas PENDIENTES (de hoy en adelante, no canceladas ni realizadas), con detalle de cada una. Úsalo para "¿qué citas hay pendientes / próximas?"' },
+        solo_mias: { type: 'boolean', description: 'true = solo las citas de quien pregunta (las coordinó, es su cliente o las atiende). Úsalo cuando diga "tengo", "mis", "yo".' },
       },
     },
   },
@@ -589,6 +591,35 @@ async function ejecutarHerramienta(
       })
 
       return { periodo_dias: dias, bloques: resumen }
+    }
+
+    if (nombre === 'consultar_citas' && args.proximas) {
+      const nombresMap = await buildNombresMap(supabase)
+      let qy = supabase
+        .from('citas_coordinacion')
+        .select('fecha_cita, estado, notas, prospectador_id, coordinado_por, asesor_id, pendiente_aprobacion, cliente:clientes(nombre)')
+        .in('estado', ['coordinada', 'en_coordinacion', 'reagendada'])
+        .gte('fecha_cita', new Date(Date.now() - 2 * 3600_000).toISOString())
+        .order('fecha_cita', { ascending: true })
+        .limit(200)
+      if (args.solo_mias && args._yo) qy = qy.or(`prospectador_id.eq.${args._yo},coordinado_por.eq.${args._yo},asesor_id.eq.${args._yo}`)
+      const { data, error } = await qy
+      if (error) return { error: error.message }
+      const nom = (id: string | null) => (id ? nombresMap.get(id) ?? '(sin nombre)' : null)
+      return {
+        solo_de_quien_pregunta: !!(args.solo_mias && args._yo),
+        total: data?.length ?? 0,
+        citas: (data ?? []).map((c: any) => ({
+          fecha: new Date(c.fecha_cita).toLocaleString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Mexico_City' }),
+          cliente: c.cliente?.nombre ?? null,
+          estado: c.estado,
+          prospectador: nom(c.prospectador_id),
+          coordino: nom(c.coordinado_por),
+          asesor: nom(c.asesor_id),
+          pendiente_aprobacion: c.pendiente_aprobacion || undefined,
+          notas: c.notas ? String(c.notas).slice(0, 120) : undefined,
+        })),
+      }
     }
 
     if (nombre === 'consultar_citas') {
@@ -1263,10 +1294,12 @@ async function herramientaLibre(
 
 serve(async (req) => {
   // Chat de IA de admins: consulta datos internos con la llave de servicio. Respondía sin sesión. (auditoría 9/dic/2026)
+  let yo: { id: string; nombre: string } | null = null
   if (req.method !== 'OPTIONS') {
     const q = await quienLlama(req)
     if (!q) return noAutorizado(CORS)
     if (!(q.servidor || q.role === 'admin')) return noAutorizado(CORS, 403)
+    if (q.id) yo = { id: q.id, nombre: '' }
   }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
@@ -1284,9 +1317,17 @@ serve(async (req) => {
     if (conImagen) fila = [...fila.filter(p => p.vision), ...fila.filter(p => !p.vision)]
     if (!fila.length) throw new Error('No hay ningún proveedor de IA configurado')
 
+    // Quién pregunta: sin esto, "¿qué citas TENGO?" no apuntaba a nadie.
+    let quien = ''
+    if (yo) {
+      const { data: pf } = await supabase.from('profiles').select('nombre, role').eq('id', yo.id).maybeSingle()
+      yo.nombre = pf?.nombre ?? ''
+      quien = `\n\nQUIÉN TE PREGUNTA: ${yo.nombre || 'un admin'} (profiles.id = '${yo.id}', rol ${pf?.role ?? 'admin'}). Cuando diga "yo", "mis", "tengo" o "me", se refiere a esta persona: filtra por su id (en citas_coordinacion: prospectador_id, coordinado_por o asesor_id; en clientes: responsable_id). En consultar_citas usa solo_mias=true.`
+    }
+    const base = SYSTEM_PROMPT + quien
     const messages: any[] = [{
       role: 'system',
-      content: contexto ? `${SYSTEM_PROMPT}\n\n---\nCONTEXTO ADICIONAL PARA ESTA CONSULTA:\n${contexto}` : SYSTEM_PROMPT,
+      content: contexto ? `${base}\n\n---\nCONTEXTO ADICIONAL PARA ESTA CONSULTA:\n${contexto}` : base,
     }]
     for (const m of historial) {
       messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content ?? '') })
@@ -1332,7 +1373,7 @@ serve(async (req) => {
           try { args = typeof tc.function?.arguments === 'string' ? JSON.parse(tc.function.arguments || '{}') : (tc.function?.arguments ?? {}) } catch { /* args vacíos */ }
           console.log(`[valera-ai] herramienta: ${nombre}`, JSON.stringify(args).slice(0, 300))
           let res = await herramientaLibre(nombre, args, supabase, graficas)
-          if (res === undefined) res = await ejecutarHerramienta(nombre, args, supabase)
+          if (res === undefined) res = await ejecutarHerramienta(nombre, { ...args, _yo: yo?.id ?? null }, supabase)
           if (nombre === 'generar_mensajes_equipo' && Array.isArray((res as any)?.prospectadores)) {
             tarjetasWhatsapp = (res as any).prospectadores
           }
