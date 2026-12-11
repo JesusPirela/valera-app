@@ -121,6 +121,8 @@ const ACCIONES_EQUIPO: { accion: string; txt: string }[] = [
   { accion: 'resumen_mes', txt: '🗓 Mi mes' },
   { accion: 'progreso', txt: '🏆 Mi XP y racha' },
   { accion: 'clientes', txt: '👥 Mis clientes' },
+  // Lista de guías de la app (_shared/guia-app.ts en valera-ai-equipo).
+  { accion: 'guia', txt: '📘 ¿Cómo se usa la app?' },
 ]
 
 export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' | 'equipo' }) {
@@ -371,7 +373,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
                   <Text style={s.bienvenidaTitulo}>Hola, soy Valera IA</Text>
                   <Text style={s.bienvenidaSub}>
                     {esEquipo
-                      ? 'Pregúntame por tus clientes, tus citas, tus números o busca propiedades del catálogo. También te ayudo con guiones y consejos de venta. Usa los botones de abajo para lo más común.'
+                      ? 'Pregúntame por tus clientes, tus citas, tus números o busca propiedades del catálogo. También te explico cómo usar la app (por ejemplo: "¿cómo coordino una cita?") y te ayudo con guiones y consejos de venta. Usa los botones de abajo para lo más común.'
                       : 'Pregúntame lo que quieras sobre la app: el equipo, clientes, propiedades, citas, campañas… Te armo resúmenes y gráficas.'}
                   </Text>
                   {!esEquipo && (
