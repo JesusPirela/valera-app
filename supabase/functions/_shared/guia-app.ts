@@ -32,6 +32,47 @@ const PROSPECCION = ['nuevo', 'prospectador', 'prospectador_plus', 'supervisor']
 
 export const ARTICULOS: Articulo[] = [
   {
+    id: 'agregar-cliente',
+    titulo: 'Cómo registrar un cliente nuevo en el CRM',
+    para: PROSPECCION,
+    pantalla: 'Clientes → Nuevo',
+    pasos: [
+      'Entra a la pestaña Clientes y toca "Nuevo".',
+      'Llena lo obligatorio (lo que tiene *): Nombre completo, Teléfono, Tipo de operación, Presupuesto y Zona de interés.',
+      'Si lo sabes, agrega Origen del lead (Marketplace, Grupo FB, Referido…), Tipo de crédito (Infonavit, Bancario, Contado…), Nivel de interés y Notas. En renta te pregunta además cuándo se muda, cuántas personas son y si tiene mascotas.',
+      'En Seguimiento pon la fecha y hora de tu próximo contacto.',
+      'Toca "Registrar cliente".',
+    ],
+    despues: 'El cliente queda en tu CRM como tuyo. Si le pusiste próximo contacto, ese día te aparece en Mi día para que no se te pase.',
+    errores: [
+      'Si te equivocaste en un dato, abre su ficha y toca "Editar".',
+      'Antes de registrarlo búscalo en Clientes para no duplicarlo. Si ya hay repetidos, en "🔁 Clientes duplicados" los puedes revisar y limpiar.',
+      'Si la app no logra confirmar tu sesión o no hay señal, el cliente queda guardado en tu celular y se sube solo después.',
+    ],
+    claves: ['cliente', 'clientes', 'nuevo cliente', 'registrar', 'registro', 'agregar', 'agrego', 'dar de alta', 'alta', 'crm', 'lead nuevo', 'nuevo lead', 'capturar', 'editar cliente', 'duplicado', 'duplicados'],
+  },
+  {
+    id: 'seguimiento-cliente',
+    titulo: 'Cómo darle seguimiento a un cliente (estados, notas y recordatorios)',
+    para: PROSPECCION,
+    pantalla: 'Clientes → ficha del cliente',
+    pasos: [
+      'En Clientes toca al cliente para abrir su ficha. Arriba tienes "Llamar" y "WhatsApp": úsalos desde aquí para que el contacto quede apuntado.',
+      'Mueve su estado en la franja de colores de arriba según cómo va: Por perfilar → Primer contacto → No contesta → Cita por agendar → Cita a futuro → Cita agendada → Seg. de cierre → Apartó / Compró (o Descartado).',
+      'Cada vez que hables con él toca "Seguimiento", escribe qué pasó (ej. "Llamé, envié propiedades") y toca "✓ Guardar seguimiento".',
+      'Para no perderle el hilo toca "Agendar" en Pendientes y crea un recordatorio con fecha y hora.',
+      'Las notas largas (qué busca, qué quedó pendiente) van en Notas.',
+    ],
+    despues: 'Los clientes con próximo contacto de hoy o vencido te salen en Mi día y arriba del CRM como "⚠ SEGUIMIENTOS VENCIDOS". Cada seguimiento cuenta para tus misiones.',
+    errores: [
+      'Al pasarlo a Descartado te pregunta por qué: contéstalo, ayuda a ver qué mejorar.',
+      'Si ves "👁 Cliente de otra persona — solo lectura", no es tuyo y no lo puedes mover.',
+      'Si no lo vas a poder atender, en su ficha puedes donarlo: "🎁 Donar al pool" o "👤 Donar a una persona".',
+      'En el CRM puedes filtrar por Estado, Zona, Presupuesto, Interés u Operación, y cambiar entre "Ver como lista" y "Ver como tabla".',
+    ],
+    claves: ['seguimiento', 'seguimientos', 'estado', 'estados', 'etapa', 'mover', 'cambiar estado', 'notas', 'nota', 'recordatorio', 'recordatorios', 'pendiente', 'pendientes', 'proximo contacto', 'vencido', 'vencidos', 'descartar', 'descartado', 'donar', 'dono', 'regalar', 'ficha del cliente', 'filtrar', 'crm', 'no contesta', 'compro', 'aparto'],
+  },
+  {
     id: 'agendar-cita',
     titulo: 'Cómo agendar (coordinar) una cita',
     para: PROSPECCION,
@@ -50,7 +91,7 @@ export const ARTICULOS: Articulo[] = [
       'Si la propiedad ya se vendió, la app te avisa antes de dejarte coordinar.',
       'Si el cliente no está en tus clientes, primero agrégalo (o usa "+ Agregar nuevo cliente" desde la propiedad).',
     ],
-    claves: ['cita', 'citas', 'agendar', 'agendo', 'agenda', 'coordinar', 'coordino', 'coordina', 'visita', 'visitar', 'recorrido', 'mostrar', 'ensenar', 'reagendar', 'mover', 'cambiar fecha', 'grupo de citas', 'ver la casa'],
+    claves: ['cita', 'citas', 'agendar', 'agendo', 'agenda', 'coordinar', 'coordino', 'coordina', 'visita', 'visitar', 'mostrar', 'ensenar', 'reagendar', 'mover', 'cambiar fecha', 'grupo de citas', 'ver la casa'],
   },
   {
     id: 'publicar-propiedad',
