@@ -462,7 +462,18 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
                 multiline
                 maxLength={500}
                 returnKeyType="send"
+                // Enter envía; Shift+Enter hace salto de línea (en web el campo
+                // multilínea metía un salto con Enter y no mandaba nada).
+                submitBehavior="submit"
                 onSubmitEditing={() => enviar(input)}
+                onKeyPress={(e: any) => {
+                  if (Platform.OS !== 'web') return
+                  const ne = e?.nativeEvent ?? {}
+                  if (ne.key === 'Enter' && !ne.shiftKey && !ne.isComposing) {
+                    e.preventDefault?.()
+                    enviar(input)
+                  }
+                }}
                 editable={!cargando}
               />
               <TouchableOpacity

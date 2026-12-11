@@ -1805,6 +1805,16 @@ export default function ProspectadorPropiedades() {
             {filtrosActivos > 0 ? `Filtros (${filtrosActivos})` : 'Filtros'} {mostrarFiltros ? '▲' : '▼'}
           </Text>
         </TouchableOpacity>
+        {/* Ayuda: antes era un botón flotante y se encimaba con el de Valera IA. */}
+        <TouchableOpacity
+          style={[styles.helpBtn, { borderColor: acento }]}
+          onPress={() => setShowHelp(true)}
+          activeOpacity={0.85}
+          accessibilityLabel="Ayuda"
+          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+        >
+          <Ionicons name="help" size={15} color={acento} />
+        </TouchableOpacity>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 }} style={{ flexShrink: 1 }}>
           <TouchableOpacity
             style={[styles.constructorasBtn, { borderColor: acento }]}
@@ -2221,14 +2231,6 @@ export default function ProspectadorPropiedades() {
 
         </View>{/* fin webBody */}
       </View>
-
-      {/* Botón de ayuda flotante — oculto en la vista de mapa para no tapar
-          las flechas del panel de propiedades por ubicación. */}
-      {!vistaZonas && (
-        <TouchableOpacity style={styles.helpFab} onPress={() => setShowHelp(true)} activeOpacity={0.85}>
-          <Ionicons name="help" size={20} color="#fff" />
-        </TouchableOpacity>
-      )}
 
       {/* Modal imagen completa */}
       <Modal visible={imagenModal != null} transparent animationType="fade" onRequestClose={() => setImagenModal(null)}>
@@ -2841,22 +2843,9 @@ const styles = StyleSheet.create({
   },
   publicarBarTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },
   // Help FAB
-  helpFab: {
-    position: 'absolute',
-    bottom: 20,
-    right: 16,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#c9a84c',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 6,
-    zIndex: 100,
+  helpBtn: {
+    width: 28, height: 28, borderRadius: 14, borderWidth: 1.5,
+    alignItems: 'center', justifyContent: 'center', marginLeft: 2,
   },
   // Help Modal
   modalOverlay: {
