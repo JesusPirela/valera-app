@@ -111,7 +111,20 @@ const SUGERENCIAS = [
   'Genera mensajes para el equipo de hoy',
 ]
 
-export default function ValeraAIChatAdmin() {
+// Modo EQUIPO (prospectadores, asesores…): solo su propia información, vía
+// valera-ai-equipo. Los botones rápidos se contestan directo de la base, sin
+// IA (0 tokens); por eso están siempre a la mano arriba del campo de texto.
+const ACCIONES_EQUIPO: { accion: string; txt: string }[] = [
+  { accion: 'contactar', txt: '📞 ¿A quién contacto hoy?' },
+  { accion: 'citas', txt: '📅 Mis citas' },
+  { accion: 'resumen_hoy', txt: '📊 Mis números de hoy' },
+  { accion: 'resumen_mes', txt: '🗓 Mi mes' },
+  { accion: 'progreso', txt: '🏆 Mi XP y racha' },
+  { accion: 'clientes', txt: '👥 Mis clientes' },
+]
+
+export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' | 'equipo' }) {
+  const esEquipo = modo === 'equipo'
   const [abierto, setAbierto] = useState(false)
   const [mensajes, setMensajes] = useState<Mensaje[]>([])
   const [input, setInput] = useState('')
@@ -124,7 +137,7 @@ export default function ValeraAIChatAdmin() {
   // (se pega al borde izq/der y recuerda la posición), y se pone semitransparente
   // en reposo para no tapar contenido. Un toque simple abre el chat.
   const FAB = 58, MARGEN = 14, TOPE = 64, PISO = 24
-  const POS_KEY = 'valera_fab_pos_admin'
+  const POS_KEY = esEquipo ? 'valera_fab_pos_equipo' : 'valera_fab_pos_admin'
   const { width: W, height: H } = Dimensions.get('window')
   const posDefault = { x: W - FAB - 20, y: H - FAB - 110 }
   const pos = useRef(posDefault)
@@ -237,9 +250,9 @@ export default function ValeraAIChatAdmin() {
     }
   }, [cargando, seleccionarImagen])
 
-  const enviar = useCallback(async (texto: string) => {
+  const enviar = useCallback(async (texto: string, accion?: string) => {
     const msg = texto.trim()
-    const imgData = imagenPendiente
+    const imgData = esEquipo ? null : imagenPendiente
     if ((!msg && !imgData) || cargando) return
 
     setInput('')
@@ -261,8 +274,9 @@ export default function ValeraAIChatAdmin() {
       if (msg) body.mensaje = msg
       if (imgData) body.imagen = { base64: imgData.base64, mimeType: imgData.mimeType }
       if (!msg && imgData) body.mensaje = ''
+      if (accion) body.accion = accion
 
-      const { data, error } = await supabase.functions.invoke('valera-ai', { body })
+      const { data, error } = await supabase.functions.invoke(esEquipo ? 'valera-ai-equipo' : 'valera-ai', { body })
 
       const errorMsg = data?.error ?? error?.message
       if (errorMsg) throw new Error(errorMsg)
@@ -285,7 +299,7 @@ export default function ValeraAIChatAdmin() {
       setCargando(false)
       scrollAbajo()
     }
-  }, [cargando, mensajes, scrollAbajo, imagenPendiente])
+  }, [cargando, mensajes, scrollAbajo, imagenPendiente, esEquipo])
 
   const limpiar = useCallback(() => {
     setMensajes([])
@@ -325,7 +339,7 @@ export default function ValeraAIChatAdmin() {
               </View>
               <View>
                 <Text style={s.headerTitulo}>Valera IA</Text>
-                <Text style={s.headerSub}>Asistente de administración</Text>
+                <Text style={s.headerSub}>{esEquipo ? 'Tu asistente personal' : 'Asistente de administración'}</Text>
               </View>
             </View>
             <View style={s.headerBotones}>
@@ -356,15 +370,19 @@ export default function ValeraAIChatAdmin() {
                   <Text style={s.bienvenidaIcon}>✦</Text>
                   <Text style={s.bienvenidaTitulo}>Hola, soy Valera IA</Text>
                   <Text style={s.bienvenidaSub}>
-                    Pregúntame lo que quieras sobre la app: el equipo, clientes, propiedades, citas, campañas… Te armo resúmenes y gráficas.
+                    {esEquipo
+                      ? 'Pregúntame por tus clientes, tus citas, tus números o busca propiedades del catálogo. También te ayudo con guiones y consejos de venta. Usa los botones de abajo para lo más común.'
+                      : 'Pregúntame lo que quieras sobre la app: el equipo, clientes, propiedades, citas, campañas… Te armo resúmenes y gráficas.'}
                   </Text>
-                  <View style={s.sugerencias}>
-                    {SUGERENCIAS.map((s2, i) => (
-                      <TouchableOpacity key={i} style={s.chip} onPress={() => enviar(s2)}>
-                        <Text style={s.chipTxt}>{s2}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+                  {!esEquipo && (
+                    <View style={s.sugerencias}>
+                      {SUGERENCIAS.map((s2, i) => (
+                        <TouchableOpacity key={i} style={s.chip} onPress={() => enviar(s2)}>
+                          <Text style={s.chipTxt}>{s2}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -415,15 +433,26 @@ export default function ValeraAIChatAdmin() {
               </View>
             )}
 
+            {/* Botones rápidos del equipo: sin IA, sin límite */}
+            {esEquipo && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.accionesBar} contentContainerStyle={s.accionesBarContent} keyboardShouldPersistTaps="handled">
+                {ACCIONES_EQUIPO.map(a => (
+                  <TouchableOpacity key={a.accion} style={s.accionChip} disabled={cargando} onPress={() => enviar(a.txt.replace(/^\S+\s/, ''), a.accion)}>
+                    <Text style={s.chipTxt}>{a.txt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
             {/* Input */}
             <View style={s.inputBar}>
-              <TouchableOpacity
+              {!esEquipo && <TouchableOpacity
                 style={[s.imgBtn, cargando && s.imgBtnDisabled]}
                 onPress={abrirPickerImagen}
                 disabled={cargando}
               >
                 <Text style={s.imgBtnIcon}>📷</Text>
-              </TouchableOpacity>
+              </TouchableOpacity>}
               <TextInput
                 style={s.input}
                 value={input}
@@ -517,6 +546,12 @@ const s = StyleSheet.create({
   bienvenidaTitulo: { color: '#f0e6c8', fontSize: 20, fontWeight: '700' },
   bienvenidaSub: { color: '#7a9aaa', fontSize: 14, textAlign: 'center', lineHeight: 21 },
   sugerencias: { width: '100%', gap: 8, marginTop: 8 },
+  accionesBar: { flexGrow: 0, borderTopWidth: 1, borderTopColor: '#1e3a52' },
+  accionesBarContent: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+  accionChip: {
+    backgroundColor: '#1a2d3e', borderWidth: 1, borderColor: '#2a475e',
+    borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7,
+  },
   chip: {
     backgroundColor: '#1a2d3e',
     borderWidth: 1,

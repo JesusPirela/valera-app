@@ -42,8 +42,9 @@ export default function AdminLayout() {
   // la lista de propiedades en vez de dejarte donde ibas. Ahora se conserva la
   // MISMA pantalla y sus parámetros; solo se cae a propiedades si esa pantalla
   // no existe del lado del prospectador.
-  // Valera IA es solo para admins (supervisor/gerente también entran a este layout).
-  const [esAdmin, setEsAdmin] = useState(false)
+  // Valera IA completa solo para admins; supervisor/gerente (también entran a
+  // este layout) usan el modo personal. null = rol aún no cargado.
+  const [esAdmin, setEsAdmin] = useState<boolean | null>(null)
 
   const destinoProspectador = useCallback(() => {
     const ruta = (pathname || '').replace(/^\/+/, '')
@@ -224,7 +225,8 @@ export default function AdminLayout() {
         ),
       }}
     />
-    {esAdmin && <ValeraAIChatAdmin />}
+    {esAdmin === true && <ValeraAIChatAdmin />}
+    {esAdmin === false && <ValeraAIChatAdmin modo="equipo" />}
     </View>
   )
 }

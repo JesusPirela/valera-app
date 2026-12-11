@@ -21,6 +21,7 @@ import PopupLeadsCampania from '../../components/PopupLeadsCampania'
 import RetroPendientesPopup from '../../components/RetroPendientesPopup'
 import AnunciosPopup from '../../components/AnunciosPopup'
 import PopupTrasLlamada from '../../components/PopupTrasLlamada'
+import ValeraAIChatAdmin from '../../components/ValeraAIChatAdmin'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { TIPOS_CON_GLOBO } from '../../lib/notif-categorias'
 
@@ -545,6 +546,8 @@ export default function ProspectadorLayout() {
       <Tabs.Screen name="chat-cliente"       options={{ href: null, title: 'Chat' }} />
       <Tabs.Screen name="videos-marketing"   options={{ href: null, title: 'Videos' }} />
     </Tabs>
+    {/* Valera IA en modo personal: solo SU información (valera-ai-equipo). */}
+    {!!rolEf && !esAliado && <ValeraAIChatAdmin modo="equipo" />}
     </>
   )
 }

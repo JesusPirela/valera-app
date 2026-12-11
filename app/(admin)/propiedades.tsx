@@ -77,6 +77,7 @@ const NAV_ITEMS = [
   { label: 'Panel', desc: 'KPIs, embudo y actividad', ion: 'analytics', color: '#0D9488', route: '/(admin)/cockpit', grupo: 'Inicio' },
   { label: 'Actividad', desc: 'Bitácora de actividad', ion: 'pulse', color: '#7C3AED', route: '/(admin)/actividad', grupo: 'Inicio' },
   { label: 'Monitoreo', desc: 'Errores y salud', ion: 'medkit', color: '#DC2626', route: '/(admin)/monitoreo', grupo: 'Inicio' },
+  { label: 'Historial IA', desc: 'Qué le preguntan a Valera IA', ion: 'chatbubbles', color: '#9333EA', route: '/(admin)/historial-ia', grupo: 'Inicio' },
 
   // Inventario — propiedades y desarrollos
   { label: 'Nueva', desc: 'Publicar propiedad', ion: 'add-circle', color: '#16A34A', route: '/(admin)/nueva-propiedad', grupo: 'Inventario' },

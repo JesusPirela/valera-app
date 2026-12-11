@@ -20,6 +20,7 @@ const PANTALLAS_ADMIN: { label: string; route: string; icon: string }[] = [
   { label: 'Estadísticas', route: '/(admin)/estadisticas', icon: 'stats-chart-outline' },
   { label: 'Actividad', route: '/(admin)/actividad', icon: 'pulse-outline' },
   { label: 'Monitoreo', route: '/(admin)/monitoreo', icon: 'medkit-outline' },
+  { label: 'Historial IA', route: '/(admin)/historial-ia', icon: 'chatbubbles-outline' },
   { label: 'Nueva propiedad', route: '/(admin)/nueva-propiedad', icon: 'add-circle-outline' },
   { label: 'Constructoras', route: '/(admin)/constructoras', icon: 'business-outline' },
   { label: 'Proyectos', route: '/(admin)/proyectos', icon: 'briefcase-outline' },

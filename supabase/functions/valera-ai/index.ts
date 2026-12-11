@@ -1178,8 +1178,8 @@ async function resumenProspectador(
   const buscado = sinAcento(nombre)
   const { data: perfiles } = await supabase.from('profiles').select('id, nombre, role, activo').limit(1000)
   const todos = ((perfiles ?? []) as any[]).filter(c => c.nombre)
-  const palabras = buscado.split(/s+/)
-  const porPalabra = todos.filter(c => { const ws = sinAcento(c.nombre).split(/s+/); return palabras.every(w => ws.includes(w)) })
+  const palabras = buscado.split(/\s+/)
+  const porPalabra = todos.filter(c => { const ws = sinAcento(c.nombre).split(/\s+/); return palabras.every(w => ws.includes(w)) })
   const exacto = todos.filter(c => sinAcento(c.nombre) === buscado)
   const parcial = todos.filter(c => sinAcento(c.nombre).includes(buscado))
   const candidatos = exacto.length ? exacto : porPalabra.length ? porPalabra : parcial
@@ -1388,6 +1388,15 @@ serve(async (req) => {
       }
     }
     if (!respuestaFinal) respuestaFinal = graficas.length ? 'Aquí está la gráfica.' : 'No alcancé a terminar. Intenta con una pregunta más concreta.'
+
+    // Historial (11/dic/2026): también se guardan las preguntas de admins.
+    if (yo) {
+      const { error: eLog } = await supabase.from('ia_historial').insert({
+        user_id: yo.id, rol: 'admin', pregunta: String(mensaje || '[imagen]').slice(0, 2000),
+        respuesta: respuestaFinal.slice(0, 4000), modo: 'admin', modelo: modeloUsado,
+      })
+      if (eLog) console.warn('[valera-ai] historial', eLog.message)
+    }
 
     const responseBody: Record<string, unknown> = { respuesta: respuestaFinal, modelo: modeloUsado }
     if (errores.length) responseBody.proveedores_fallidos = errores
