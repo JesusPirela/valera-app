@@ -215,6 +215,15 @@ export default function InventarioTabla() {
   const zonas = useMemo<ZonaData[]>(() => {
     const q = normalizar(busqueda.trim())
     const zonaDe = (p: Prop) => {
+      // Lo que NO es de Querétaro va al grupo de su estado y nunca se mezcla
+      // con zonas de Querétaro: "Altta Condesa" (Juárez, NL) caía en Zibatá por
+      // la regla de "condesa", y "Lomas del Mirador" (MTY) en El Mirador; como
+      // la ciudad se tomaba de la primera propiedad, Zibatá y El Mirador salían
+      // como "Monterrey".
+      const estado = normalizar(p.zona ?? '')
+      if (estado && estado !== 'queretaro') {
+        return CIUDAD[estado] ?? (p.zona!.charAt(0).toUpperCase() + p.zona!.slice(1))
+      }
       const z = zonaOverride(p.nombre_constructora ?? '') ?? zonaDetallada(`${p.direccion ?? ''} ${p.titulo ?? ''}`) ?? 'Otras zonas'
       if (normalizar(z).includes('monterrey')) return 'Monterrey'
       return z
@@ -234,7 +243,8 @@ export default function InventarioTabla() {
     const liveZonas: ZonaData[] = Array.from(porZona.entries())
       .sort((a, b) => b[1].length - a[1].length)
       .map(([zona, ps]) => {
-        const ciudad = CIUDAD[ps.find(x => x.zona)?.zona ?? ''] ?? ''
+        // Ciudad solo para zonas de Querétaro; los grupos de otro estado ya se llaman como el estado.
+        const ciudad = ps.every(x => !x.zona || normalizar(x.zona) === 'queretaro') ? 'Querétaro' : ''
         const desde = ps.reduce((m, p) => (p.precio != null && p.precio < m ? p.precio : m), Infinity)
         const porDes = new Map<string, Prop[]>()
         for (const p of ps) {
@@ -254,7 +264,8 @@ export default function InventarioTabla() {
       .filter(z => z.refs.length > 0 && (!q || normalizar(z.zona).includes(q) || z.refs.some(r => normalizar(r.etiqueta).includes(q))))
 
     const result = [...liveZonas, ...refZonas]
-    const alFondo = (zona: string) => { const n = normalizar(zona); return n.includes('monterrey') || n.includes('puebla') }
+    // Al fondo: los grupos de otros estados (no traen ciudad).
+    const alFondo = (zona: string) => { const z = result.find(x => x.zona === zona); return !!z && !z.soloRef && !z.ciudad && zona !== 'Otras zonas' }
     return [...result.filter(z => !alFondo(z.zona)), ...result.filter(z => alFondo(z.zona))]
   }, [props, pdrRows, busqueda])
 
