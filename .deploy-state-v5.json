@@ -1,0 +1,113 @@
+{
+    "description": "DO NOT DELETE THIS FILE. This file is used to keep track of which files have been synced in the most recent deployment. If you delete this file a resync will need to be done (which can take a while) - read more: https://github.com/SamKirkland/FTP-Deploy-Action",
+    "version": "1.0.0",
+    "generatedTime": 1797044082214,
+    "data": [
+        {
+            "type": "file",
+            "name": ".htaccess",
+            "size": 1882,
+            "hash": "c5466b4e69cf6a819b8ca76f6db87914c858210b0a09a3a01beea60e33be042d"
+        },
+        {
+            "type": "folder",
+            "name": "_expo"
+        },
+        {
+            "type": "folder",
+            "name": "assets"
+        },
+        {
+            "type": "file",
+            "name": "favicon.ico",
+            "size": 14510,
+            "hash": "90c202cd363f483395d0d00340572e4399b784e3e30b3019649b46aa866672bd"
+        },
+        {
+            "type": "file",
+            "name": "ficha.php",
+            "size": 6110,
+            "hash": "0e7e7ca7bd5bb9fe115568d12cefd81618d0dc85f5d7b468b5650dd1c8e4d00a"
+        },
+        {
+            "type": "folder",
+            "name": "fonts"
+        },
+        {
+            "type": "file",
+            "name": "index.html",
+            "size": 1216,
+            "hash": "f7b71900b23bea316de90ec87c5ff727f9c7819a294e390c9a838818fa4d5ef0"
+        },
+        {
+            "type": "file",
+            "name": "metadata.json",
+            "size": 49,
+            "hash": "aa5f19cc84d41c0f8c70ececb2bc82e863227ea1e121632aca879eb616056991"
+        },
+        {
+            "type": "folder",
+            "name": "_expo/static"
+        },
+        {
+            "type": "folder",
+            "name": "assets/assets"
+        },
+        {
+            "type": "file",
+            "name": "fonts/Ionicons.ttf",
+            "size": 442604,
+            "hash": "9c7fb9071a6c28582c6b84468cbff2c7a71e02b17e3a3b4548a159938d22916b"
+        },
+        {
+            "type": "folder",
+            "name": "_expo/static/js"
+        },
+        {
+            "type": "file",
+            "name": "assets/assets/logo-recortado.68081439602dcdd44abbbb6c07ef945d.png",
+            "size": 17854,
+            "hash": "dbea34b2be75320d8ef7799ffff464ad85d5b03d473ff4981edb0df04569ed7f"
+        },
+        {
+            "type": "folder",
+            "name": "_expo/static/js/web"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/Print-afffc717f2e9315bc340a738b069042e.js",
+            "size": 784,
+            "hash": "8d0fe949e1980dee76091447c39da8b7bada96436d61330543df853c594a1153"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/html2canvas-0fb2680e0517279d6d5fcecce1036584.js",
+            "size": 202155,
+            "hash": "2c14b8177df3fe6cbfc31729ce46ea9a425dd7ceaa4fe3313cfd52a40f89a4e3"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/index-fbbd4c974d225cac8331dc3e1c14e308.js",
+            "size": 168605,
+            "hash": "442b53394e7f9da614b67c8954fac5550c043d13b740c2c3797e5a3b24ac70cc"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/index-ff74a098ceea46e90f704008043f60ff.js",
+            "size": 4755325,
+            "hash": "c8b92fbdaef635f02c645b3a5c4b3a26817906b1b4324d802a3b27d809b347fb"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/jspdf.es-acf9aeea324d114f66282e308276641b.js",
+            "size": 449294,
+            "hash": "6dd45262af0389a8f5b6228c5137db84f7d8aa94e13a985549d844079cb1bf82"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/purify-b26f15dc223f8f9975a204e8de5ca339.js",
+            "size": 23269,
+            "hash": "99775e703cca0eaa82fefdffc5e59b6d407b48be312c4acbfaa6e972564f25dd"
+        }
+    ]
+}
