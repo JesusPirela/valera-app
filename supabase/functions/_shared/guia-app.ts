@@ -58,7 +58,7 @@ export const ARTICULOS: Articulo[] = [
     pantalla: 'Clientes → ficha del cliente',
     pasos: [
       'En Clientes toca al cliente para abrir su ficha. Arriba tienes "Llamar" y "WhatsApp": úsalos desde aquí para que el contacto quede apuntado.',
-      'Mueve su estado en la franja de colores de arriba según cómo va: Por perfilar → Primer contacto → No contesta → Cita por agendar → Cita a futuro → Cita agendada → Seg. de cierre → Apartó / Compró (o Descartado).',
+      'Cambia su estado tocando la franja de colores de arriba y eligiendo el que le queda hoy (ver el artículo "Qué significa cada estado").',
       'Cada vez que hables con él toca "Seguimiento", escribe qué pasó (ej. "Llamé, envié propiedades") y toca "✓ Guardar seguimiento".',
       'Para no perderle el hilo toca "Agendar" en Pendientes y crea un recordatorio con fecha y hora.',
       'Las notas largas (qué busca, qué quedó pendiente) van en Notas.',
@@ -70,7 +70,31 @@ export const ARTICULOS: Articulo[] = [
       'Si no lo vas a poder atender, en su ficha puedes donarlo: "🎁 Donar al pool" o "👤 Donar a una persona".',
       'En el CRM puedes filtrar por Estado, Zona, Presupuesto, Interés u Operación, y cambiar entre "Ver como lista" y "Ver como tabla".',
     ],
-    claves: ['seguimiento', 'seguimientos', 'estado', 'estados', 'etapa', 'mover', 'cambiar estado', 'notas', 'nota', 'recordatorio', 'recordatorios', 'pendiente', 'pendientes', 'proximo contacto', 'vencido', 'vencidos', 'descartar', 'descartado', 'donar', 'dono', 'regalar', 'ficha del cliente', 'filtrar', 'crm', 'no contesta', 'compro', 'aparto'],
+    claves: ['seguimiento', 'seguimientos', 'cambiar estado', 'notas', 'nota', 'recordatorio', 'recordatorios', 'pendiente', 'pendientes', 'proximo contacto', 'vencido', 'vencidos', 'descartar', 'donar', 'dono', 'regalar', 'ficha del cliente', 'filtrar', 'crm'],
+  },
+  {
+    id: 'estados-cliente',
+    titulo: 'Qué significa cada estado del cliente y cuál ponerle',
+    para: PROSPECCION,
+    pantalla: 'Clientes → ficha del cliente → franja de colores de arriba',
+    pasos: [
+      'Los estados NO son pasos en orden: el cliente está en el que mejor describe cómo va HOY, y puede regresar o saltarse estados.',
+      'Primer contacto: acaba de llegar y apenas le escribiste o llamaste por primera vez.',
+      'Por perfilar: ya hablan, pero todavía no tienes claro qué busca (zona, presupuesto, tipo de crédito, para cuándo).',
+      'Buscando opciones: ya sabes qué busca y le estás mandando propiedades para que elija.',
+      'No contesta: le has escrito o llamado y no responde.',
+      'Cita por agendar: ya quiere ver una casa en concreto y solo falta poner día y hora.',
+      'Cita a futuro: le interesa y sí va a visitar, pero más adelante (espera su crédito, se muda en unos meses, viene de fuera…). Ponle un próximo contacto para retomarlo.',
+      'Cita agendada: ya tiene una cita con fecha.',
+      'Seg. de cierre: ya visitó y está decidiendo, negociando o juntando papeles.',
+      'Apartó / Compró: apartó o compró con nosotros. Compró/Apartó c/ext.: compró por fuera o con otra agencia. Descartado: ya no se va a trabajar (te pide el motivo).',
+    ],
+    despues: 'Ponerle bien el estado sirve para que tus filtros, Mi día y tus números reflejen la realidad.',
+    errores: [
+      'Si contesta pero todavía no quiere agendar: si aún no sabes bien qué busca va en Por perfilar; si ya lo sabes y le estás mandando casas, Buscando opciones; si ya dijo que quiere visitar pero más adelante, Cita a futuro.',
+      'No lo dejes en Primer contacto después de la primera plática: ese estado es solo para recién llegados.',
+    ],
+    claves: ['estado', 'estados', 'etapa', 'en que estado', 'que estado', 'cual estado', 'significa', 'primer contacto', 'por perfilar', 'buscando opciones', 'no contesta', 'cita por agendar', 'cita a futuro', 'cita agendada', 'cierre', 'seg de cierre', 'compro', 'aparto', 'descartado', 'lo pongo', 'lo podria poner'],
   },
   {
     id: 'agendar-cita',
@@ -417,7 +441,7 @@ export function articulosPara(rol: string): Articulo[] {
 /** Los artículos que más tienen que ver con la pregunta, mejor primero. */
 export function buscarArticulos(pregunta: string, rol: string, max = 3): { articulo: Articulo; puntos: number }[] {
   const q = sinAcento(pregunta)
-  const ws = palabras(pregunta)
+  const ws = [...new Set(palabras(pregunta))]
   const res: { articulo: Articulo; puntos: number }[] = []
   for (const a of articulosPara(rol)) {
     let puntos = 0
