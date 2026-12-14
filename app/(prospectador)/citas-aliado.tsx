@@ -235,6 +235,7 @@ export default function CitasAliado() {
     setMisClientes((data ?? []) as ClienteOpcion[])
     setClienteElegido(null)
     setBuscaCliente('')
+    setModalCliente(false)
     setPropQuery(''); setPropElegida(null); setPropSugerencias([])
     setFechaCita(null); setNotasNueva('')
     setModalNueva(true)
@@ -461,10 +462,44 @@ export default function CitasAliado() {
       )}
 
       {/* Agendar cita nueva */}
-      <Modal visible={modalNueva} transparent animationType="slide" onRequestClose={() => setModalNueva(false)}>
+      {/* El selector de cliente va DENTRO de esta misma hoja, no en un
+          segundo Modal: iOS no presenta un Modal mientras otro está abierto,
+          y el botón "Selecciona un cliente…" no hacía nada en iPhone. */}
+      <Modal visible={modalNueva} transparent animationType="slide"
+        onRequestClose={() => modalCliente ? setModalCliente(false) : setModalNueva(false)}>
         <View style={dm.overlay}>
           <View style={[dm.sheet, { backgroundColor: c.card }]}>
             <View style={dm.handle} />
+            {modalCliente ? (
+              <View style={{ flexShrink: 1 }}>
+                <Text style={[dm.titulo, { color: c.text }]}>Selecciona un cliente</Text>
+                <TextInput
+                  style={[nv.input, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText, marginTop: 10 }]}
+                  value={buscaCliente} onChangeText={setBuscaCliente}
+                  placeholder="Buscar por nombre…" placeholderTextColor={c.placeholder}
+                />
+                <ScrollView style={{ marginTop: 6, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
+                  {clientesFiltrados.map(cl2 => (
+                    <TouchableOpacity
+                      key={cl2.id}
+                      style={[nv.opcionCliente, { borderBottomColor: c.border }]}
+                      onPress={() => { setClienteElegido(cl2); setModalCliente(false) }}
+                    >
+                      <Text style={[nv.opcionClienteTxt, { color: c.text }, clienteElegido?.id === cl2.id && { color: '#5e35b1', fontWeight: '800' }]}>
+                        {cl2.nombre ?? 'Sin nombre'}
+                      </Text>
+                      {clienteElegido?.id === cl2.id && <Ionicons name="checkmark" size={16} color="#5e35b1" />}
+                    </TouchableOpacity>
+                  ))}
+                  {clientesFiltrados.length === 0 && (
+                    <Text style={{ color: c.textMute, textAlign: 'center', marginTop: 16, fontSize: 13 }}>Sin resultados.</Text>
+                  )}
+                </ScrollView>
+                <TouchableOpacity style={dm.cerrar} onPress={() => setModalCliente(false)}>
+                  <Text style={[dm.cerrarTxt, { color: c.textSub }]}>← Volver</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
               <Text style={[dm.titulo, { color: c.text }]}>Agendar cita</Text>
               <Text style={[dm.sub, { color: c.textSub }]}>Cliente</Text>
@@ -512,44 +547,9 @@ export default function CitasAliado() {
                 <Text style={[dm.cerrarTxt, { color: c.textSub }]}>Cancelar</Text>
               </TouchableOpacity>
             </ScrollView>
+            )}
           </View>
         </View>
-      </Modal>
-
-      {/* Seleccionar cliente — menú navegable con buscador, en vez de pastillas */}
-      <Modal visible={modalCliente} transparent animationType="fade" onRequestClose={() => setModalCliente(false)}>
-        <TouchableOpacity style={dm.overlay} activeOpacity={1} onPress={() => setModalCliente(false)}>
-          <View onStartShouldSetResponder={() => true} style={[dm.sheet, { backgroundColor: c.card, maxHeight: '75%' }]}>
-            <View style={dm.handle} />
-            <Text style={[dm.titulo, { color: c.text }]}>Selecciona un cliente</Text>
-            <TextInput
-              style={[nv.input, { backgroundColor: c.input, borderColor: c.inputBorder, color: c.inputText, marginTop: 10 }]}
-              value={buscaCliente} onChangeText={setBuscaCliente}
-              placeholder="Buscar por nombre…" placeholderTextColor={c.placeholder}
-              autoFocus
-            />
-            <ScrollView style={{ marginTop: 6 }} keyboardShouldPersistTaps="handled">
-              {clientesFiltrados.map(cl2 => (
-                <TouchableOpacity
-                  key={cl2.id}
-                  style={[nv.opcionCliente, { borderBottomColor: c.border }]}
-                  onPress={() => { setClienteElegido(cl2); setModalCliente(false) }}
-                >
-                  <Text style={[nv.opcionClienteTxt, { color: c.text }, clienteElegido?.id === cl2.id && { color: '#5e35b1', fontWeight: '800' }]}>
-                    {cl2.nombre ?? 'Sin nombre'}
-                  </Text>
-                  {clienteElegido?.id === cl2.id && <Ionicons name="checkmark" size={16} color="#5e35b1" />}
-                </TouchableOpacity>
-              ))}
-              {clientesFiltrados.length === 0 && (
-                <Text style={{ color: c.textMute, textAlign: 'center', marginTop: 16, fontSize: 13 }}>Sin resultados.</Text>
-              )}
-            </ScrollView>
-            <TouchableOpacity style={dm.cerrar} onPress={() => setModalCliente(false)}>
-              <Text style={[dm.cerrarTxt, { color: c.textSub }]}>Cerrar</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
       </Modal>
 
       {/* Elegir de quién ver las citas — solo titular */}
