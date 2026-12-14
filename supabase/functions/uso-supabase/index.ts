@@ -4,7 +4,7 @@
 //   { accion: 'reporte', mes?: 'YYYY-MM' }   → avisa a los admins el total del mes (default: el pasado)
 //
 // Cron (x-sync-secret) o a mano un admin. Lee los registros de tráfico con la
-// API de administración (secreto SUPABASE_PAT): Supabase los guarda 7 días y
+// API de administración (secreto MGMT_PAT): Supabase los guarda 7 días y
 // solo deja pedir 24 h por consulta, por eso se mide cada noche.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
@@ -25,8 +25,8 @@ const ST = "log_attributes['response.status_code']"
 const BASE = `source = 'edge_logs' and log_attributes['request.method'] = 'GET' and startsWith(${PATH}, '/storage/v1/object/')`
 
 async function logs(sql: string, ini: Date, fin: Date): Promise<any[]> {
-  const pat = Deno.env.get('SUPABASE_PAT')
-  if (!pat) throw new Error('Falta el secreto SUPABASE_PAT')
+  const pat = Deno.env.get('MGMT_PAT')
+  if (!pat) throw new Error('Falta el secreto MGMT_PAT')
   const u = new URL(`https://api.supabase.com/v1/projects/${REF}/analytics/endpoints/logs`)
   u.searchParams.set('sql', sql)
   u.searchParams.set('iso_timestamp_start', ini.toISOString())
