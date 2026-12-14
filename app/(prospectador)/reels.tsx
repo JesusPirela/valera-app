@@ -67,6 +67,7 @@ export default function Reels() {
   const [alto, setAlto] = useState(0)
   const [descargando, setDescargando] = useState<string | null>(null)
   const [subirAbierto, setSubirAbierto] = useState(false)
+  const [ordenarAbierto, setOrdenarAbierto] = useState(false)
   const yo = useRef<string | null>(null)
 
   const cargar = useCallback(async () => {
@@ -231,13 +232,80 @@ export default function Reels() {
         )}
 
       {esAdmin && (
-        <TouchableOpacity style={s.fabSubir} onPress={() => setSubirAbierto(true)} accessibilityLabel="Subir reel">
-          <Ionicons name="add" size={22} color="#0d1b2a" />
-          <Text style={s.fabSubirTxt}>Subir reel</Text>
-        </TouchableOpacity>
+        <View style={s.adminBarra}>
+          {reels.length > 1 && (
+            <TouchableOpacity style={[s.fabSubir, s.btnOrdenar]} onPress={() => setOrdenarAbierto(true)} accessibilityLabel="Ordenar reels">
+              <Ionicons name="swap-vertical" size={18} color="#fff" />
+              <Text style={[s.fabSubirTxt, { color: '#fff' }]}>Ordenar</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={s.fabSubir} onPress={() => setSubirAbierto(true)} accessibilityLabel="Subir reel">
+            <Ionicons name="add" size={22} color="#0d1b2a" />
+            <Text style={s.fabSubirTxt}>Subir reel</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {ordenarAbierto && (
+        <OrdenarReels reels={reels} onCerrar={() => setOrdenarAbierto(false)}
+          onGuardado={nuevos => { setReels(nuevos); setActivo(0); setOrdenarAbierto(false) }} />
       )}
       {subirAbierto && <SubirReel onCerrar={() => setSubirAbierto(false)} onListo={() => { setSubirAbierto(false); cargar() }} />}
     </View>
+  )
+}
+
+// ── Ordenar (solo admin) ─────────────────────────────────────────────────────
+// El primero de la lista es el primero que ve el equipo. Se guarda como
+// "orden" descendente (el de arriba lleva el número más alto).
+
+function OrdenarReels({ reels, onCerrar, onGuardado }: { reels: Reel[]; onCerrar: () => void; onGuardado: (r: Reel[]) => void }) {
+  const [lista, setLista] = useState(reels)
+  const [guardando, setGuardando] = useState(false)
+  const mover = (i: number, a: number) => setLista(prev => {
+    if (a < 0 || a >= prev.length) return prev
+    const n = [...prev]; const [x] = n.splice(i, 1); n.splice(a, 0, x); return n
+  })
+  async function guardar() {
+    setGuardando(true)
+    const total = lista.length
+    const resultados = await Promise.all(lista.map((r, i) => supabase.from('vu_reels').update({ orden: total - i }).eq('id', r.id)))
+    setGuardando(false)
+    const err = resultados.find(r => r.error)?.error
+    if (err) { Alert.alert('No se pudo guardar el orden', err.message); return }
+    onGuardado(lista)
+  }
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onCerrar}>
+      <View style={s.modalFondo}>
+        <View style={[s.modal, { maxHeight: '85%' }]}>
+          <Text style={s.modalTitulo}>Ordenar reels</Text>
+          <Text style={{ color: '#9fb3c4', fontSize: 12 }}>El de arriba es el primero que ve el equipo.</Text>
+          <ScrollView style={{ flexGrow: 0 }}>
+            {lista.map((r, i) => (
+              <View key={r.id} style={s.filaOrden}>
+                <Text style={s.filaNum}>{i + 1}</Text>
+                <Text style={s.filaTitulo} numberOfLines={2}>{r.titulo}</Text>
+                <TouchableOpacity onPress={() => mover(i, 0)} disabled={i === 0} style={[s.filaBtn, i === 0 && { opacity: 0.3 }]} accessibilityLabel="Poner primero">
+                  <Text style={s.filaBtnTxt}>Primero</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => mover(i, i - 1)} disabled={i === 0} style={[s.filaIcono, i === 0 && { opacity: 0.3 }]} accessibilityLabel="Subir">
+                  <Ionicons name="arrow-up" size={18} color="#fff" />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => mover(i, i + 1)} disabled={i === lista.length - 1} style={[s.filaIcono, i === lista.length - 1 && { opacity: 0.3 }]} accessibilityLabel="Bajar">
+                  <Ionicons name="arrow-down" size={18} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </ScrollView>
+          <View style={s.modalBotones}>
+            <TouchableOpacity onPress={onCerrar} disabled={guardando} style={s.btnGris}><Text style={s.btnGrisTxt}>Cancelar</Text></TouchableOpacity>
+            <TouchableOpacity onPress={guardar} disabled={guardando} style={[s.btnOro, guardando && { opacity: 0.5 }]}>
+              <Text style={s.btnOroTxt}>{guardando ? 'Guardando…' : 'Guardar orden'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
   )
 }
 
@@ -360,7 +428,15 @@ const s = StyleSheet.create({
   acciones: { position: 'absolute', right: 10, bottom: 90, gap: 18, alignItems: 'center' },
   accion: { alignItems: 'center', backgroundColor: '#00000066', borderRadius: 30, padding: 10, minWidth: 64 },
   accionTxt: { color: '#fff', fontSize: 11, marginTop: 2, fontWeight: '600' },
-  fabSubir: { position: 'absolute', top: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: ORO, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
+  adminBarra: { position: 'absolute', top: 12, right: 12, flexDirection: 'row', gap: 8 },
+  btnOrdenar: { backgroundColor: '#00000099', borderWidth: 1, borderColor: '#ffffff55' },
+  filaOrden: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#2a475e' },
+  filaNum: { color: ORO, fontWeight: '800', width: 22, textAlign: 'center' },
+  filaTitulo: { color: '#fff', flex: 1, fontSize: 14 },
+  filaBtn: { borderWidth: 1, borderColor: ORO, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
+  filaBtnTxt: { color: ORO, fontSize: 12, fontWeight: '700' },
+  filaIcono: { backgroundColor: '#0d1b2a', borderRadius: 8, padding: 6 },
+  fabSubir: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: ORO, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   fabSubirTxt: { color: '#0d1b2a', fontWeight: '800', fontSize: 13 },
   modalFondo: { flex: 1, backgroundColor: '#000000aa', justifyContent: 'flex-end' },
   modal: { backgroundColor: '#1a2d3e', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, gap: 12 },
