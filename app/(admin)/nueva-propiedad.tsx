@@ -19,6 +19,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { Ionicons } from '@expo/vector-icons'
+import { videoDentroDelLimite } from '../../lib/limite-video'
 import { supabase } from '../../lib/supabase'
 import EditorTextoGrande from '../../components/EditorTextoGrande'
 import { leerPrecio } from '../../lib/precio'
@@ -943,6 +944,7 @@ export default function NuevaPropiedad() {
     const result = await DocumentPicker.getDocumentAsync({ type: 'video/*', copyToCacheDirectory: true })
     if (result.canceled || !result.assets?.[0]) return
     const a = result.assets[0]
+    if (!videoDentroDelLimite(a.size)) return
     setVideoFile({ uri: a.uri, name: a.name, mimeType: a.mimeType ?? 'video/mp4' })
   }
 
