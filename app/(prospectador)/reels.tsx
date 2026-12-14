@@ -19,6 +19,7 @@ import * as FileSystem from 'expo-file-system'
 import * as MediaLibrary from 'expo-media-library'
 import * as ImagePicker from 'expo-image-picker'
 import { comprimirVideo } from '../../lib/comprimir-video'
+import { useSoltarArchivo, archivoComoAsset } from '../../lib/useSoltarArchivo'
 import { supabase } from '../../lib/supabase'
 
 type Reel = { id: string; titulo: string; descripcion: string | null; archivo: string; created_at: string }
@@ -320,6 +321,8 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
   const [descripcion, setDescripcion] = useState('')
   const [progreso, setProgreso] = useState<number | null>(null)
   const [comprimiendo, setComprimiendo] = useState<number | null>(null)
+  // Web: también se puede arrastrar el video sobre el recuadro.
+  const zona = useSoltarArchivo(f => { usarVideo({ ...archivoComoAsset(f), fileSize: f.size }) }, 'video/', comprimiendo == null && progreso == null)
 
   async function elegir() {
     const r = await ImagePicker.launchImageLibraryAsync({
@@ -329,7 +332,10 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
       quality: 1,
     })
     if (r.canceled || !r.assets[0]) return
-    const a: any = r.assets[0]
+    await usarVideo(r.assets[0] as any)
+  }
+
+  async function usarVideo(a: any) {
     let peso = a.fileSize ?? 0
     if (!peso && Platform.OS !== 'web') {
       const info: any = await FileSystem.getInfoAsync(a.uri)
@@ -404,9 +410,9 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
       <KeyboardAvoidingView style={s.modalFondo} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.modal} keyboardShouldPersistTaps="handled">
           <Text style={s.modalTitulo}>Subir reel</Text>
-          <TouchableOpacity style={s.elegir} onPress={elegir} disabled={progreso != null || comprimiendo != null}>
+          <TouchableOpacity style={[s.elegir, zona.encima && { borderColor: ORO, backgroundColor: '#c9a84c22' }]} onPress={elegir} disabled={progreso != null || comprimiendo != null} ref={zona.ref as any}>
             <Ionicons name={video ? 'checkmark-circle' : 'videocam-outline'} size={28} color={ORO} />
-            <Text style={s.elegirTxt}>{comprimiendo != null ? `Comprimiendo… ${Math.round(comprimiendo * 100)}%` : video ? `Video elegido · ${mb.toFixed(1)} MB` : 'Elegir video vertical'}</Text>
+            <Text style={s.elegirTxt}>{zona.encima ? 'Suelta el video aquí' : comprimiendo != null ? `Comprimiendo… ${Math.round(comprimiendo * 100)}%` : video ? `Video elegido · ${mb.toFixed(1)} MB` : Platform.OS === 'web' ? 'Elegir o arrastrar video vertical' : 'Elegir video vertical'}</Text>
           </TouchableOpacity>
           {mb > PESO_MAX_MB && <Text style={s.aviso}>Pesa más de {PESO_MAX_MB} MB. Expórtalo en 720p (CapCut: Exportar → Resolución 720p) y vuelve a elegirlo.</Text>}
           {mb > 50 && mb <= PESO_MAX_MB && <Text style={s.avisoSuave}>Pesa {mb.toFixed(0)} MB. Si lo exportas en 720p carga más rápido para el equipo.</Text>}

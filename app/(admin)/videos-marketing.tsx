@@ -8,6 +8,7 @@ import { useFocusEffect } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import * as DocumentPicker from 'expo-document-picker'
 import { comprimirVideo } from '../../lib/comprimir-video'
+import { useSoltarArchivo, archivoComoAsset } from '../../lib/useSoltarArchivo'
 import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
@@ -94,6 +95,8 @@ export default function VideosMarketing() {
   const [categoria, setCategoria] = useState('reel')
   const [videoFile, setVideoFile] = useState<{ uri: string; name: string; mimeType: string } | null>(null)
   const [comprimiendo, setComprimiendo] = useState<number | null>(null)
+  // Web: también se puede arrastrar el video sobre el botón.
+  const zonaVideo = useSoltarArchivo(f => { usarVideo(archivoComoAsset(f)) }, 'video/', comprimiendo == null)
   const [thumbFile, setThumbFile] = useState<{ uri: string; name: string; mimeType: string } | null>(null)
   const [subiendo, setSubiendo] = useState(false)
   const [progreso, setProgreso] = useState('')
@@ -114,10 +117,13 @@ export default function VideosMarketing() {
   async function pickVideo() {
     const result = await DocumentPicker.getDocumentAsync({ type: 'video/*', copyToCacheDirectory: true })
     if (result.canceled || !result.assets?.[0]) return
-    const a = result.assets[0]
+    await usarVideo(result.assets[0] as any)
+  }
+
+  async function usarVideo(a: { uri: string; name: string; mimeType?: string; size?: number; file?: File }) {
     let elegido = { uri: a.uri, name: a.name, mimeType: a.mimeType ?? 'video/mp4' }
     // En web se comprime a 720p antes de subir (lib/comprimir-video.web.ts).
-    const archivo: File | undefined = (a as any).file
+    const archivo: File | undefined = a.file
     if (archivo) {
       setComprimiendo(0)
       const r = await comprimirVideo(archivo, setComprimiendo)
@@ -368,11 +374,12 @@ export default function VideosMarketing() {
               style={[s.pickBtn, { backgroundColor: c.card, borderColor: videoFile ? '#1a6470' : c.border }]}
               onPress={pickVideo}
               disabled={subiendo || comprimiendo != null}
+              ref={zonaVideo.ref as any}
             >
               <Ionicons name={videoFile ? 'checkmark-circle' : 'videocam-outline'} size={22} color={videoFile ? '#1a6470' : c.textSub} />
               <View style={{ flex: 1 }}>
                 <Text style={[s.pickBtnTitle, { color: videoFile ? '#1a6470' : c.text }]}>
-                  {comprimiendo != null ? `Comprimiendo video… ${Math.round(comprimiendo * 100)}%` : videoFile ? 'Video seleccionado' : 'Seleccionar video *'}
+                  {zonaVideo.encima ? 'Suelta el video aquí' : comprimiendo != null ? `Comprimiendo video… ${Math.round(comprimiendo * 100)}%` : videoFile ? 'Video seleccionado' : Platform.OS === 'web' ? 'Seleccionar o arrastrar video *' : 'Seleccionar video *'}
                 </Text>
                 {videoFile && (
                   <Text style={[s.pickBtnSub, { color: c.textSub }]} numberOfLines={1}>{videoFile.name}</Text>

@@ -22,6 +22,7 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import { Ionicons } from '@expo/vector-icons'
 import { videoDentroDelLimite } from '../../lib/limite-video'
 import { comprimirVideo } from '../../lib/comprimir-video'
+import { useSoltarArchivo, archivoComoAsset } from '../../lib/useSoltarArchivo'
 import { supabase } from '../../lib/supabase'
 import { completarDireccionConPin } from '../../lib/direccion-desde-pin'
 import EditorTextoGrande from '../../components/EditorTextoGrande'
@@ -117,6 +118,8 @@ export default function EditarPropiedad() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const [videoFile, setVideoFile] = useState<{ uri: string; name: string; mimeType: string } | null>(null)
   const [comprimiendo, setComprimiendo] = useState<number | null>(null)
+  // Web: también se puede arrastrar el video sobre el botón.
+  const zonaVideo = useSoltarArchivo(f => { usarVideo(archivoComoAsset(f)) }, 'video/', comprimiendo == null)
   const [subiendoVideo, setSubiendoVideo] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null)
@@ -776,11 +779,14 @@ export default function EditarPropiedad() {
   async function pickVideo() {
     const result = await DocumentPicker.getDocumentAsync({ type: 'video/*', copyToCacheDirectory: true })
     if (result.canceled || !result.assets?.[0]) return
-    const a = result.assets[0]
+    await usarVideo(result.assets[0] as any)
+  }
+
+  async function usarVideo(a: { uri: string; name: string; mimeType?: string; size?: number; file?: File }) {
     let elegido = { uri: a.uri, name: a.name, mimeType: a.mimeType ?? 'video/mp4' }
     let peso = a.size ?? 0
     // En web se comprime a 720p antes de subir (lib/comprimir-video.web.ts).
-    const archivo: File | undefined = (a as any).file
+    const archivo: File | undefined = a.file
     if (archivo) {
       setComprimiendo(0)
       const r = await comprimirVideo(archivo, setComprimiendo)
@@ -1272,9 +1278,10 @@ export default function EditarPropiedad() {
           style={[styles.imagenPicker, { backgroundColor: c.card, borderColor: videoFile ? '#1a6470' : c.border, minHeight: 52 }]}
           onPress={pickVideo}
           disabled={subiendoVideo || comprimiendo != null}
+          ref={zonaVideo.ref as any}
         >
           <Text style={[styles.imagenPickerText, { color: videoFile ? '#1a6470' : c.textMute }]}>
-            {comprimiendo != null ? `⏳ Comprimiendo video… ${Math.round(comprimiendo * 100)}%` : subiendoVideo ? '⏳ Subiendo video…' : videoFile ? `🎬 ${videoFile.name}` : videoUrl ? '🎬 Reemplazar video' : '🎬 Agregar video (opcional)'}
+            {zonaVideo.encima ? '⬇️ Suelta el video aquí' : comprimiendo != null ? `⏳ Comprimiendo video… ${Math.round(comprimiendo * 100)}%` : subiendoVideo ? '⏳ Subiendo video…' : videoFile ? `🎬 ${videoFile.name}` : videoUrl ? '🎬 Reemplazar video (o arrastra uno aquí)' : Platform.OS === 'web' ? '🎬 Agregar video (o arrástralo aquí)' : '🎬 Agregar video (opcional)'}
           </Text>
         </TouchableOpacity>
         {videoFile && (
