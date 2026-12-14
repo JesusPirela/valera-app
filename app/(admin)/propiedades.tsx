@@ -113,7 +113,7 @@ const NAV_ITEMS = [
 
   // Crecimiento — gamificación y contenido
   { label: 'Universidad', desc: 'Cursos y certificados', ion: 'school', color: '#CA8A04', route: '/(admin)/university', grupo: 'Crecimiento' },
-  { label: 'Reels', desc: 'Videos cortos de University', ion: 'film', color: '#B45309', route: '/(prospectador)/reels', grupo: 'Crecimiento' },
+  { label: 'Reels', desc: 'Videos cortos de University', ion: 'film', color: '#B45309', route: '/(prospectador)/reels?desde=admin', grupo: 'Crecimiento' },
   { label: 'Misiones', desc: 'Retos y recompensas', ion: 'flag', color: '#DB2777', route: '/(admin)/misiones', grupo: 'Crecimiento' },
   { label: 'Ranking', desc: 'Tabla de posiciones', ion: 'trophy', color: '#F59E0B', route: '/(prospectador)/ranking', grupo: 'Crecimiento' },
   { label: 'Cofres', desc: 'Gestión de premios', ion: 'gift', color: '#9333EA', route: '/(admin)/gestion-cofres', grupo: 'Crecimiento' },

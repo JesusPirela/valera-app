@@ -12,7 +12,8 @@ import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert,
   Platform, Modal, TextInput, ViewToken, KeyboardAvoidingView, ScrollView,
 } from 'react-native'
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router'
+import HeaderBack from '../../components/HeaderBack'
 import { Ionicons } from '@expo/vector-icons'
 import { WebView } from 'react-native-webview'
 import * as FileSystem from 'expo-file-system'
@@ -71,6 +72,16 @@ export default function Reels() {
   const [subirAbierto, setSubirAbierto] = useState(false)
   const [ordenarAbierto, setOrdenarAbierto] = useState(false)
   const yo = useRef<string | null>(null)
+  // Al salir de la pantalla se apaga el video: las pestañas dejan la pantalla
+  // viva y el reel seguía sonando de fondo.
+  const [enFoco, setEnFoco] = useState(true)
+  useFocusEffect(useCallback(() => { setEnFoco(true); return () => setEnFoco(false) }, []))
+  // Desde el menú de admin, "Atrás" regresa al menú (no a la University del equipo).
+  const { desde } = useLocalSearchParams<{ desde?: string }>()
+  const navigation = useNavigation()
+  useEffect(() => {
+    if (desde === 'admin') navigation.setOptions({ headerLeft: () => <HeaderBack to="/(admin)/propiedades" alwaysReplace /> })
+  }, [desde, navigation])
 
   const cargar = useCallback(async () => {
     setCargando(true)
@@ -179,7 +190,7 @@ export default function Reels() {
     const url = urls[item.id]?.ver
     return (
       <View style={{ height: alto, backgroundColor: '#000' }}>
-        {enPantalla && url ? <Reproductor url={url} /> : (
+        {enPantalla && enFoco && url ? <Reproductor url={url} /> : (
           <View style={s.placeholder}><Ionicons name="play-circle-outline" size={64} color="#ffffff55" /></View>
         )}
         <View style={s.info} pointerEvents="box-none">

@@ -45,7 +45,7 @@ const PANTALLAS_ADMIN: { label: string; route: string; icon: string }[] = [
   { label: 'Bloques', route: '/(admin)/bloques', icon: 'apps-outline' },
   { label: 'Agenda', route: '/(admin)/agenda', icon: 'reader-outline' },
   { label: 'Universidad', route: '/(admin)/university', icon: 'school-outline' },
-  { label: 'Reels', route: '/(prospectador)/reels', icon: 'film-outline' },
+  { label: 'Reels', route: '/(prospectador)/reels?desde=admin', icon: 'film-outline' },
   { label: 'Tienda', route: '/(admin)/tienda-compras', icon: 'cart-outline' },
   { label: 'Misiones', route: '/(admin)/misiones', icon: 'flag-outline' },
   { label: 'Ranking', route: '/(prospectador)/ranking', icon: 'trophy-outline' },
