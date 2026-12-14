@@ -89,6 +89,20 @@ serve(async (req) => {
         await avisarAdmins(db, `⚠️ Tráfico de archivos alto este mes: ${fmt(total)}`,
           `Ya van ${fmt(total)} de tráfico de archivos en el mes (el plan incluye unos ${INCLUIDO_GB} GB). Lo que más gasta: ${top(mes as any)}.`)
       }
+      // Reels: avisar el día que cruzan el tope de descargas o el tope total
+      // (los límites viven en reels_estado; aquí solo se avisa).
+      const { data: cupo } = await db.rpc('reels_estado')
+      const reelsMes = Number((mes as any)?.por_bucket?.['vu-reels'] ?? 0)
+      const reelsHoy = Number((data as any)?.por_bucket?.['vu-reels'] ?? 0)
+      for (const [limGb, titulo, txt] of [
+        [Number((cupo as any)?.total_gb ?? 50), '⏸️ Los reels se pausaron este mes', 'Nadie del equipo los puede ver hasta el día 1 (los admins sí).'],
+        [Number((cupo as any)?.descargas_gb ?? 40), '⬇️ Se apagaron las descargas de reels', 'Se pueden seguir viendo; las descargas vuelven el día 1.'],
+      ] as [number, string, string][]) {
+        if (gb(reelsMes) >= limGb && gb(reelsMes - reelsHoy) < limGb) {
+          await avisarAdmins(db, titulo, `Los reels llevan ${fmt(reelsMes)} de tráfico este mes (tope ${limGb} GB). ${txt}`)
+          break
+        }
+      }
       return responder({ dia: data, mes })
     }
 

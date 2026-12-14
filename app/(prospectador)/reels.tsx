@@ -25,6 +25,8 @@ import { supabase } from '../../lib/supabase'
 
 type Reel = { id: string; titulo: string; descripcion: string | null; archivo: string; created_at: string }
 type Urls = Record<string, { ver: string; descargar: string }>
+// Tope mensual (función reels_estado): sin cupo se apagan descargas y luego los reels.
+type Cupo = { ver: boolean; descargas: boolean; gb_mes: number; total_gb: number; descargas_gb: number; reanuda: string }
 
 const ORO = '#c9a84c'
 const BUCKET = 'vu-reels'
@@ -32,6 +34,11 @@ const PESO_MAX_MB = 100
 const EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v' }
 const nombreArchivo = (titulo: string) =>
   (titulo.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'reel') + '.mp4'
+
+function diaReanuda(iso?: string) {
+  if (!iso) return 'día 1'
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+}
 
 function htmlVideo(src: string) {
   return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -64,6 +71,7 @@ export default function Reels() {
   const [urls, setUrls] = useState<Urls>({})
   const [vistos, setVistos] = useState<Set<string>>(new Set())
   const [esAdmin, setEsAdmin] = useState(false)
+  const [cupo, setCupo] = useState<Cupo | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activo, setActivo] = useState(0)
@@ -97,7 +105,13 @@ export default function Reels() {
       if (lista.error) throw lista.error
       const rs = (lista.data ?? []) as Reel[]
       setReels(rs)
-      setEsAdmin((perfil as any).data?.role === 'admin')
+      const admin = (perfil as any).data?.role === 'admin'
+      setEsAdmin(admin)
+      const { data: est } = await supabase.rpc('reels_estado')
+      const c = (est ?? null) as Cupo | null
+      setCupo(c)
+      // En pausa: la base ya no firma URLs para el equipo; no se piden.
+      if (c && !c.ver && !admin) { setUrls({}); setError(null); return }
       setVistos(new Set(((vis as any).data ?? []).map((v: any) => v.reel_id)))
       // URLs firmadas (6 h): una para ver y otra que fuerza la descarga con su nombre.
       const todas: Urls = {}
@@ -199,10 +213,17 @@ export default function Reels() {
           {item.descripcion ? <Text style={s.desc} numberOfLines={3}>{item.descripcion}</Text> : null}
         </View>
         <View style={s.acciones}>
-          <TouchableOpacity style={s.accion} onPress={() => descargar(item)} disabled={descargando === item.id} accessibilityLabel="Descargar">
-            {descargando === item.id ? <ActivityIndicator color="#fff" /> : <Ionicons name="download-outline" size={26} color="#fff" />}
-            <Text style={s.accionTxt}>Descargar</Text>
-          </TouchableOpacity>
+          {(esAdmin || cupo?.descargas !== false) ? (
+            <TouchableOpacity style={s.accion} onPress={() => descargar(item)} disabled={descargando === item.id} accessibilityLabel="Descargar">
+              {descargando === item.id ? <ActivityIndicator color="#fff" /> : <Ionicons name="download-outline" size={26} color="#fff" />}
+              <Text style={s.accionTxt}>Descargar</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={[s.accion, { opacity: 0.6 }]}>
+              <Ionicons name="cloud-offline-outline" size={24} color="#fff" />
+              <Text style={s.accionTxt}>{`Descargas\nhasta el ${diaReanuda(cupo?.reanuda)}`}</Text>
+            </View>
+          )}
           {esAdmin && (
             <TouchableOpacity style={s.accion} onPress={() => borrar(item)} accessibilityLabel="Borrar">
               <Ionicons name="trash-outline" size={24} color="#fff" />
@@ -217,7 +238,12 @@ export default function Reels() {
   return (
     <View style={s.cont} onLayout={e => setAlto(e.nativeEvent.layout.height)}>
       {cargando && !reels.length ? <ActivityIndicator style={{ flex: 1 }} color={ORO} />
-        : error ? (
+        : (cupo && !cupo.ver && !esAdmin) ? (
+          <View style={s.centro}>
+            <Ionicons name="pause-circle-outline" size={56} color={ORO} />
+            <Text style={s.vacioTxt}>Los reels están en pausa este mes para cuidar el consumo.{'\n'}Vuelven el {diaReanuda(cupo.reanuda)}.</Text>
+          </View>
+        ) : error ? (
           <View style={s.centro}>
             <Text style={s.vacioTxt}>{error}</Text>
             <TouchableOpacity onPress={cargar} style={s.btnOro}><Text style={s.btnOroTxt}>Reintentar</Text></TouchableOpacity>
