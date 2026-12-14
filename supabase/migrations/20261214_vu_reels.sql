@@ -1,7 +1,7 @@
 -- Reels de Valera University (14/dic/2026)
 --
 -- Videos cortos verticales que suben los admins. El archivo vive en Supabase
--- Storage (bucket privado vu-reels, máx. 50 MB por video, fuera de la base de
+-- Storage (bucket privado vu-reels, máx. 100 MB por video, fuera de la base de
 -- datos); aquí solo va la ficha. La app usa URLs firmadas para ver/descargar.
 -- Verlos es opcional; vu_reels_vistos solo sirve para marcar "nuevo".
 
@@ -53,7 +53,7 @@ revoke all on public.vu_reels, public.vu_reels_vistos from anon;
 
 -- ── Archivos (Storage) ──────────────────────────────────────────────────────
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('vu-reels', 'vu-reels', false, 52428800, array['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'])
+values ('vu-reels', 'vu-reels', false, 104857600, array['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'])
 on conflict (id) do update
   set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 

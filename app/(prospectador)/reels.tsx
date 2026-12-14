@@ -25,7 +25,7 @@ type Urls = Record<string, { ver: string; descargar: string }>
 
 const ORO = '#c9a84c'
 const BUCKET = 'vu-reels'
-const PESO_MAX_MB = 50
+const PESO_MAX_MB = 100
 const EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v' }
 const nombreArchivo = (titulo: string) =>
   (titulo.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'reel') + '.mp4'
@@ -395,8 +395,8 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
             <Ionicons name={video ? 'checkmark-circle' : 'videocam-outline'} size={28} color={ORO} />
             <Text style={s.elegirTxt}>{video ? `Video elegido · ${mb.toFixed(1)} MB` : 'Elegir video vertical'}</Text>
           </TouchableOpacity>
-          {mb > PESO_MAX_MB && <Text style={s.aviso}>Pesa más de 50 MB. Expórtalo en 720p (CapCut: Exportar → Resolución 720p) y vuelve a elegirlo.</Text>}
-          {mb > 25 && mb <= PESO_MAX_MB && <Text style={s.avisoSuave}>Pesa {mb.toFixed(0)} MB. Si lo exportas en 720p carga más rápido para el equipo.</Text>}
+          {mb > PESO_MAX_MB && <Text style={s.aviso}>Pesa más de {PESO_MAX_MB} MB. Expórtalo en 720p (CapCut: Exportar → Resolución 720p) y vuelve a elegirlo.</Text>}
+          {mb > 50 && mb <= PESO_MAX_MB && <Text style={s.avisoSuave}>Pesa {mb.toFixed(0)} MB. Si lo exportas en 720p carga más rápido para el equipo.</Text>}
           <TextInput style={s.input} placeholder="Título" placeholderTextColor="#7a8a99" value={titulo} onChangeText={setTitulo} maxLength={120} />
           <TextInput style={[s.input, { height: 80 }]} placeholder="Descripción (opcional)" placeholderTextColor="#7a8a99"
             value={descripcion} onChangeText={setDescripcion} maxLength={600} multiline />
