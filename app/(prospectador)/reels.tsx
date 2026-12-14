@@ -154,6 +154,41 @@ export default function Reels() {
     return () => clearTimeout(t)
   }, [activo, reels, marcarVisto])
 
+  // Web: la rueda del mouse / trackpad y las flechas avanzan UN reel por gesto.
+  const listaRef = useRef<FlatList<Reel>>(null)
+  const activoRef = useRef(0)
+  activoRef.current = activo
+  const totalRef = useRef(0)
+  totalRef.current = reels.length
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !enFoco || alto <= 0) return
+    const nodo: HTMLElement | undefined = (listaRef.current as any)?.getScrollableNode?.()
+    if (!nodo) return
+    let bloqueado = false
+    const ir = (paso: number) => {
+      if (bloqueado) return
+      const i = Math.max(0, Math.min(totalRef.current - 1, activoRef.current + paso))
+      if (i === activoRef.current) return
+      bloqueado = true
+      listaRef.current?.scrollToIndex({ index: i, animated: true })
+      setActivo(i)
+      setTimeout(() => { bloqueado = false }, 650)
+    }
+    const rueda = (e: WheelEvent) => {
+      e.preventDefault()
+      if (Math.abs(e.deltaY) < 8) return
+      ir(e.deltaY > 0 ? 1 : -1)
+    }
+    const tecla = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return
+      if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); ir(1) }
+      if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); ir(-1) }
+    }
+    nodo.addEventListener('wheel', rueda, { passive: false })
+    window.addEventListener('keydown', tecla)
+    return () => { nodo.removeEventListener('wheel', rueda); window.removeEventListener('keydown', tecla) }
+  }, [enFoco, alto, reels.length])
+
   const alCambiar = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const v = viewableItems.find(x => x.isViewable)
     if (v?.index != null) setActivo(v.index)
@@ -203,7 +238,7 @@ export default function Reels() {
     const enPantalla = index === activo
     const url = urls[item.id]?.ver
     return (
-      <View style={{ height: alto, backgroundColor: '#000' }}>
+      <View style={[{ height: alto, backgroundColor: '#000' }, Platform.OS === 'web' && ({ scrollSnapAlign: 'start', scrollSnapStop: 'always' } as any)]}>
         {enPantalla && enFoco && url ? <Reproductor url={url} /> : (
           <View style={s.placeholder}><Ionicons name="play-circle-outline" size={64} color="#ffffff55" /></View>
         )}
@@ -255,12 +290,17 @@ export default function Reels() {
           </View>
         ) : alto > 0 && (
           <FlatList
+            ref={listaRef}
             data={reels}
             keyExtractor={r => r.id}
             renderItem={renderReel}
-            pagingEnabled
+            // Un reel por deslizón (como Instagram): sin esto un deslizón
+            // fuerte se saltaba varios.
             snapToInterval={alto}
+            snapToAlignment="start"
             decelerationRate="fast"
+            disableIntervalMomentum
+            style={Platform.OS === 'web' ? ({ scrollSnapType: 'y mandatory' } as any) : undefined}
             showsVerticalScrollIndicator={false}
             onViewableItemsChanged={alCambiar}
             viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
