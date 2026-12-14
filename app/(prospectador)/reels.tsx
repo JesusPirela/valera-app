@@ -1,6 +1,7 @@
 // Reels de Valera University: videos cortos verticales, opcionales.
 //
-// Los archivos viven en Cloudflare R2 (función reels-r2 firma las URLs). Se
+// Los archivos viven en Supabase Storage (bucket privado vu-reels, máx. 50 MB,
+// fuera de la base de datos); la app pide URLs firmadas que caducan. Se
 // reproducen dentro de la app: en web con <video> y en el celular con un
 // WebView (la app no trae reproductor nativo y así no hace falta una build
 // nueva de tiendas). Solo se monta el reel que está en pantalla, así no se
@@ -19,10 +20,15 @@ import * as MediaLibrary from 'expo-media-library'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase } from '../../lib/supabase'
 
-type Reel = { id: string; titulo: string; descripcion: string | null; created_at: string }
+type Reel = { id: string; titulo: string; descripcion: string | null; archivo: string; created_at: string }
 type Urls = Record<string, { ver: string; descargar: string }>
 
 const ORO = '#c9a84c'
+const BUCKET = 'vu-reels'
+const PESO_MAX_MB = 50
+const EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v' }
+const nombreArchivo = (titulo: string) =>
+  (titulo.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'reel') + '.mp4'
 
 function htmlVideo(src: string) {
   return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -69,7 +75,7 @@ export default function Reels() {
       const { data: { session } } = await supabase.auth.getSession()
       yo.current = session?.user.id ?? null
       const [lista, perfil, vis] = await Promise.all([
-        supabase.from('vu_reels').select('id, titulo, descripcion, created_at').eq('publicado', true)
+        supabase.from('vu_reels').select('id, titulo, descripcion, archivo, created_at').eq('publicado', true)
           .order('orden', { ascending: false }).order('created_at', { ascending: false }).limit(60),
         yo.current ? supabase.from('profiles').select('role').eq('id', yo.current).maybeSingle() : Promise.resolve({ data: null }),
         supabase.from('vu_reels_vistos').select('reel_id'),
@@ -79,12 +85,18 @@ export default function Reels() {
       setReels(rs)
       setEsAdmin((perfil as any).data?.role === 'admin')
       setVistos(new Set(((vis as any).data ?? []).map((v: any) => v.reel_id)))
-      // URLs firmadas en bloques de 30.
+      // URLs firmadas (6 h): una para ver y otra que fuerza la descarga con su nombre.
       const todas: Urls = {}
-      for (let i = 0; i < rs.length; i += 30) {
-        const { data, error: e } = await supabase.functions.invoke('reels-r2', { body: { accion: 'urls', ids: rs.slice(i, i + 30).map(r => r.id) } })
-        if (e || data?.error) throw new Error(data?.error ?? e?.message)
-        Object.assign(todas, data.urls ?? {})
+      if (rs.length) {
+        const st = supabase.storage.from(BUCKET)
+        const { data: ver, error: e1 } = await st.createSignedUrls(rs.map(r => r.archivo), 21600)
+        if (e1) throw e1
+        const porRuta = new Map((ver ?? []).map(v => [v.path, v.signedUrl]))
+        const descargas = await Promise.all(rs.map(r => st.createSignedUrl(r.archivo, 21600, { download: nombreArchivo(r.titulo) })))
+        rs.forEach((r, i) => {
+          const v = porRuta.get(r.archivo)
+          if (v) todas[r.id] = { ver: v, descargar: descargas[i].data?.signedUrl ?? v }
+        })
       }
       setUrls(todas)
       setError(null)
@@ -148,8 +160,9 @@ export default function Reels() {
 
   function borrar(r: Reel) {
     const hacer = async () => {
-      const { data, error: e } = await supabase.functions.invoke('reels-r2', { body: { accion: 'borrar', id: r.id } })
-      if (e || data?.error) { Alert.alert('Error', data?.error ?? e?.message); return }
+      const { error: e1 } = await supabase.storage.from(BUCKET).remove([r.archivo])
+      const { error: e2 } = await supabase.from('vu_reels').delete().eq('id', r.id)
+      if (e1 || e2) { Alert.alert('Error', (e1 ?? e2)!.message); return }
       setReels(prev => prev.filter(x => x.id !== r.id))
     }
     if (Platform.OS === 'web') { if (window.confirm(`¿Borrar "${r.titulo}"?`)) hacer(); return }
@@ -260,33 +273,42 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
     if (!video || !titulo.trim()) return
     setProgreso(0)
     try {
-      const { data: firma, error: e1 } = await supabase.functions.invoke('reels-r2', { body: { accion: 'subir', tipo: video.tipo, peso: video.peso } })
-      if (e1 || firma?.error) throw new Error(firma?.error ?? e1?.message)
+      const ext = EXT[video.tipo]
+      if (!ext) throw new Error('Solo se aceptan videos MP4, MOV o WEBM.')
+      const ruta = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`
+      const { data: firma, error: e1 } = await supabase.storage.from(BUCKET).createSignedUploadUrl(ruta)
+      if (e1 || !firma) throw new Error(e1?.message ?? 'No se pudo preparar la subida')
+      const urlSubida = firma.signedUrl
 
       if (Platform.OS === 'web') {
         const cuerpo: Blob = video.archivo ?? await (await fetch(video.uri)).blob()
         await new Promise<void>((ok, mal) => {
           const x = new XMLHttpRequest()
-          x.open('PUT', firma.url)
+          x.open('PUT', urlSubida)
           x.setRequestHeader('Content-Type', video.tipo)
           x.upload.onprogress = ev => { if (ev.lengthComputable) setProgreso(ev.loaded / ev.total) }
-          x.onload = () => (x.status < 300 ? ok() : mal(new Error(`R2 respondió ${x.status}`)))
-          x.onerror = () => mal(new Error('Falló la subida (red o permisos del bucket)'))
+          x.onload = () => (x.status < 300 ? ok() : mal(new Error(`El servidor respondió ${x.status}${x.status === 413 ? ' (video muy pesado)' : ''}`)))
+          x.onerror = () => mal(new Error('Falló la subida (revisa tu conexión)'))
           x.send(cuerpo)
         })
       } else {
-        const tarea = FileSystem.createUploadTask(firma.url, video.uri, {
+        const tarea = FileSystem.createUploadTask(urlSubida, video.uri, {
           httpMethod: 'PUT', uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
           headers: { 'Content-Type': video.tipo },
         }, ev => setProgreso(ev.totalBytesSent / Math.max(1, ev.totalBytesExpectedToSend)))
         const res = await tarea.uploadAsync()
-        if (!res || res.status >= 300) throw new Error(`R2 respondió ${res?.status}`)
+        if (!res || res.status >= 300) throw new Error(`El servidor respondió ${res?.status}${res?.status === 413 ? ' (video muy pesado)' : ''}`)
       }
 
-      const { data: reg, error: e2 } = await supabase.functions.invoke('reels-r2', {
-        body: { accion: 'registrar', key: firma.key, titulo: titulo.trim(), descripcion: descripcion.trim() },
+      const { data: ses } = await supabase.auth.getSession()
+      const { error: e2 } = await supabase.from('vu_reels').insert({
+        titulo: titulo.trim(), descripcion: descripcion.trim() || null, archivo: ruta,
+        peso_bytes: video.peso || null, created_by: ses.session?.user.id ?? null,
       })
-      if (e2 || reg?.error) throw new Error(reg?.error ?? e2?.message)
+      if (e2) {
+        supabase.storage.from(BUCKET).remove([ruta]).then(() => {})
+        throw new Error(e2.message)
+      }
       onListo()
     } catch (e: any) {
       setProgreso(null)
@@ -305,8 +327,8 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
             <Ionicons name={video ? 'checkmark-circle' : 'videocam-outline'} size={28} color={ORO} />
             <Text style={s.elegirTxt}>{video ? `Video elegido · ${mb.toFixed(1)} MB` : 'Elegir video vertical'}</Text>
           </TouchableOpacity>
-          {mb > 100 && <Text style={s.aviso}>Pesa más de 100 MB. Expórtalo en 720p (CapCut: Exportar → 720p).</Text>}
-          {mb > 40 && mb <= 100 && <Text style={s.avisoSuave}>Pesa {mb.toFixed(0)} MB. Si lo exportas en 720p carga más rápido para el equipo.</Text>}
+          {mb > PESO_MAX_MB && <Text style={s.aviso}>Pesa más de 50 MB. Expórtalo en 720p (CapCut: Exportar → Resolución 720p) y vuelve a elegirlo.</Text>}
+          {mb > 25 && mb <= PESO_MAX_MB && <Text style={s.avisoSuave}>Pesa {mb.toFixed(0)} MB. Si lo exportas en 720p carga más rápido para el equipo.</Text>}
           <TextInput style={s.input} placeholder="Título" placeholderTextColor="#7a8a99" value={titulo} onChangeText={setTitulo} maxLength={120} />
           <TextInput style={[s.input, { height: 80 }]} placeholder="Descripción (opcional)" placeholderTextColor="#7a8a99"
             value={descripcion} onChangeText={setDescripcion} maxLength={600} multiline />
@@ -315,8 +337,8 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
           )}
           <View style={s.modalBotones}>
             <TouchableOpacity onPress={onCerrar} disabled={progreso != null} style={s.btnGris}><Text style={s.btnGrisTxt}>Cancelar</Text></TouchableOpacity>
-            <TouchableOpacity onPress={subir} disabled={!video || !titulo.trim() || mb > 100 || progreso != null}
-              style={[s.btnOro, (!video || !titulo.trim() || mb > 100 || progreso != null) && { opacity: 0.5 }]}>
+            <TouchableOpacity onPress={subir} disabled={!video || !titulo.trim() || mb > PESO_MAX_MB || progreso != null}
+              style={[s.btnOro, (!video || !titulo.trim() || mb > PESO_MAX_MB || progreso != null) && { opacity: 0.5 }]}>
               <Text style={s.btnOroTxt}>{progreso != null ? `Subiendo ${Math.round(progreso * 100)}%` : 'Subir'}</Text>
             </TouchableOpacity>
           </View>

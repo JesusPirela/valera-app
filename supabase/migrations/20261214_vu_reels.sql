@@ -1,15 +1,15 @@
 -- Reels de Valera University (14/dic/2026)
 --
--- Videos cortos verticales que suben los admins. El archivo vive en Cloudflare
--- R2 (no cobra por reproducciones ni descargas); aquí solo va la ficha.
--- La edge function reels-r2 firma las URLs para subir, ver y descargar.
+-- Videos cortos verticales que suben los admins. El archivo vive en Supabase
+-- Storage (bucket privado vu-reels, máx. 50 MB por video, fuera de la base de
+-- datos); aquí solo va la ficha. La app usa URLs firmadas para ver/descargar.
 -- Verlos es opcional; vu_reels_vistos solo sirve para marcar "nuevo".
 
 create table if not exists public.vu_reels (
   id           uuid primary key default gen_random_uuid(),
   titulo       text not null check (char_length(titulo) between 1 and 120),
   descripcion  text check (descripcion is null or char_length(descripcion) <= 600),
-  r2_key       text not null unique,
+  archivo      text not null unique,   -- ruta dentro del bucket vu-reels
   peso_bytes   bigint,
   publicado    boolean not null default true,
   orden        integer not null default 0,
@@ -50,3 +50,23 @@ create policy vu_reels_vistos_propios on public.vu_reels_vistos for all to authe
   with check (user_id = (select auth.uid()));
 
 revoke all on public.vu_reels, public.vu_reels_vistos from anon;
+
+-- ── Archivos (Storage) ──────────────────────────────────────────────────────
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('vu-reels', 'vu-reels', false, 52428800, array['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'])
+on conflict (id) do update
+  set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- Ver/descargar (URL firmada): equipo, no aliados.
+drop policy if exists vu_reels_archivos_ver on storage.objects;
+create policy vu_reels_archivos_ver on storage.objects for select to authenticated
+  using (bucket_id = 'vu-reels' and exists (select 1 from public.profiles p where p.id = (select auth.uid())
+                                             and p.role not in ('aliado_admin', 'aliado_agente')));
+
+-- Subir/borrar: solo admin.
+drop policy if exists vu_reels_archivos_subir on storage.objects;
+create policy vu_reels_archivos_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'vu-reels' and exists (select 1 from public.profiles p where p.id = (select auth.uid()) and p.role = 'admin'));
+drop policy if exists vu_reels_archivos_borrar on storage.objects;
+create policy vu_reels_archivos_borrar on storage.objects for delete to authenticated
+  using (bucket_id = 'vu-reels' and exists (select 1 from public.profiles p where p.id = (select auth.uid()) and p.role = 'admin'));
