@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
+import { AvatarValeria, NombreValeria } from './AvatarValeria'
 import {
   View, Text, TouchableOpacity, Modal, StyleSheet,
   TextInput, ScrollView, KeyboardAvoidingView, Platform,
@@ -343,8 +344,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
           ...(Platform.OS === 'web' ? { userSelect: 'none', cursor: 'grab', touchAction: 'none' } as any : {}),
         }]}
       >
-        <Text style={s.fabIcon}>✦</Text>
-        <Text style={s.fabLabel}>IA</Text>
+        <AvatarValeria size={FAB - 6} pensando={cargando} />
       </Animated.View>
 
       {/* Modal del chat */}
@@ -358,11 +358,9 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
           {/* Header */}
           <View style={s.header}>
             <View style={s.headerLeft}>
-              <View style={s.avatarChico}>
-                <Text style={s.avatarIcon}>✦</Text>
-              </View>
+              <AvatarValeria size={38} pensando={cargando} />
               <View>
-                <Text style={s.headerTitulo}>Valera IA</Text>
+                <NombreValeria size={18} />
                 <Text style={s.headerSub}>{esEquipo ? 'Tu asistente personal' : 'Asistente de administración'}</Text>
               </View>
             </View>
@@ -416,8 +414,8 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
             >
               {mensajes.length === 0 && (
                 <View style={s.bienvenida}>
-                  <Text style={s.bienvenidaIcon}>✦</Text>
-                  <Text style={s.bienvenidaTitulo}>Hola, soy Valera IA</Text>
+                  <AvatarValeria size={84} />
+                  <Text style={[s.bienvenidaTitulo, { marginTop: 10 }]}>Hola, soy <NombreValeria size={22} /></Text>
                   <Text style={s.bienvenidaSub}>
                     {esEquipo
                       ? 'Pregúntame por tus clientes, tus citas, tus números o busca propiedades del catálogo. También te explico cómo usar la app (por ejemplo: "¿cómo coordino una cita?") y te ayudo con guiones y consejos de venta. Usa los botones de abajo para lo más común.'
@@ -442,7 +440,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
                   (m.tarjetas || m.graficas) && s.burbujaAncha,
                 ]}>
                   {m.role === 'assistant' && (
-                    <Text style={s.burbujaLabel}>✦ Valera IA</Text>
+                    <View style={s.etiquetaIA}><AvatarValeria size={18} /><NombreValeria size={12} /></View>
                   )}
                   {m.imagen_uri && (
                     <Image source={{ uri: m.imagen_uri }} style={s.burbujaImg} resizeMode="cover" />
@@ -463,10 +461,9 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
 
               {cargando && (
                 <View style={[s.burbuja, s.burbujaAI]}>
-                  <Text style={s.burbujaLabel}>✦ Valera IA</Text>
+                  <View style={s.etiquetaIA}><AvatarValeria size={18} pensando /><NombreValeria size={12} /></View>
                   <View style={s.typing}>
-                    <ActivityIndicator size="small" color="#c9a84c" />
-                    <Text style={s.typingTxt}>Consultando datos...</Text>
+                    <Text style={s.typingTxt}>Pensando…</Text>
                   </View>
                 </View>
               )}
@@ -542,6 +539,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
 }
 
 const s = StyleSheet.create({
+  etiquetaIA: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
   // ── Botón flotante ──────────────────────────────────────────
   fab: {
     position: 'absolute',
@@ -550,7 +548,9 @@ const s = StyleSheet.create({
     width: 58,
     height: 58,
     borderRadius: 29,
-    backgroundColor: '#c9a84c',
+    backgroundColor: '#1a2d3e',
+    borderWidth: 2,
+    borderColor: '#c9a84c',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 999,

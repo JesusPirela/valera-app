@@ -56,7 +56,7 @@ serve(async (req) => {
         user_id: a.id, tipo: 'sistema', leida: false, push_enviado: false,
         titulo: vivos === 0 ? '🚨 La IA de Valera no tiene modelos funcionando' : `⚠️ ${fallidos.length} modelo(s) de IA dejaron de funcionar`,
         mensaje: `Siguen funcionando ${vivos} de ${resultados.length}. Fallaron: ${lista}. ` +
-          (vivos === 0 ? 'Valera IA y las descripciones no van a responder hasta reemplazarlos.' : 'La IA sigue respondiendo con los demás, pero conviene reemplazarlos.'),
+          (vivos === 0 ? 'ValerIA y las descripciones no van a responder hasta reemplazarlos.' : 'La IA sigue respondiendo con los demás, pero conviene reemplazarlos.'),
       })))
     }
   }

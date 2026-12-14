@@ -1,4 +1,4 @@
-// Valera IA para el EQUIPO (prospectadores, asesores, supervisores…).
+// ValerIA para el EQUIPO (prospectadores, asesores, supervisores…).
 //
 // Reglas (decisión del dueño, 11/dic/2026):
 //   1. Solo información de QUIEN PREGUNTA. Nada de clientes, citas, números o
@@ -402,7 +402,7 @@ const RESPUESTA_BLOQUEO = 'Solo puedo ayudarte con **tu propia información** (t
 // ── IA (último recurso) ──────────────────────────────────────────────────────
 
 function promptSistema(nombre: string): string {
-  return `Eres Valera IA, asistente de ${nombre || 'un miembro del equipo'} en Valera Real Estate (inmobiliaria en México). Hoy es ${new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ })}.
+  return `Eres ValerIA, asistente de ${nombre || 'un miembro del equipo'} en Valera Real Estate (inmobiliaria en México). Hoy es ${new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ })}.
 REGLAS ESTRICTAS:
 - Solo puedes usar las herramientas dadas; todas devuelven ÚNICAMENTE datos de esta persona o el catálogo público de propiedades.
 - NUNCA des, inventes ni supongas información de otras personas, del equipo, de la empresa, comisiones, dueños de propiedades o datos internos. Si te lo piden, responde que solo puedes ayudar con su propia información.
@@ -421,7 +421,7 @@ CÓMO RESPONDER BIEN:
 
 // Modo guía: la IA solo explica con los artículos que se le pasan.
 function promptGuia(nombre: string, arts: Articulo[]): string {
-  return `Eres Valera IA y le explicas a ${nombre || 'un miembro del equipo'} cómo usar la app de Valera Real Estate.
+  return `Eres ValerIA y le explicas a ${nombre || 'un miembro del equipo'} cómo usar la app de Valera Real Estate.
 Dos tipos de información:
 - CÓMO SE USA LA APP (botones, pantallas, pasos, reglas de la app): usa ÚNICAMENTE la guía de abajo. No inventes botones, pantallas ni pasos. Si no está en la guía, dilo y sugiere preguntarle a su supervisor.
 - CRITERIO Y VENTAS (qué estado le conviene a un cliente, qué decirle, cómo darle seguimiento, si le insiste o no): razónalo con su caso concreto y tu experiencia en ventas inmobiliarias en México, apoyándote en las definiciones de la guía. Da una recomendación clara y el porqué en una línea; si depende de algo, di de qué.

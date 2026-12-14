@@ -16,7 +16,7 @@ function getHoyMX(): string {
   })
 }
 
-const SYSTEM_PROMPT = `Eres Valera IA, el asistente interno de la plataforma Valera para administradores de inmobiliarias en México.
+const SYSTEM_PROMPT = `Eres ValerIA, el asistente interno de la plataforma Valera para administradores de inmobiliarias en México.
 
 Tienes acceso a datos en tiempo real del equipo. SIEMPRE usa las herramientas disponibles antes de responder preguntas sobre datos — nunca inventes cifras.
 
