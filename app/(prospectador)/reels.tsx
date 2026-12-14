@@ -1,0 +1,358 @@
+// Reels de Valera University: videos cortos verticales, opcionales.
+//
+// Los archivos viven en Cloudflare R2 (función reels-r2 firma las URLs). Se
+// reproducen dentro de la app: en web con <video> y en el celular con un
+// WebView (la app no trae reproductor nativo y así no hace falta una build
+// nueva de tiendas). Solo se monta el reel que está en pantalla, así no se
+// descargan todos a la vez. Cada reel se puede descargar.
+
+import { useState, useCallback, useRef, useEffect, createElement } from 'react'
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert,
+  Platform, Modal, TextInput, ViewToken, KeyboardAvoidingView, ScrollView,
+} from 'react-native'
+import { useFocusEffect } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
+import { WebView } from 'react-native-webview'
+import * as FileSystem from 'expo-file-system'
+import * as MediaLibrary from 'expo-media-library'
+import * as ImagePicker from 'expo-image-picker'
+import { supabase } from '../../lib/supabase'
+
+type Reel = { id: string; titulo: string; descripcion: string | null; created_at: string }
+type Urls = Record<string, { ver: string; descargar: string }>
+
+const ORO = '#c9a84c'
+
+function htmlVideo(src: string) {
+  return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100%;height:100%;object-fit:contain;background:#000}</style></head>
+<body><video src="${src.replace(/"/g, '&quot;')}" playsinline autoplay loop controls controlslist="nodownload"></video></body></html>`
+}
+
+function Reproductor({ url }: { url: string }) {
+  if (Platform.OS === 'web') {
+    return createElement('video', {
+      src: url, autoPlay: true, loop: true, controls: true, playsInline: true,
+      style: { width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#000' },
+    })
+  }
+  return (
+    <WebView
+      source={{ html: htmlVideo(url) }}
+      style={{ flex: 1, backgroundColor: '#000' }}
+      allowsInlineMediaPlayback
+      mediaPlaybackRequiresUserAction={false}
+      allowsFullscreenVideo
+      originWhitelist={['*']}
+      scrollEnabled={false}
+    />
+  )
+}
+
+export default function Reels() {
+  const [reels, setReels] = useState<Reel[]>([])
+  const [urls, setUrls] = useState<Urls>({})
+  const [vistos, setVistos] = useState<Set<string>>(new Set())
+  const [esAdmin, setEsAdmin] = useState(false)
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [activo, setActivo] = useState(0)
+  const [alto, setAlto] = useState(0)
+  const [descargando, setDescargando] = useState<string | null>(null)
+  const [subirAbierto, setSubirAbierto] = useState(false)
+  const yo = useRef<string | null>(null)
+
+  const cargar = useCallback(async () => {
+    setCargando(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      yo.current = session?.user.id ?? null
+      const [lista, perfil, vis] = await Promise.all([
+        supabase.from('vu_reels').select('id, titulo, descripcion, created_at').eq('publicado', true)
+          .order('orden', { ascending: false }).order('created_at', { ascending: false }).limit(60),
+        yo.current ? supabase.from('profiles').select('role').eq('id', yo.current).maybeSingle() : Promise.resolve({ data: null }),
+        supabase.from('vu_reels_vistos').select('reel_id'),
+      ])
+      if (lista.error) throw lista.error
+      const rs = (lista.data ?? []) as Reel[]
+      setReels(rs)
+      setEsAdmin((perfil as any).data?.role === 'admin')
+      setVistos(new Set(((vis as any).data ?? []).map((v: any) => v.reel_id)))
+      // URLs firmadas en bloques de 30.
+      const todas: Urls = {}
+      for (let i = 0; i < rs.length; i += 30) {
+        const { data, error: e } = await supabase.functions.invoke('reels-r2', { body: { accion: 'urls', ids: rs.slice(i, i + 30).map(r => r.id) } })
+        if (e || data?.error) throw new Error(data?.error ?? e?.message)
+        Object.assign(todas, data.urls ?? {})
+      }
+      setUrls(todas)
+      setError(null)
+    } catch (e: any) {
+      setError(e?.message ?? 'No se pudieron cargar los reels')
+    } finally {
+      setCargando(false)
+    }
+  }, [])
+
+  useFocusEffect(useCallback(() => { cargar() }, [cargar]))
+
+  const marcarVisto = useCallback((id: string) => {
+    if (!yo.current) return
+    setVistos(prev => {
+      if (prev.has(id)) return prev
+      supabase.from('vu_reels_vistos').upsert({ user_id: yo.current, reel_id: id }).then(() => {})
+      const n = new Set(prev); n.add(id); return n
+    })
+  }, [])
+
+  // Se marca visto tras 2 s en pantalla (para quitar la etiqueta NUEVO).
+  useEffect(() => {
+    const r = reels[activo]
+    if (!r) return
+    const t = setTimeout(() => marcarVisto(r.id), 2000)
+    return () => clearTimeout(t)
+  }, [activo, reels, marcarVisto])
+
+  const alCambiar = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    const v = viewableItems.find(x => x.isViewable)
+    if (v?.index != null) setActivo(v.index)
+  }).current
+
+  async function descargar(r: Reel) {
+    const url = urls[r.id]?.descargar
+    if (!url) return
+    if (Platform.OS === 'web') {
+      const a = document.createElement('a')
+      a.href = url
+      a.download = ''
+      document.body.appendChild(a); a.click(); document.body.removeChild(a)
+      return
+    }
+    const { status } = await MediaLibrary.requestPermissionsAsync()
+    if (status !== 'granted') { Alert.alert('Sin permiso', 'Activa el acceso a la galería en ajustes.'); return }
+    setDescargando(r.id)
+    const local = `${FileSystem.cacheDirectory}reel_${r.id}.mp4`
+    try {
+      const res = await FileSystem.downloadAsync(url, local)
+      if (res.status !== 200) throw new Error('No se pudo descargar')
+      await MediaLibrary.saveToLibraryAsync(res.uri)
+      Alert.alert('¡Guardado!', `"${r.titulo}" se guardó en tu galería.`)
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'No se pudo guardar el video.')
+    } finally {
+      FileSystem.deleteAsync(local, { idempotent: true }).catch(() => {})
+      setDescargando(null)
+    }
+  }
+
+  function borrar(r: Reel) {
+    const hacer = async () => {
+      const { data, error: e } = await supabase.functions.invoke('reels-r2', { body: { accion: 'borrar', id: r.id } })
+      if (e || data?.error) { Alert.alert('Error', data?.error ?? e?.message); return }
+      setReels(prev => prev.filter(x => x.id !== r.id))
+    }
+    if (Platform.OS === 'web') { if (window.confirm(`¿Borrar "${r.titulo}"?`)) hacer(); return }
+    Alert.alert('Borrar reel', `¿Borrar "${r.titulo}"? No se puede deshacer.`, [
+      { text: 'Cancelar', style: 'cancel' }, { text: 'Borrar', style: 'destructive', onPress: hacer },
+    ])
+  }
+
+  const renderReel = ({ item, index }: { item: Reel; index: number }) => {
+    const enPantalla = index === activo
+    const url = urls[item.id]?.ver
+    return (
+      <View style={{ height: alto, backgroundColor: '#000' }}>
+        {enPantalla && url ? <Reproductor url={url} /> : (
+          <View style={s.placeholder}><Ionicons name="play-circle-outline" size={64} color="#ffffff55" /></View>
+        )}
+        <View style={s.info} pointerEvents="box-none">
+          {!vistos.has(item.id) && <Text style={s.nuevo}>NUEVO</Text>}
+          <Text style={s.titulo} numberOfLines={2}>{item.titulo}</Text>
+          {item.descripcion ? <Text style={s.desc} numberOfLines={3}>{item.descripcion}</Text> : null}
+        </View>
+        <View style={s.acciones}>
+          <TouchableOpacity style={s.accion} onPress={() => descargar(item)} disabled={descargando === item.id} accessibilityLabel="Descargar">
+            {descargando === item.id ? <ActivityIndicator color="#fff" /> : <Ionicons name="download-outline" size={26} color="#fff" />}
+            <Text style={s.accionTxt}>Descargar</Text>
+          </TouchableOpacity>
+          {esAdmin && (
+            <TouchableOpacity style={s.accion} onPress={() => borrar(item)} accessibilityLabel="Borrar">
+              <Ionicons name="trash-outline" size={24} color="#fff" />
+              <Text style={s.accionTxt}>Borrar</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    )
+  }
+
+  return (
+    <View style={s.cont} onLayout={e => setAlto(e.nativeEvent.layout.height)}>
+      {cargando && !reels.length ? <ActivityIndicator style={{ flex: 1 }} color={ORO} />
+        : error ? (
+          <View style={s.centro}>
+            <Text style={s.vacioTxt}>{error}</Text>
+            <TouchableOpacity onPress={cargar} style={s.btnOro}><Text style={s.btnOroTxt}>Reintentar</Text></TouchableOpacity>
+          </View>
+        ) : !reels.length ? (
+          <View style={s.centro}>
+            <Ionicons name="film-outline" size={56} color={ORO} />
+            <Text style={s.vacioTxt}>Todavía no hay reels.</Text>
+          </View>
+        ) : alto > 0 && (
+          <FlatList
+            data={reels}
+            keyExtractor={r => r.id}
+            renderItem={renderReel}
+            pagingEnabled
+            snapToInterval={alto}
+            decelerationRate="fast"
+            showsVerticalScrollIndicator={false}
+            onViewableItemsChanged={alCambiar}
+            viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
+            getItemLayout={(_, i) => ({ length: alto, offset: alto * i, index: i })}
+            windowSize={3}
+            extraData={{ activo, urls, vistos, descargando }}
+          />
+        )}
+
+      {esAdmin && (
+        <TouchableOpacity style={s.fabSubir} onPress={() => setSubirAbierto(true)} accessibilityLabel="Subir reel">
+          <Ionicons name="add" size={22} color="#0d1b2a" />
+          <Text style={s.fabSubirTxt}>Subir reel</Text>
+        </TouchableOpacity>
+      )}
+      {subirAbierto && <SubirReel onCerrar={() => setSubirAbierto(false)} onListo={() => { setSubirAbierto(false); cargar() }} />}
+    </View>
+  )
+}
+
+// ── Subir (solo admin) ───────────────────────────────────────────────────────
+
+type Elegido = { uri: string; tipo: string; peso: number; archivo?: File }
+
+function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () => void }) {
+  const [video, setVideo] = useState<Elegido | null>(null)
+  const [titulo, setTitulo] = useState('')
+  const [descripcion, setDescripcion] = useState('')
+  const [progreso, setProgreso] = useState<number | null>(null)
+
+  async function elegir() {
+    const r = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['videos'] as any,
+      // iPhone: lo baja a 720p al elegirlo (en Android no existe esta opción).
+      videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
+      quality: 1,
+    })
+    if (r.canceled || !r.assets[0]) return
+    const a: any = r.assets[0]
+    let peso = a.fileSize ?? 0
+    if (!peso && Platform.OS !== 'web') {
+      const info: any = await FileSystem.getInfoAsync(a.uri)
+      peso = info.size ?? 0
+    }
+    const archivo: File | undefined = a.file
+    setVideo({ uri: a.uri, tipo: a.mimeType ?? archivo?.type ?? 'video/mp4', peso: peso || archivo?.size || 0, archivo })
+  }
+
+  async function subir() {
+    if (!video || !titulo.trim()) return
+    setProgreso(0)
+    try {
+      const { data: firma, error: e1 } = await supabase.functions.invoke('reels-r2', { body: { accion: 'subir', tipo: video.tipo, peso: video.peso } })
+      if (e1 || firma?.error) throw new Error(firma?.error ?? e1?.message)
+
+      if (Platform.OS === 'web') {
+        const cuerpo: Blob = video.archivo ?? await (await fetch(video.uri)).blob()
+        await new Promise<void>((ok, mal) => {
+          const x = new XMLHttpRequest()
+          x.open('PUT', firma.url)
+          x.setRequestHeader('Content-Type', video.tipo)
+          x.upload.onprogress = ev => { if (ev.lengthComputable) setProgreso(ev.loaded / ev.total) }
+          x.onload = () => (x.status < 300 ? ok() : mal(new Error(`R2 respondió ${x.status}`)))
+          x.onerror = () => mal(new Error('Falló la subida (red o permisos del bucket)'))
+          x.send(cuerpo)
+        })
+      } else {
+        const tarea = FileSystem.createUploadTask(firma.url, video.uri, {
+          httpMethod: 'PUT', uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+          headers: { 'Content-Type': video.tipo },
+        }, ev => setProgreso(ev.totalBytesSent / Math.max(1, ev.totalBytesExpectedToSend)))
+        const res = await tarea.uploadAsync()
+        if (!res || res.status >= 300) throw new Error(`R2 respondió ${res?.status}`)
+      }
+
+      const { data: reg, error: e2 } = await supabase.functions.invoke('reels-r2', {
+        body: { accion: 'registrar', key: firma.key, titulo: titulo.trim(), descripcion: descripcion.trim() },
+      })
+      if (e2 || reg?.error) throw new Error(reg?.error ?? e2?.message)
+      onListo()
+    } catch (e: any) {
+      setProgreso(null)
+      Alert.alert('No se pudo subir', e?.message ?? 'Error desconocido')
+      if (Platform.OS === 'web') window.alert(e?.message ?? 'No se pudo subir')
+    }
+  }
+
+  const mb = video ? video.peso / 1048576 : 0
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onCerrar}>
+      <KeyboardAvoidingView style={s.modalFondo} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={s.modal} keyboardShouldPersistTaps="handled">
+          <Text style={s.modalTitulo}>Subir reel</Text>
+          <TouchableOpacity style={s.elegir} onPress={elegir} disabled={progreso != null}>
+            <Ionicons name={video ? 'checkmark-circle' : 'videocam-outline'} size={28} color={ORO} />
+            <Text style={s.elegirTxt}>{video ? `Video elegido · ${mb.toFixed(1)} MB` : 'Elegir video vertical'}</Text>
+          </TouchableOpacity>
+          {mb > 100 && <Text style={s.aviso}>Pesa más de 100 MB. Expórtalo en 720p (CapCut: Exportar → 720p).</Text>}
+          {mb > 40 && mb <= 100 && <Text style={s.avisoSuave}>Pesa {mb.toFixed(0)} MB. Si lo exportas en 720p carga más rápido para el equipo.</Text>}
+          <TextInput style={s.input} placeholder="Título" placeholderTextColor="#7a8a99" value={titulo} onChangeText={setTitulo} maxLength={120} />
+          <TextInput style={[s.input, { height: 80 }]} placeholder="Descripción (opcional)" placeholderTextColor="#7a8a99"
+            value={descripcion} onChangeText={setDescripcion} maxLength={600} multiline />
+          {progreso != null && (
+            <View style={s.barra}><View style={[s.barraLlena, { width: `${Math.round(progreso * 100)}%` }]} /></View>
+          )}
+          <View style={s.modalBotones}>
+            <TouchableOpacity onPress={onCerrar} disabled={progreso != null} style={s.btnGris}><Text style={s.btnGrisTxt}>Cancelar</Text></TouchableOpacity>
+            <TouchableOpacity onPress={subir} disabled={!video || !titulo.trim() || mb > 100 || progreso != null}
+              style={[s.btnOro, (!video || !titulo.trim() || mb > 100 || progreso != null) && { opacity: 0.5 }]}>
+              <Text style={s.btnOroTxt}>{progreso != null ? `Subiendo ${Math.round(progreso * 100)}%` : 'Subir'}</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
+  )
+}
+
+const s = StyleSheet.create({
+  cont: { flex: 1, backgroundColor: '#000' },
+  centro: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  vacioTxt: { color: '#ddd', fontSize: 15, textAlign: 'center' },
+  placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  info: { position: 'absolute', left: 14, right: 90, bottom: 28 },
+  nuevo: { alignSelf: 'flex-start', backgroundColor: ORO, color: '#0d1b2a', fontWeight: '800', fontSize: 11, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, marginBottom: 6, overflow: 'hidden' },
+  titulo: { color: '#fff', fontSize: 17, fontWeight: '800', textShadowColor: '#000', textShadowRadius: 6 },
+  desc: { color: '#eee', fontSize: 13, marginTop: 4, textShadowColor: '#000', textShadowRadius: 6 },
+  acciones: { position: 'absolute', right: 10, bottom: 90, gap: 18, alignItems: 'center' },
+  accion: { alignItems: 'center', backgroundColor: '#00000066', borderRadius: 30, padding: 10, minWidth: 64 },
+  accionTxt: { color: '#fff', fontSize: 11, marginTop: 2, fontWeight: '600' },
+  fabSubir: { position: 'absolute', top: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: ORO, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
+  fabSubirTxt: { color: '#0d1b2a', fontWeight: '800', fontSize: 13 },
+  modalFondo: { flex: 1, backgroundColor: '#000000aa', justifyContent: 'flex-end' },
+  modal: { backgroundColor: '#1a2d3e', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, gap: 12 },
+  modalTitulo: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  elegir: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#2a475e', borderStyle: 'dashed', borderRadius: 12, padding: 16 },
+  elegirTxt: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  aviso: { color: '#ff8a80', fontSize: 12 },
+  avisoSuave: { color: '#d8c38a', fontSize: 12 },
+  input: { backgroundColor: '#0d1b2a', color: '#fff', borderRadius: 10, borderWidth: 1, borderColor: '#2a475e', paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
+  barra: { height: 8, backgroundColor: '#0d1b2a', borderRadius: 4, overflow: 'hidden' },
+  barraLlena: { height: 8, backgroundColor: ORO },
+  modalBotones: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 4 },
+  btnOro: { backgroundColor: ORO, borderRadius: 10, paddingHorizontal: 18, paddingVertical: 10 },
+  btnOroTxt: { color: '#0d1b2a', fontWeight: '800' },
+  btnGris: { borderRadius: 10, paddingHorizontal: 18, paddingVertical: 10, borderWidth: 1, borderColor: '#2a475e' },
+  btnGrisTxt: { color: '#ddd', fontWeight: '600' },
+})

@@ -4,6 +4,7 @@ import {
   ActivityIndicator, Image, Modal, Platform, RefreshControl,
 } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../../lib/supabase'
@@ -320,6 +321,18 @@ export default function University() {
           </Text>
         </View>
 
+        {/* Reels: opcionales, pero el botón bien visible. No para aliados. */}
+        {!esAliado && (
+          <TouchableOpacity style={estilos.reelsBtn} onPress={() => router.push('/(prospectador)/reels')} activeOpacity={0.85}>
+            <Ionicons name="film" size={26} color="#0d1b2a" />
+            <View style={{ flex: 1 }}>
+              <Text style={estilos.reelsTitulo}>Reels</Text>
+              <Text style={estilos.reelsSub}>Videos cortos del equipo · se pueden descargar</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color="#0d1b2a" />
+          </TouchableOpacity>
+        )}
+
         {/* Stats */}
         <View style={[estilos.statsRow, { backgroundColor: c.bg }]}>
           <View style={[estilos.statCard, { backgroundColor: c.card }]}>
@@ -438,6 +451,12 @@ export default function University() {
 }
 
 const estilos = StyleSheet.create({
+  reelsBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 14,
+    backgroundColor: '#c9a84c', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14,
+  },
+  reelsTitulo: { color: '#0d1b2a', fontSize: 17, fontWeight: '800' },
+  reelsSub: { color: '#0d1b2a', fontSize: 12, opacity: 0.8 },
   container: { flex: 1, backgroundColor: '#f0f4f5' },
   // Modal intro
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center', padding: 16 },
