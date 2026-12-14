@@ -18,6 +18,7 @@ import { WebView } from 'react-native-webview'
 import * as FileSystem from 'expo-file-system'
 import * as MediaLibrary from 'expo-media-library'
 import * as ImagePicker from 'expo-image-picker'
+import { comprimirVideo } from '../../lib/comprimir-video'
 import { supabase } from '../../lib/supabase'
 
 type Reel = { id: string; titulo: string; descripcion: string | null; archivo: string; created_at: string }
@@ -318,6 +319,7 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
   const [titulo, setTitulo] = useState('')
   const [descripcion, setDescripcion] = useState('')
   const [progreso, setProgreso] = useState<number | null>(null)
+  const [comprimiendo, setComprimiendo] = useState<number | null>(null)
 
   async function elegir() {
     const r = await ImagePicker.launchImageLibraryAsync({
@@ -334,6 +336,17 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
       peso = info.size ?? 0
     }
     const archivo: File | undefined = a.file
+    // En web se comprime a 720p antes de subir (lib/comprimir-video.web.ts).
+    if (archivo) {
+      setComprimiendo(0)
+      const c = await comprimirVideo(archivo, setComprimiendo)
+      setComprimiendo(null)
+      if (c) {
+        const f = new File([c.blob], 'reel.mp4', { type: 'video/mp4' })
+        setVideo({ uri: c.uri, tipo: 'video/mp4', peso: c.peso, archivo: f })
+        return
+      }
+    }
     setVideo({ uri: a.uri, tipo: a.mimeType ?? archivo?.type ?? 'video/mp4', peso: peso || archivo?.size || 0, archivo })
   }
 
@@ -391,9 +404,9 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
       <KeyboardAvoidingView style={s.modalFondo} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.modal} keyboardShouldPersistTaps="handled">
           <Text style={s.modalTitulo}>Subir reel</Text>
-          <TouchableOpacity style={s.elegir} onPress={elegir} disabled={progreso != null}>
+          <TouchableOpacity style={s.elegir} onPress={elegir} disabled={progreso != null || comprimiendo != null}>
             <Ionicons name={video ? 'checkmark-circle' : 'videocam-outline'} size={28} color={ORO} />
-            <Text style={s.elegirTxt}>{video ? `Video elegido · ${mb.toFixed(1)} MB` : 'Elegir video vertical'}</Text>
+            <Text style={s.elegirTxt}>{comprimiendo != null ? `Comprimiendo… ${Math.round(comprimiendo * 100)}%` : video ? `Video elegido · ${mb.toFixed(1)} MB` : 'Elegir video vertical'}</Text>
           </TouchableOpacity>
           {mb > PESO_MAX_MB && <Text style={s.aviso}>Pesa más de {PESO_MAX_MB} MB. Expórtalo en 720p (CapCut: Exportar → Resolución 720p) y vuelve a elegirlo.</Text>}
           {mb > 50 && mb <= PESO_MAX_MB && <Text style={s.avisoSuave}>Pesa {mb.toFixed(0)} MB. Si lo exportas en 720p carga más rápido para el equipo.</Text>}

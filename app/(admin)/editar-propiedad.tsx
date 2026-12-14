@@ -21,6 +21,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { Ionicons } from '@expo/vector-icons'
 import { videoDentroDelLimite } from '../../lib/limite-video'
+import { comprimirVideo } from '../../lib/comprimir-video'
 import { supabase } from '../../lib/supabase'
 import { completarDireccionConPin } from '../../lib/direccion-desde-pin'
 import EditorTextoGrande from '../../components/EditorTextoGrande'
@@ -115,6 +116,7 @@ export default function EditarPropiedad() {
   const [imagenesEliminar, setImagenesEliminar] = useState<string[]>([])
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const [videoFile, setVideoFile] = useState<{ uri: string; name: string; mimeType: string } | null>(null)
+  const [comprimiendo, setComprimiendo] = useState<number | null>(null)
   const [subiendoVideo, setSubiendoVideo] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null)
@@ -775,8 +777,21 @@ export default function EditarPropiedad() {
     const result = await DocumentPicker.getDocumentAsync({ type: 'video/*', copyToCacheDirectory: true })
     if (result.canceled || !result.assets?.[0]) return
     const a = result.assets[0]
-    if (!videoDentroDelLimite(a.size)) return
-    setVideoFile({ uri: a.uri, name: a.name, mimeType: a.mimeType ?? 'video/mp4' })
+    let elegido = { uri: a.uri, name: a.name, mimeType: a.mimeType ?? 'video/mp4' }
+    let peso = a.size ?? 0
+    // En web se comprime a 720p antes de subir (lib/comprimir-video.web.ts).
+    const archivo: File | undefined = (a as any).file
+    if (archivo) {
+      setComprimiendo(0)
+      const r = await comprimirVideo(archivo, setComprimiendo)
+      setComprimiendo(null)
+      if (r) {
+        elegido = { uri: r.uri, name: a.name.replace(/\.[^.]+$/, '') + '.mp4', mimeType: 'video/mp4' }
+        peso = r.peso
+      }
+    }
+    if (!videoDentroDelLimite(peso)) return
+    setVideoFile(elegido)
   }
 
   async function subirVideoPropiedad(): Promise<string | null> {
@@ -1256,10 +1271,10 @@ export default function EditarPropiedad() {
         <TouchableOpacity
           style={[styles.imagenPicker, { backgroundColor: c.card, borderColor: videoFile ? '#1a6470' : c.border, minHeight: 52 }]}
           onPress={pickVideo}
-          disabled={subiendoVideo}
+          disabled={subiendoVideo || comprimiendo != null}
         >
           <Text style={[styles.imagenPickerText, { color: videoFile ? '#1a6470' : c.textMute }]}>
-            {subiendoVideo ? '⏳ Subiendo video…' : videoFile ? `🎬 ${videoFile.name}` : videoUrl ? '🎬 Reemplazar video' : '🎬 Agregar video (opcional)'}
+            {comprimiendo != null ? `⏳ Comprimiendo video… ${Math.round(comprimiendo * 100)}%` : subiendoVideo ? '⏳ Subiendo video…' : videoFile ? `🎬 ${videoFile.name}` : videoUrl ? '🎬 Reemplazar video' : '🎬 Agregar video (opcional)'}
           </Text>
         </TouchableOpacity>
         {videoFile && (
