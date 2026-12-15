@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
 import {
-  View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Modal, RefreshControl, Platform,
+  View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Modal, RefreshControl, Platform, Alert,
 } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -9,6 +9,7 @@ import { calcularNivel, tituloPorNivel } from '../../lib/gamification'
 import { AccentBackground, AnimatedGradientView, patronDeAcento } from '../../lib/patrones'
 import AvatarConMarco from '../../components/AvatarConMarco'
 import { marcoPorNivel } from '../../lib/marcos'
+import { generarFlyerRanking, FilaFlyer } from '../../lib/flyer-ranking'
 
 // Avatar del ranking con el color/patrón del usuario detrás. Si tiene un patrón
 // animado, se muestra ESTÁTICO y solo se anima al pasar el mouse (o en el modal
@@ -129,6 +130,32 @@ export default function Ranking() {
     networkMode: 'offlineFirst',
   })
   const userId = data?.userId ?? null
+
+  // Solo un admin ve el botón del flyer (la RPC también lo exige).
+  const { data: esAdmin } = useQuery({
+    queryKey: ['ranking-es-admin', userId],
+    queryFn: async () => {
+      const { data: p } = await supabase.from('profiles').select('role').eq('id', userId!).single()
+      return p?.role === 'admin'
+    },
+    enabled: !!userId,
+    staleTime: Infinity,
+  })
+  const [generandoFlyer, setGenerandoFlyer] = useState(false)
+  async function generarFlyer() {
+    const mes = mesSel ?? mesActualMX()
+    setGenerandoFlyer(true)
+    try {
+      const { data: filas, error } = await supabase.rpc('ranking_flyer_mensual', { p_mes: `${mes}-01` })
+      if (error) throw error
+      await generarFlyerRanking((filas ?? []) as FilaFlyer[], nombreMes(mes), `Ranking ${nombreMes(mes)}`)
+    } catch (e: any) {
+      const msg = 'No se pudo generar el flyer: ' + (e?.message ?? 'error desconocido')
+      if (Platform.OS === 'web') window.alert(msg); else Alert.alert('Flyer', msg)
+    } finally {
+      setGenerandoFlyer(false)
+    }
+  }
   const entries = data?.entries ?? []
 
   const { data: segsMap } = useQuery({
@@ -259,6 +286,15 @@ export default function Ranking() {
             </TouchableOpacity>
           ))}
         </ScrollView>
+      )}
+
+      {/* Flyer del mes para mandar al grupo (solo admin). */}
+      {modo === 'mensual' && esAdmin && (
+        <TouchableOpacity style={[s.flyerBtn, generandoFlyer && { opacity: 0.6 }]} onPress={generarFlyer} disabled={generandoFlyer} activeOpacity={0.8}>
+          {generandoFlyer
+            ? <ActivityIndicator size="small" color="#0d1b2a" />
+            : <Text style={s.flyerTxt}>🖼 Flyer de {nombreMes(mesSel ?? mesActualMX())}</Text>}
+        </TouchableOpacity>
       )}
 
       {/* Selector de métrica */}
@@ -466,6 +502,8 @@ const s = StyleSheet.create({
   headerSub:   { fontSize: 12, color: '#7a9ab5', marginTop: 3 },
   toggleRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 },
   mesRow: { flexGrow: 0, paddingTop: 8 },
+  flyerBtn: { alignSelf: 'center', marginTop: 12, backgroundColor: '#c9a84c', borderRadius: 20, paddingHorizontal: 18, paddingVertical: 9, minWidth: 200, alignItems: 'center' },
+  flyerTxt: { color: '#0d1b2a', fontWeight: '800', fontSize: 14 },
   mesRowInner: { paddingHorizontal: 14, gap: 7 },
   mesChip: {
     paddingHorizontal: 13, paddingVertical: 7, borderRadius: 999,
