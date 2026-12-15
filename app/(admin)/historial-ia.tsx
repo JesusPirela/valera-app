@@ -1,4 +1,4 @@
-// Historial de ValerIA (solo admins).
+// Historial de Valeria (solo admins).
 //
 // Todo lo que el equipo (y los admins) le pregunta a la IA queda en
 // ia_historial. Aquí se revisa, sobre todo lo marcado como SOSPECHOSO: alguien
@@ -81,7 +81,7 @@ export default function HistorialIA() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={s.cont}>
-      <Text style={[s.titulo, { color: c.text }]}>Historial de ValerIA</Text>
+      <Text style={[s.titulo, { color: c.text }]}>Historial de Valeria</Text>
       <Text style={[s.sub, { color: c.textMute }]}>
         Todo lo que le preguntan a la IA. Las sospechosas son intentos de ver datos de otros, saltarse reglas o pedir cosas internas.
       </Text>

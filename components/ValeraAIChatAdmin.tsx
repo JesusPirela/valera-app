@@ -131,6 +131,9 @@ const ACCIONES_EQUIPO: { accion: string; txt: string }[] = [
 export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' | 'equipo' }) {
   const esEquipo = modo === 'equipo'
   const [abierto, setAbierto] = useState(false)
+  // El botón se arrastra (el toque lo agarra el arrastre), así que la carita
+  // reacciona desde aquí: cada número nuevo = un saludo.
+  const [toques, setToques] = useState(0)
   const [mensajes, setMensajes] = useState<Mensaje[]>([])
   const [input, setInput] = useState('')
   const [cargando, setCargando] = useState(false)
@@ -195,7 +198,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: (e) => {
       ;(e as any)?.preventDefault?.(); bloquearSeleccion(true)
-      despertar(); pan.setOffset(pos.current); pan.setValue({ x: 0, y: 0 })
+      despertar(); setToques(n => n + 1); pan.setOffset(pos.current); pan.setValue({ x: 0, y: 0 })
     },
     onPanResponderMove: Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false }),
     onPanResponderRelease: (_e, g) => {
@@ -344,7 +347,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
           ...(Platform.OS === 'web' ? { userSelect: 'none', cursor: 'grab', touchAction: 'none' } as any : {}),
         }]}
       >
-        <AvatarValeria size={FAB - 6} pensando={cargando} />
+        <AvatarValeria size={FAB - 6} pensando={cargando} toque={toques} />
       </Animated.View>
 
       {/* Modal del chat */}

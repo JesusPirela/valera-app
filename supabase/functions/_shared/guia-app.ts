@@ -1,4 +1,4 @@
-// Guía de la app para ValerIA (la "memoria local").
+// Guía de la app para Valeria (la "memoria local").
 //
 // Cuando alguien del equipo pregunta CÓMO se hace algo en la app ("¿cómo
 // coordino una cita?"), valera-ai-equipo busca aquí, SIN IA, los artículos
@@ -287,7 +287,7 @@ export const ARTICULOS: Articulo[] = [
       'Usa los filtros rápidos: Venta, Renta, Nuevas, Destacadas, Exclusivas, Sin publicar, y 📍 Querétaro u ✈️ Otros estados.',
       'Toca una tarjeta para ver la ficha completa: fotos, descripción, ubicación ("🗺️ Abrir en Maps") y si ya la publicaste.',
     ],
-    despues: 'También le puedes pedir a ValerIA "busca casas de 3 recámaras en venta hasta 4 millones" y te las lista.',
+    despues: 'También le puedes pedir a Valeria "busca casas de 3 recámaras en venta hasta 4 millones" y te las lista.',
     errores: [
       'Si una casa dice "EN PAUSA" está saturada: no se puede publicar por ahora, pero sí mandársela a un cliente.',
     ],
@@ -398,18 +398,18 @@ export const ARTICULOS: Articulo[] = [
   },
   {
     id: 'valera-ia',
-    titulo: 'Cómo usar ValerIA',
+    titulo: 'Cómo usar Valeria',
     para: PROSPECCION,
-    pantalla: 'Botón flotante de ValerIA',
+    pantalla: 'Botón flotante de Valeria',
     pasos: [
-      'Toca el botón flotante de ValerIA (lo puedes arrastrar a donde no te estorbe).',
+      'Toca el botón flotante de Valeria (lo puedes arrastrar a donde no te estorbe).',
       'Los botones de abajo ("¿A quién contacto hoy?", "Mis citas", "Mis números de hoy", "Mi XP y racha"…) contestan al instante y no tienen límite.',
       'También puedes escribir con tus palabras: buscar propiedades, preguntar por uno de tus clientes, pedir un guion para WhatsApp o preguntar cómo se usa algo de la app.',
       'Con el botón 📰 de arriba ves las novedades de la app (lo que cambió en cada actualización). Si tiene punto rojo, hay algo que no has visto.',
     ],
     despues: 'Las preguntas que necesitan IA tienen un tope de 10 al día; se renuevan cada mañana. Las de "cómo se usa la app" se siguen contestando aunque ya no te queden.',
     errores: [
-      'ValerIA solo ve TU información (tus clientes, tus citas, tus números) y el catálogo. No puede darte datos de compañeros ni de propietarios.',
+      'Valeria solo ve TU información (tus clientes, tus citas, tus números) y el catálogo. No puede darte datos de compañeros ni de propietarios.',
     ],
     claves: ['valera ia', 'ia', 'inteligencia artificial', 'asistente', 'chat ia', 'preguntas', 'limite de preguntas', 'tope de preguntas', 'boton de novedades'],
   },

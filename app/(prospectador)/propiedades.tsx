@@ -1805,7 +1805,7 @@ export default function ProspectadorPropiedades() {
             {filtrosActivos > 0 ? `Filtros (${filtrosActivos})` : 'Filtros'} {mostrarFiltros ? '▲' : '▼'}
           </Text>
         </TouchableOpacity>
-        {/* Ayuda: antes era un botón flotante y se encimaba con el de ValerIA. */}
+        {/* Ayuda: antes era un botón flotante y se encimaba con el de Valeria. */}
         <TouchableOpacity
           style={[styles.helpBtn, { borderColor: acento }]}
           onPress={() => setShowHelp(true)}

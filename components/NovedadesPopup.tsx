@@ -1,6 +1,6 @@
 // Popup de novedades de la app: sale al entrar SOLO si hay alguna que esta
 // persona no ha visto. Al tocar "Entendido" queda vista y ya no vuelve a
-// salir; después se pueden releer en ValerIA → 📰 Novedades.
+// salir; después se pueden releer en Valeria → 📰 Novedades.
 //
 // Espera unos segundos antes de preguntar para no encimarse con los otros
 // popups que salen al abrir (leads de campaña, anuncios, ascenso).
@@ -11,8 +11,8 @@ import { Novedad, novedadesPendientes, marcarNovedadesVistas, fechaNovedad } fro
 
 const ESPERA_MS = 4000
 
-/** Una novedad: título, fecha y sus puntos. La usan el popup y el panel de ValerIA. */
-// El chat de ValerIA siempre es oscuro, sin importar el tema de la app.
+/** Una novedad: título, fecha y sus puntos. La usan el popup y el panel de Valeria. */
+// El chat de Valeria siempre es oscuro, sin importar el tema de la app.
 const OSCURO = { card: '#13283a', border: '#1e3a4a', text: '#e8f0f4', textSub: '#9ab0bc', textMute: '#7a9aaa' }
 
 export function TarjetaNovedad({ n, nueva, oscuro }: { n: Novedad; nueva?: boolean; oscuro?: boolean }) {
@@ -72,7 +72,7 @@ export default function NovedadesPopup() {
           <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ padding: 14, gap: 12 }}>
             {lista.map(n => <TarjetaNovedad key={n.id} n={n} />)}
           </ScrollView>
-          <Text style={[s.pie, { color: c.textMute }]}>Las vuelves a ver cuando quieras en ValerIA → 📰 Novedades.</Text>
+          <Text style={[s.pie, { color: c.textMute }]}>Las vuelves a ver cuando quieras en Valeria → 📰 Novedades.</Text>
           <TouchableOpacity style={[s.boton, guardando && { opacity: 0.6 }]} onPress={entendido} disabled={guardando}>
             <Text style={s.botonTxt}>Entendido</Text>
           </TouchableOpacity>
