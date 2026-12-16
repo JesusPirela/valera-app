@@ -8,7 +8,7 @@ const CORS = {
   'Content-Type': 'application/json',
 }
 
-// OpenRouter primero (cuota gratis confiable, funciona con la key configurada).
+// OpenRouter va de respaldo (ver el orden más abajo).
 // OpenRouter rota su catálogo de modelos ":free" seguido — si estos vuelven a
 // fallar con "model unavailable for free"/"no endpoints found", hay que
 // revisar https://openrouter.ai/api/v1/models y reemplazar por los vigentes
@@ -267,17 +267,9 @@ ${t.amenidades}
 
     const errores: string[] = []
 
-    // 1) OpenRouter (primario — cuota gratis confiable)
-    if (openrouterKey) {
-      for (const mdl of MODELOS_OPENROUTER) {
-        const r = await llamarOpenRouter(openrouterKey, mdl, prompt)
-        if (r.ok) return entregar(r.texto!, mdl)
-        errores.push(`openrouter/${mdl}: ${r.err}`)
-        console.warn(`[mejorar-descripcion] openrouter ${mdl} fallo (${r.status}): ${r.err}`)
-      }
-    }
-
-    // 2) Groq (respaldo — cuota/cuenta independiente de OpenRouter)
+    // 1) Groq primero. 16/dic/2026: los 3 modelos :free de OpenRouter fallaban
+    //    ~30 veces al día (429 / respuesta vacía) y cada descripción perdía
+    //    segundos probándolos antes de llegar aquí, que sí responde.
     if (groqKey) {
       for (const mdl of MODELOS_GROQ) {
         const r = await llamarGroq(groqKey, mdl, prompt)
@@ -287,13 +279,23 @@ ${t.amenidades}
       }
     }
 
-    // 3) Gemini (último respaldo; se prueban varios nombres de modelo)
+    // 2) Gemini (respaldo; se prueban varios nombres de modelo)
     if (geminiKey) {
       for (const mdl of MODELOS_GEMINI) {
         const g = await llamarGemini(geminiKey, mdl, prompt)
         if (g.ok) return entregar(g.texto!, `gemini/${mdl}`)
         errores.push(`gemini/${mdl}: ${g.err}`)
         console.warn(`[mejorar-descripcion] gemini ${mdl} fallo: ${g.err}`)
+      }
+    }
+
+    // 3) OpenRouter (respaldo: sus modelos gratis andan saturados casi siempre)
+    if (openrouterKey) {
+      for (const mdl of MODELOS_OPENROUTER) {
+        const r = await llamarOpenRouter(openrouterKey, mdl, prompt)
+        if (r.ok) return entregar(r.texto!, mdl)
+        errores.push(`openrouter/${mdl}: ${r.err}`)
+        console.warn(`[mejorar-descripcion] openrouter ${mdl} fallo (${r.status}): ${r.err}`)
       }
     }
 

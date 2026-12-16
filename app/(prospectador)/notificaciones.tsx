@@ -59,6 +59,7 @@ function textoAccion(n: Notificacion): string {
   if (n.tipo === 'alarma_retro') return 'Dar la retro'
   if (n.tipo === 'apartado') return 'Revisar apartado'
   if (n.tipo === 'coleccion_favorito') return 'Ver qué le gustó'
+  if (n.tipo === 'reel_visto') return 'Ver cliente'
   if (n.tipo === 'bajada_precio') return 'Ver propiedad'
   if (n.tipo === 'match_cliente') return n.propiedad_id ? 'Ver propiedad' : 'Ir a mis clientes'
   if (n.tipo === 'propiedad_libre') return 'Publicar ahora'

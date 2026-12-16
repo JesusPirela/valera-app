@@ -23,6 +23,7 @@ import { comprimirVideo } from '../../lib/comprimir-video'
 import { useSoltarArchivo, archivoComoAsset } from '../../lib/useSoltarArchivo'
 import { portadaDeVideo } from '../../lib/portada-video'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { normalizarTelefono } from '../../lib/telefono'
 import { supabase } from '../../lib/supabase'
 
 type Reel = { id: string; titulo: string; descripcion: string | null; archivo: string; created_at: string; compartible: boolean; portada: string | null }
@@ -73,6 +74,7 @@ export default function Reels() {
   const [urls, setUrls] = useState<Urls>({})
   const [vistos, setVistos] = useState<Set<string>>(new Set())
   const [esAdmin, setEsAdmin] = useState(false)
+  const [statsAbierto, setStatsAbierto] = useState(false)
   const [cupo, setCupo] = useState<Cupo | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -224,13 +226,19 @@ export default function Reels() {
   }
 
   // Compartir con clientes: enlace personal (con o sin datos de contacto).
+  // Si se escoge un cliente del CRM, el enlace queda ligado a él: se anota en
+  // su historial y al asesor le llega un aviso cuando lo abre.
   const [compartiendo, setCompartiendo] = useState<Reel | null>(null)
+  const [clienteComp, setClienteComp] = useState<ClienteMini | null>(null)
   async function compartir(r: Reel, conContacto: boolean) {
-    setCompartiendo(null)
-    const { data: token, error: e } = await supabase.rpc('reel_compartir', { p_reel: r.id, p_con_contacto: conContacto })
+    const cli = clienteComp
+    setCompartiendo(null); setClienteComp(null)
+    const { data: token, error: e } = await supabase.rpc('reel_compartir', { p_reel: r.id, p_con_contacto: conContacto, p_cliente: cli?.id ?? null })
     if (e || !token) { Alert.alert('No se pudo compartir', e?.message ?? ''); if (Platform.OS === 'web') window.alert(e?.message ?? 'No se pudo compartir'); return }
     const enlace = `https://valeraapp.valerarealestate.com/reel/${token}`
-    abrirChatWhatsApp(`https://wa.me/?text=${encodeURIComponent(`${r.titulo}\n${enlace}`)}`)
+    const tel = cli?.telefono ? normalizarTelefono(cli.telefono) : ''
+    const saludo = cli?.nombre ? `Hola ${cli.nombre.trim().split(/\s+/)[0]}, te comparto este video:\n` : ''
+    abrirChatWhatsApp(`https://wa.me/${tel.length >= 12 ? tel : ''}?text=${encodeURIComponent(`${saludo}${r.titulo}\n${enlace}`)}`)
   }
 
   async function alternarCompartible(r: Reel) {
@@ -343,6 +351,10 @@ export default function Reels() {
 
       {esAdmin && (
         <View style={s.adminBarra}>
+          <TouchableOpacity style={[s.fabSubir, s.btnOrdenar]} onPress={() => setStatsAbierto(true)} accessibilityLabel="Estadísticas de reels">
+            <Ionicons name="stats-chart" size={16} color="#fff" />
+            <Text style={[s.fabSubirTxt, { color: '#fff' }]}>Estadísticas</Text>
+          </TouchableOpacity>
           {reels.length > 1 && (
             <TouchableOpacity style={[s.fabSubir, s.btnOrdenar]} onPress={() => setOrdenarAbierto(true)} accessibilityLabel="Ordenar reels">
               <Ionicons name="swap-vertical" size={18} color="#fff" />
@@ -355,16 +367,18 @@ export default function Reels() {
           </TouchableOpacity>
         </View>
       )}
+      {statsAbierto && <EstadisticasReels onCerrar={() => setStatsAbierto(false)} />}
       {ordenarAbierto && (
         <OrdenarReels reels={reels} onCerrar={() => setOrdenarAbierto(false)}
           onGuardado={nuevos => { setReels(nuevos); setActivo(0); setOrdenarAbierto(false) }} />
       )}
       {compartiendo && (
-        <Modal visible transparent animationType="fade" onRequestClose={() => setCompartiendo(null)}>
+        <Modal visible transparent animationType="fade" onRequestClose={() => { setCompartiendo(null); setClienteComp(null) }}>
           <View style={s.modalFondo}>
             <View style={s.modal}>
               <Text style={s.modalTitulo}>Compartir con un cliente</Text>
               <Text style={{ color: '#9fb3c4', fontSize: 13 }}>Se abre WhatsApp con el enlace de “{compartiendo.titulo}”. El cliente lo ve sin cuenta.</Text>
+              <ElegirCliente elegido={clienteComp} onElegir={setClienteComp} />
               <TouchableOpacity style={s.opcion} onPress={() => compartir(compartiendo, true)}>
                 <Ionicons name="person-circle-outline" size={26} color={ORO} />
                 <View style={{ flex: 1 }}>
@@ -380,7 +394,7 @@ export default function Reels() {
                 </View>
               </TouchableOpacity>
               <View style={s.modalBotones}>
-                <TouchableOpacity onPress={() => setCompartiendo(null)} style={s.btnGris}><Text style={s.btnGrisTxt}>Cancelar</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => { setCompartiendo(null); setClienteComp(null) }} style={s.btnGris}><Text style={s.btnGrisTxt}>Cancelar</Text></TouchableOpacity>
               </View>
             </View>
           </View>
@@ -587,10 +601,147 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
   )
 }
 
+type StatReel = { id: string; titulo: string; publicado: boolean; compartible: boolean; vistos_equipo: number; enlaces: number; a_clientes: number; aperturas: number; enlaces_abiertos: number }
+type StatPersona = { nombre: string | null; enlaces: number; a_clientes: number; aperturas: number }
+
+// Tablero para admins: qué reels ve el equipo y cuáles funcionan con clientes.
+function EstadisticasReels({ onCerrar }: { onCerrar: () => void }) {
+  const [datos, setDatos] = useState<{ equipo: number; reels: StatReel[]; personas: StatPersona[] } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    supabase.rpc('reels_estadisticas').then(({ data, error: e }) => {
+      if (e) setError(e.message); else setDatos(data as any)
+    })
+  }, [])
+  const tot = (k: keyof StatReel) => (datos?.reels ?? []).reduce((a, r) => a + Number(r[k] ?? 0), 0)
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onCerrar}>
+      <View style={s.modalFondo}>
+        <View style={[s.modal, { maxHeight: '88%' }]}>
+          <Text style={s.modalTitulo}>Estadísticas de reels</Text>
+          {error ? <Text style={{ color: '#ff8a80' }}>{error}</Text>
+          : !datos ? <ActivityIndicator color={ORO} style={{ marginVertical: 30 }} />
+          : (
+            <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 6 }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {[
+                  { n: tot('enlaces'), l: 'enlaces creados' },
+                  { n: tot('a_clientes'), l: 'a clientes del CRM' },
+                  { n: tot('aperturas'), l: 'veces abiertos' },
+                ].map(x => (
+                  <View key={x.l} style={s.statTile}>
+                    <Text style={s.statNum}>{x.n}</Text>
+                    <Text style={s.statLbl}>{x.l}</Text>
+                  </View>
+                ))}
+              </View>
+
+              <Text style={s.cliTitulo}>Por reel</Text>
+              {datos.reels.map(r => {
+                const pct = datos.equipo ? Math.min(1, r.vistos_equipo / datos.equipo) : 0
+                return (
+                  <View key={r.id} style={s.statFila}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={[s.opcionTit, { flex: 1, fontSize: 14 }]} numberOfLines={1}>{r.titulo}</Text>
+                      {!r.publicado && <Text style={s.statEtq}>Oculto</Text>}
+                      <Text style={s.statEtq}>{r.compartible ? 'Para clientes' : 'Solo equipo'}</Text>
+                    </View>
+                    <View style={s.statBarra}><View style={[s.statBarraLlena, { width: `${Math.round(pct * 100)}%` }]} /></View>
+                    <Text style={s.opcionSub}>
+                      Lo vieron {r.vistos_equipo} de {datos.equipo} del equipo
+                      {r.compartible ? `  ·  ${r.enlaces} enlaces (${r.a_clientes} a clientes)  ·  abierto ${r.aperturas} ${r.aperturas === 1 ? 'vez' : 'veces'}` : ''}
+                    </Text>
+                  </View>
+                )
+              })}
+
+              <Text style={s.cliTitulo}>Quién comparte más</Text>
+              {datos.personas.length === 0
+                ? <Text style={s.opcionSub}>Nadie ha compartido todavía.</Text>
+                : datos.personas.map((p, i) => (
+                  <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={{ color: '#9fb3c4', width: 18, fontSize: 13 }}>{i + 1}.</Text>
+                    <Text style={{ color: '#fff', flex: 1, fontSize: 14 }} numberOfLines={1}>{p.nombre || 'Sin nombre'}</Text>
+                    <Text style={s.opcionSub}>{p.enlaces} enlaces · {p.aperturas} abiertos</Text>
+                  </View>
+                ))}
+            </ScrollView>
+          )}
+          <View style={s.modalBotones}>
+            <TouchableOpacity onPress={onCerrar} style={s.btnGris}><Text style={s.btnGrisTxt}>Cerrar</Text></TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  )
+}
+
+type ClienteMini = { id: string; nombre: string | null; telefono: string | null }
+
+// Buscador de SUS clientes (opcional). Sin escoger, el enlace es genérico.
+function ElegirCliente({ elegido, onElegir }: { elegido: ClienteMini | null; onElegir: (c: ClienteMini | null) => void }) {
+  const [q, setQ] = useState('')
+  const [lista, setLista] = useState<ClienteMini[]>([])
+  useEffect(() => {
+    if (elegido) return
+    let vivo = true
+    const t = setTimeout(async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      let consulta = supabase.from('clientes').select('id, nombre, telefono')
+        .eq('responsable_id', user.id).is('eliminado_at', null)
+        .order('updated_at', { ascending: false }).limit(5)
+      const txt = q.trim()
+      if (txt) consulta = consulta.ilike('nombre', `%${txt.replace(/[%_,()]/g, ' ')}%`)
+      const { data } = await consulta
+      if (vivo) setLista((data ?? []) as ClienteMini[])
+    }, q ? 300 : 0)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [q, elegido])
+
+  if (elegido) {
+    return (
+      <View style={s.cliElegido}>
+        <Ionicons name="person" size={18} color={ORO} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.opcionTit} numberOfLines={1}>{elegido.nombre || 'Sin nombre'}</Text>
+          <Text style={s.opcionSub}>Te aviso cuando lo abra y queda en su historial.</Text>
+        </View>
+        <TouchableOpacity onPress={() => onElegir(null)} accessibilityLabel="Quitar cliente" hitSlop={10}>
+          <Ionicons name="close-circle" size={22} color="#9fb3c4" />
+        </TouchableOpacity>
+      </View>
+    )
+  }
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={s.cliTitulo}>¿A cuál de tus clientes? <Text style={{ color: '#7a8a99', fontWeight: '400' }}>(opcional)</Text></Text>
+      <TextInput style={s.input} placeholder="Buscar cliente…" placeholderTextColor="#7a8a99" value={q} onChangeText={setQ} />
+      {lista.map(c => (
+        <TouchableOpacity key={c.id} style={s.cliFila} onPress={() => onElegir(c)}>
+          <Ionicons name="person-outline" size={16} color="#9fb3c4" />
+          <Text style={{ color: '#fff', fontSize: 14, flex: 1 }} numberOfLines={1}>{c.nombre || 'Sin nombre'}</Text>
+          {!!c.telefono && <Ionicons name="logo-whatsapp" size={14} color="#25D366" />}
+        </TouchableOpacity>
+      ))}
+    </View>
+  )
+}
+
 const s = StyleSheet.create({
   opcion: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: '#2a475e', borderRadius: 12, padding: 12 },
   opcionTit: { color: '#fff', fontSize: 15, fontWeight: '700' },
   opcionSub: { color: '#9fb3c4', fontSize: 12, marginTop: 2 },
+  cliTitulo: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  statTile: { flex: 1, backgroundColor: '#0d1b2a', borderRadius: 12, padding: 10, alignItems: 'center' },
+  statNum: { color: '#fff', fontSize: 22, fontWeight: '800' },
+  statLbl: { color: '#9fb3c4', fontSize: 11, textAlign: 'center', marginTop: 2 },
+  statFila: { gap: 6, backgroundColor: '#0d1b2a', borderRadius: 10, padding: 10 },
+  statEtq: { color: '#9fb3c4', fontSize: 10, borderWidth: 1, borderColor: '#2a475e', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1 },
+  statBarra: { height: 6, borderRadius: 3, backgroundColor: '#2a475e', overflow: 'hidden' },
+  statBarraLlena: { height: '100%', borderRadius: 3, backgroundColor: ORO },
+  cliFila: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#0d1b2a' },
+  cliElegido: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: ORO, borderRadius: 12, padding: 10 },
   casilla: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   casillaTxt: { color: '#fff', fontSize: 14, flex: 1 },
   cont: { flex: 1, backgroundColor: '#000' },

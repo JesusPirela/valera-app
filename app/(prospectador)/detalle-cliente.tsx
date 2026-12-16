@@ -136,6 +136,8 @@ const TIPO_ICON: Record<string, { icon: string; color: string }> = {
   mensaje:         { icon: 'chatbubble-outline',    color: '#6a1b9a' },
   visita:          { icon: 'home-outline',          color: '#e65100' },
   estado_cambiado: { icon: 'git-branch-outline',   color: '#1a6470' },
+  reel:            { icon: 'film-outline',          color: '#b8860b' },
+  reel_visto:      { icon: 'eye-outline',           color: '#b8860b' },
 }
 
 

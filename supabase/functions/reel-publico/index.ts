@@ -49,9 +49,14 @@ serve(async (req) => {
     const { data: firmada, error } = await db.storage.from('vu-reels').createSignedUrl(reel.archivo, 7200)
     if (error || !firmada) throw new Error(error?.message ?? 'No se pudo preparar el video')
 
-    // Conteo de vistas (para saber qué se comparte más). Sin bloquear la respuesta.
-    db.from('vu_reels_compartidos').update({ vistas: (c.vistas ?? 0) + 1, ultima_vista: new Date().toISOString() })
-      .eq('token', token).then(() => {})
+    // Conteo de vistas y, si el enlace es de un cliente del CRM, aviso al
+    // asesor + nota en el historial (máx. uno cada 6 h; ver reel_registrar_vista).
+    const { error: errVista } = await db.rpc('reel_registrar_vista', { p_token: token })
+    if (errVista) {
+      console.error('[reel-publico] vista', errVista.message)
+      await db.from('vu_reels_compartidos').update({ vistas: (c.vistas ?? 0) + 1, ultima_vista: new Date().toISOString() })
+        .eq('token', token)
+    }
 
     return responder({ titulo: reel.titulo, descripcion: reel.descripcion, video: firmada.signedUrl, portada, contacto })
   } catch (e) {
