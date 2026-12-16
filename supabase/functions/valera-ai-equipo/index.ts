@@ -544,7 +544,10 @@ serve(async (req) => {
     // Para explicar y aconsejar (guía y criterio) va primero la CALIDAD: son
     // llamadas cortas, sin herramientas, así que el tope por minuto aguanta.
     // El modelo chico razonaba mal ("cita a futuro" → "Primer contacto").
-    const PREFERENCIA = [/gemini-flash-latest/, /gpt-oss-120b/, /llama-3\.3-70b/, /qwen/, /gemma/, /nemotron/, /flash-lite/, /20b/]
+    // 15/dic: gemini-flash-latest iba primero pero tardaba >20 s (se agotaba el
+    // tiempo y la respuesta salía a los ~23 s). gpt-oss-120b (Groq) es igual de
+    // bueno para esto y contesta en 1-2 s; Gemini queda de respaldo.
+    const PREFERENCIA = [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /qwen/, /gemma/, /nemotron/, /flash-lite/, /20b/]
     const rango = (m: string) => { const i = PREFERENCIA.findIndex(r => r.test(m)); return i < 0 ? 99 : i }
     const filaCalidad = proveedores().filter(p => !/ultra|550b/.test(p.modelo)).sort((a, b) => rango(a.modelo) - rango(b.modelo))
     // Algunos modelos (qwen) mandan su razonamiento entre <think>…</think>.
@@ -595,7 +598,7 @@ serve(async (req) => {
       // c) La IA lo explica con sus palabras.
       const msgs: any[] = [{ role: 'system', content: promptGuia(miNombre, arts) }, ...historial, { role: 'user', content: pregunta }]
       for (const p of filaCalidad) {
-        const r = await llamarProveedor(p, msgs, { maxTokens: 900, timeoutMs: 20_000 })
+        const r = await llamarProveedor(p, msgs, { maxTokens: 900, timeoutMs: 12_000 })
         const texto = r.ok && typeof r.msg?.content === 'string' ? limpiarTexto(r.msg.content) : ''
         if (!texto) { console.warn('[valera-ai-equipo] guía', p.modelo, r.err); continue }
         await log({ respuesta: texto, modo: 'ia', intencion: sinConversacion ? etiqueta : `guia-conversacion:${principal.id}`, modelo: `${p.nombre}/${p.modelo}` })
@@ -643,7 +646,7 @@ serve(async (req) => {
     for (let paso = 0; paso < 4 && !respuesta; paso++) {
       let r: { ok: boolean; msg?: any; err?: string } = { ok: false }
       while (i < fila.length) {
-        r = await llamarProveedor(fila[i], messages, { tools: TOOLS, maxTokens: 900, timeoutMs: 25_000 })
+        r = await llamarProveedor(fila[i], messages, { tools: TOOLS, maxTokens: 900, timeoutMs: 15_000 })
         if (r.ok) break
         console.warn('[valera-ai-equipo]', fila[i].modelo, r.err)
         i++
