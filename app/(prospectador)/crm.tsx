@@ -1804,7 +1804,7 @@ export default function CRM() {
 
       {/* ── Funnel bar ── */}
       <View style={[s.funnelWrap, { backgroundColor: c.card }]}>
-        <View style={[s.funnelBar, { backgroundColor: darkMode ? c.border : '#e2e8f0' }]}>
+        <View style={[s.funnelBar, { backgroundColor: c.card }]}>
           {total === 0 ? (
             <View style={[s.funnelSeg, { flex: 1, backgroundColor: c.border }]} />
           ) : (
@@ -3015,18 +3015,18 @@ const s = StyleSheet.create({
   // ── Funnel ──────────────────────────────────────────────────────
   funnelWrap: { backgroundColor: '#fff', paddingHorizontal: 16, paddingBottom: 8 },
   funnelBar: {
-    height: 6, flexDirection: 'row', borderRadius: 6, overflow: 'hidden',
+    height: 12, flexDirection: 'row', gap: 2, borderRadius: 6, overflow: 'hidden',
     backgroundColor: '#e2e8f0',
   },
   funnelSeg: { height: '100%' },
   // Un solo renglón que se desliza: con 9 etapas, envolver costaba dos y tres
   // renglones de alto y empujaba a los clientes fuera de la pantalla.
   funnelLegend: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 7, paddingRight: 14,
+    flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 9, paddingRight: 14,
   },
-  legendItem:   { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  legendDot:    { width: 7, height: 7, borderRadius: 4 },
-  legendTxt:    { fontSize: 10, color: '#64748b', fontWeight: '500' },
+  legendItem:   { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 2 },
+  legendDot:    { width: 10, height: 10, borderRadius: 5 },
+  legendTxt:    { fontSize: 12.5, color: '#64748b', fontWeight: '600' },
   funnelEmpty:  { fontSize: 11, color: '#94a3b8', marginTop: 6, fontStyle: 'italic' },
 
   // ── Stage chips ─────────────────────────────────────────────────
