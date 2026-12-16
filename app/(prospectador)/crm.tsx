@@ -127,7 +127,10 @@ const RAZONES_DESCARTE = [
 // El orden es solo para que la lista salga siempre igual: NO es un proceso ni
 // una numeración. Un cliente no "avanza del 2 al 3" — está en uno, y ya. Por
 // eso ni el selector ni la ficha muestran números (ver SelectorEtapa).
-export const ETAPAS_CLIENTE = ORDEN_ESTADOS
+// Los estados que se pueden ELEGIR. "Compró/Apartó c/ext." ya no se ofrece
+// (decisión del dueño, 15/dic/2026); los clientes que ya lo tienen lo conservan
+// y se siguen viendo y filtrando con su etiqueta.
+export const ETAPAS_CLIENTE = ORDEN_ESTADOS.filter(e => e !== 'compro_externo')
 
 function estadoInfo(e: string) {
   return ESTADOS[e] ?? { label: e, color: '#64748b', bg: '#f1f5f9' }
@@ -1462,7 +1465,7 @@ export default function CRM() {
     if (col === 'estado') {
       setCellPicker({
         id: item.id, col, label: 'Cambiar estado',
-        options: ORDEN_ESTADOS.map(e => ({ value: e, label: estadoInfo(e).label, color: estadoInfo(e).color })),
+        options: ETAPAS_CLIENTE.map(e => ({ value: e, label: estadoInfo(e).label, color: estadoInfo(e).color })),
       })
     } else if (col === 'operacion') {
       setCellPicker({
