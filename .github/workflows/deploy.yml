@@ -254,3 +254,13 @@ jobs:
           git add -A
           git commit -qm "build web $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" web-build:web-build
+
+      # Novedades para prospectadores: cada novedades/*.json se publica en la
+      # app (popup y Valeria → 📰). Va DESPUÉS de subir la web para que la nota
+      # no llegue antes que el cambio. Publicar dos veces no duplica.
+      - name: Publicar novedades para prospectadores
+        run: node scripts/publicar-novedades.mjs
+        env:
+          SB_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          SB_ANON: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+          SCHEMA_CHECK_KEY: ${{ secrets.SCHEMA_CHECK_KEY }}

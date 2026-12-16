@@ -397,6 +397,22 @@ export const ARTICULOS: Articulo[] = [
     claves: ['tienda', 'canjear', 'canje', 'premio', 'premios', 'cofre', 'cofres', 'avatar', 'colores', 'monedas', 'coins', 'gastar monedas', 'recompensa', 'recompensas'],
   },
   {
+    id: 'reels',
+    titulo: 'Reels: ver, descargar y compartir videos con tus clientes',
+    para: PROSPECCION,
+    pantalla: 'Universidad → Reels',
+    pasos: [
+      'En la pestaña Universidad toca "Reels". Son videos cortos del equipo: desliza para pasar al siguiente.',
+      'Si el reel se puede descargar, toca el botón de descarga para guardarlo y publicarlo.',
+      'Para mandárselo a un cliente toca "Compartir" y elige "Con mis datos de contacto" (abajo del video sale tu nombre, tu foto y un botón para que te escriba por WhatsApp) o "Sin contacto" (solo el video con la marca de Valera).',
+      'Se abre WhatsApp con el enlace listo. El cliente lo ve sin necesidad de cuenta.',
+    ],
+    errores: [
+      'Si un reel no tiene "Compartir" es de capacitación interna: no es para clientes.',
+    ],
+    claves: ['reel', 'reels', 'video corto', 'videos cortos', 'descargar video', 'compartir video', 'mandar video'],
+  },
+  {
     id: 'valera-ia',
     titulo: 'Cómo usar Valeria',
     para: PROSPECCION,
