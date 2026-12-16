@@ -51,17 +51,18 @@ jobs:
           SB_ANON: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
           cp web/ficha.php dist/ficha.php
+          cp web/reel.php dist/reel.php
           # Con `sed` no: los secrets traen un salto de línea al final y rompen
           # la expresión. Aquí se sustituye leyendo del entorno y limpiando.
           python3 - <<'PY'
           import os
-          ruta = 'dist/ficha.php'
-          with open(ruta, encoding='utf-8') as f:
-              s = f.read()
-          s = s.replace('__SUPABASE_URL__', os.environ['SB_URL'].strip())
-          s = s.replace('__SUPABASE_ANON__', os.environ['SB_ANON'].strip())
-          with open(ruta, 'w', encoding='utf-8') as f:
-              f.write(s)
+          for ruta in ('dist/ficha.php', 'dist/reel.php'):
+              with open(ruta, encoding='utf-8') as f:
+                  s = f.read()
+              s = s.replace('__SUPABASE_URL__', os.environ['SB_URL'].strip())
+              s = s.replace('__SUPABASE_ANON__', os.environ['SB_ANON'].strip())
+              with open(ruta, 'w', encoding='utf-8') as f:
+                  f.write(s)
           PY
 
       - name: Create .htaccess
@@ -83,6 +84,8 @@ jobs:
           # index.html pero con las etiquetas og: de esa propiedad (foto, título
           # y precio) para que la vista previa de WhatsApp muestre la casa.
           RewriteRule ^ficha/([A-Za-z0-9._-]+)/?$ /ficha.php?codigo=$1 [L,QSA]
+          # Igual para los reels compartidos (portada y título del reel).
+          RewriteRule ^reel/([A-Za-z0-9]+)/?$ /reel.php?token=$1 [L,QSA]
 
           # SPA: las rutas como /ficha/VR-1184 no son archivos reales; las sirve
           # index.html y el router del cliente decide qué pintar.
@@ -219,7 +222,7 @@ jobs:
       - name: Forzar index.html/.htaccess/ficha.php (siempre frescos)
         run: |
           ok=0
-          for f in index.html .htaccess ficha.php; do
+          for f in index.html .htaccess ficha.php reel.php; do
             [ -f "dist/$f" ] || continue
             if curl --silent --show-error --fail --connect-timeout 60 \
                  --retry 6 --retry-delay 15 --retry-connrefused \

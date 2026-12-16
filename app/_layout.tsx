@@ -507,6 +507,7 @@ export default function RootLayout() {
     if (loading) return
     if (pathnameRef.current.startsWith('/ficha')) return  // ruta pública, sin auth
     if (pathnameRef.current.startsWith('/coleccion')) return  // colección pública, sin auth
+    if (pathnameRef.current.startsWith('/reel/')) return  // reel compartido, sin auth
     if (pathnameRef.current.startsWith('/formulario')) return  // formulario público, sin auth
     if (pathnameRef.current.startsWith('/ruta')) return  // hoja de ruta por link, sin auth
     if (!session) {
@@ -556,6 +557,7 @@ export default function RootLayout() {
           <Stack.Screen name="(prospectador)" />
           <Stack.Screen name="ficha" />
           <Stack.Screen name="coleccion" />
+          <Stack.Screen name="reel" />
           <Stack.Screen name="formulario" />
         </Stack>
 

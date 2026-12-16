@@ -21,9 +21,11 @@ import * as MediaLibrary from 'expo-media-library'
 import * as ImagePicker from 'expo-image-picker'
 import { comprimirVideo } from '../../lib/comprimir-video'
 import { useSoltarArchivo, archivoComoAsset } from '../../lib/useSoltarArchivo'
+import { portadaDeVideo } from '../../lib/portada-video'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import { supabase } from '../../lib/supabase'
 
-type Reel = { id: string; titulo: string; descripcion: string | null; archivo: string; created_at: string }
+type Reel = { id: string; titulo: string; descripcion: string | null; archivo: string; created_at: string; compartible: boolean; portada: string | null }
 type Urls = Record<string, { ver: string; descargar: string }>
 // Tope mensual (función reels_estado): sin cupo se apagan descargas y luego los reels.
 type Cupo = { ver: boolean; descargas: boolean; gb_mes: number; total_gb: number; descargas_gb: number; reanuda: string }
@@ -97,7 +99,7 @@ export default function Reels() {
       const { data: { session } } = await supabase.auth.getSession()
       yo.current = session?.user.id ?? null
       const [lista, perfil, vis] = await Promise.all([
-        supabase.from('vu_reels').select('id, titulo, descripcion, archivo, created_at').eq('publicado', true)
+        supabase.from('vu_reels').select('id, titulo, descripcion, archivo, created_at, compartible, portada').eq('publicado', true)
           .order('orden', { ascending: false }).order('created_at', { ascending: false }).limit(60),
         yo.current ? supabase.from('profiles').select('role').eq('id', yo.current).maybeSingle() : Promise.resolve({ data: null }),
         supabase.from('vu_reels_vistos').select('reel_id'),
@@ -221,6 +223,23 @@ export default function Reels() {
     }
   }
 
+  // Compartir con clientes: enlace personal (con o sin datos de contacto).
+  const [compartiendo, setCompartiendo] = useState<Reel | null>(null)
+  async function compartir(r: Reel, conContacto: boolean) {
+    setCompartiendo(null)
+    const { data: token, error: e } = await supabase.rpc('reel_compartir', { p_reel: r.id, p_con_contacto: conContacto })
+    if (e || !token) { Alert.alert('No se pudo compartir', e?.message ?? ''); if (Platform.OS === 'web') window.alert(e?.message ?? 'No se pudo compartir'); return }
+    const enlace = `https://valeraapp.valerarealestate.com/reel/${token}`
+    abrirChatWhatsApp(`https://wa.me/?text=${encodeURIComponent(`${r.titulo}\n${enlace}`)}`)
+  }
+
+  async function alternarCompartible(r: Reel) {
+    const nuevo = !r.compartible
+    setReels(prev => prev.map(x => (x.id === r.id ? { ...x, compartible: nuevo } : x)))
+    const { error: e } = await supabase.from('vu_reels').update({ compartible: nuevo }).eq('id', r.id)
+    if (e) setReels(prev => prev.map(x => (x.id === r.id ? { ...x, compartible: !nuevo } : x)))
+  }
+
   function borrar(r: Reel) {
     const hacer = async () => {
       const { error: e1 } = await supabase.storage.from(BUCKET).remove([r.archivo])
@@ -258,6 +277,18 @@ export default function Reels() {
               <Ionicons name="cloud-offline-outline" size={24} color="#fff" />
               <Text style={s.accionTxt}>{`Descargas\nhasta el ${diaReanuda(cupo?.reanuda)}`}</Text>
             </View>
+          )}
+          {item.compartible && (
+            <TouchableOpacity style={s.accion} onPress={() => setCompartiendo(item)} accessibilityLabel="Compartir con un cliente">
+              <Ionicons name="paper-plane-outline" size={24} color="#fff" />
+              <Text style={s.accionTxt}>Compartir</Text>
+            </TouchableOpacity>
+          )}
+          {esAdmin && (
+            <TouchableOpacity style={s.accion} onPress={() => alternarCompartible(item)} accessibilityLabel="Permitir compartir con clientes">
+              <Ionicons name={item.compartible ? 'people' : 'lock-closed-outline'} size={22} color={item.compartible ? '#7fd8a8' : '#fff'} />
+              <Text style={s.accionTxt}>{item.compartible ? 'Para\nclientes' : 'Solo\nequipo'}</Text>
+            </TouchableOpacity>
           )}
           {esAdmin && (
             <TouchableOpacity style={s.accion} onPress={() => borrar(item)} accessibilityLabel="Borrar">
@@ -328,6 +359,33 @@ export default function Reels() {
         <OrdenarReels reels={reels} onCerrar={() => setOrdenarAbierto(false)}
           onGuardado={nuevos => { setReels(nuevos); setActivo(0); setOrdenarAbierto(false) }} />
       )}
+      {compartiendo && (
+        <Modal visible transparent animationType="fade" onRequestClose={() => setCompartiendo(null)}>
+          <View style={s.modalFondo}>
+            <View style={s.modal}>
+              <Text style={s.modalTitulo}>Compartir con un cliente</Text>
+              <Text style={{ color: '#9fb3c4', fontSize: 13 }}>Se abre WhatsApp con el enlace de “{compartiendo.titulo}”. El cliente lo ve sin cuenta.</Text>
+              <TouchableOpacity style={s.opcion} onPress={() => compartir(compartiendo, true)}>
+                <Ionicons name="person-circle-outline" size={26} color={ORO} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.opcionTit}>Con mis datos de contacto</Text>
+                  <Text style={s.opcionSub}>Abajo del video sale tu nombre, tu foto y un botón para que te escriba por WhatsApp.</Text>
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.opcion} onPress={() => compartir(compartiendo, false)}>
+                <Ionicons name="eye-off-outline" size={26} color={ORO} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.opcionTit}>Sin contacto</Text>
+                  <Text style={s.opcionSub}>Solo el video con la marca de Valera.</Text>
+                </View>
+              </TouchableOpacity>
+              <View style={s.modalBotones}>
+                <TouchableOpacity onPress={() => setCompartiendo(null)} style={s.btnGris}><Text style={s.btnGrisTxt}>Cancelar</Text></TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
       {subirAbierto && <SubirReel onCerrar={() => setSubirAbierto(false)} onListo={() => { setSubirAbierto(false); cargar() }} />}
     </View>
   )
@@ -396,6 +454,7 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
   const [video, setVideo] = useState<Elegido | null>(null)
   const [titulo, setTitulo] = useState('')
   const [descripcion, setDescripcion] = useState('')
+  const [compartible, setCompartible] = useState(false)
   const [progreso, setProgreso] = useState<number | null>(null)
   const [comprimiendo, setComprimiendo] = useState<number | null>(null)
   // Web: también se puede arrastrar el video sobre el recuadro.
@@ -464,10 +523,22 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
         if (!res || res.status >= 300) throw new Error(`El servidor respondió ${res?.status}${res?.status === 413 ? ' (video muy pesado)' : ''}`)
       }
 
+      // Portada para la vista previa de WhatsApp (solo web; en el celular se omite).
+      let portada: string | null = null
+      try {
+        const img = await portadaDeVideo(video.archivo ?? video.uri)
+        if (img) {
+          const rp = ruta.replace(/\.[^.]+$/, '.jpg')
+          const { error: ep } = await supabase.storage.from('vu-reels-portadas').upload(rp, img, { contentType: 'image/jpeg', upsert: true })
+          if (!ep) portada = rp
+        }
+      } catch { /* sin portada: la vista previa usa el logo */ }
+
       const { data: ses } = await supabase.auth.getSession()
       const { error: e2 } = await supabase.from('vu_reels').insert({
         titulo: titulo.trim(), descripcion: descripcion.trim() || null, archivo: ruta,
         peso_bytes: video.peso || null, created_by: ses.session?.user.id ?? null,
+        compartible, portada,
       })
       if (e2) {
         supabase.storage.from(BUCKET).remove([ruta]).then(() => {})
@@ -496,6 +567,10 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
           <TextInput style={s.input} placeholder="Título" placeholderTextColor="#7a8a99" value={titulo} onChangeText={setTitulo} maxLength={120} />
           <TextInput style={[s.input, { height: 80 }]} placeholder="Descripción (opcional)" placeholderTextColor="#7a8a99"
             value={descripcion} onChangeText={setDescripcion} maxLength={600} multiline />
+          <TouchableOpacity style={s.casilla} onPress={() => setCompartible(v => !v)} accessibilityRole="checkbox" accessibilityState={{ checked: compartible }}>
+            <Ionicons name={compartible ? 'checkbox' : 'square-outline'} size={22} color={ORO} />
+            <Text style={s.casillaTxt}>Se puede compartir con clientes{'\n'}<Text style={{ color: '#9fb3c4', fontSize: 12 }}>Déjalo sin marcar si es capacitación interna.</Text></Text>
+          </TouchableOpacity>
           {progreso != null && (
             <View style={s.barra}><View style={[s.barraLlena, { width: `${Math.round(progreso * 100)}%` }]} /></View>
           )}
@@ -513,6 +588,11 @@ function SubirReel({ onCerrar, onListo }: { onCerrar: () => void; onListo: () =>
 }
 
 const s = StyleSheet.create({
+  opcion: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: '#2a475e', borderRadius: 12, padding: 12 },
+  opcionTit: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  opcionSub: { color: '#9fb3c4', fontSize: 12, marginTop: 2 },
+  casilla: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  casillaTxt: { color: '#fff', fontSize: 14, flex: 1 },
   cont: { flex: 1, backgroundColor: '#000' },
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
   vacioTxt: { color: '#ddd', fontSize: 15, textAlign: 'center' },
