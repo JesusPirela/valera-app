@@ -608,6 +608,7 @@ type StatPersona = { nombre: string | null; enlaces: number; a_clientes: number;
 function EstadisticasReels({ onCerrar }: { onCerrar: () => void }) {
   const [datos, setDatos] = useState<{ equipo: number; reels: StatReel[]; personas: StatPersona[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [detalle, setDetalle] = useState<string | null>(null)
   useEffect(() => {
     supabase.rpc('reels_estadisticas').then(({ data, error: e }) => {
       if (e) setError(e.message); else setDatos(data as any)
@@ -639,9 +640,11 @@ function EstadisticasReels({ onCerrar }: { onCerrar: () => void }) {
               <Text style={s.cliTitulo}>Por reel</Text>
               {datos.reels.map(r => {
                 const pct = datos.equipo ? Math.min(1, r.vistos_equipo / datos.equipo) : 0
+                const abierto = detalle === r.id
                 return (
-                  <View key={r.id} style={s.statFila}>
+                  <TouchableOpacity key={r.id} style={s.statFila} activeOpacity={0.8} onPress={() => setDetalle(abierto ? null : r.id)}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Ionicons name={abierto ? 'chevron-down' : 'chevron-forward'} size={16} color="#9fb3c4" />
                       <Text style={[s.opcionTit, { flex: 1, fontSize: 14 }]} numberOfLines={1}>{r.titulo}</Text>
                       {!r.publicado && <Text style={s.statEtq}>Oculto</Text>}
                       <Text style={s.statEtq}>{r.compartible ? 'Para clientes' : 'Solo equipo'}</Text>
@@ -651,7 +654,8 @@ function EstadisticasReels({ onCerrar }: { onCerrar: () => void }) {
                       Lo vieron {r.vistos_equipo} de {datos.equipo} del equipo
                       {r.compartible ? `  ·  ${r.enlaces} enlaces (${r.a_clientes} a clientes)  ·  abierto ${r.aperturas} ${r.aperturas === 1 ? 'vez' : 'veces'}` : ''}
                     </Text>
-                  </View>
+                    {abierto && <DetalleReel reelId={r.id} />}
+                  </TouchableOpacity>
                 )
               })}
 
@@ -673,6 +677,63 @@ function EstadisticasReels({ onCerrar }: { onCerrar: () => void }) {
         </View>
       </View>
     </Modal>
+  )
+}
+
+type Detalle = {
+  vieron: { nombre: string; fecha: string }[]
+  faltan: string[]
+  clientes: { cliente: string; asesor: string; vistas: number; ultima: string | null }[]
+  enlaces_sin_cliente: { asesor: string; vistas: number; ultima: string | null }[]
+}
+const fechaCorta = (iso: string | null) => iso
+  ? new Date(iso).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  : ''
+
+// Al tocar un reel en Estadísticas: quién lo vio, quién falta y a qué clientes se mandó.
+function DetalleReel({ reelId }: { reelId: string }) {
+  const [d, setD] = useState<Detalle | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [verFaltan, setVerFaltan] = useState(false)
+  useEffect(() => {
+    supabase.rpc('reels_quien_vio', { p_reel: reelId }).then(({ data, error: e }) => {
+      if (e) setErr(e.message); else setD(data as any)
+    })
+  }, [reelId])
+  if (err) return <Text style={{ color: '#ff8a80', fontSize: 12 }}>{err}</Text>
+  if (!d) return <ActivityIndicator color={ORO} style={{ marginVertical: 8 }} />
+  const fila = (izq: string, der: string, k: string | number) => (
+    <View key={k} style={{ flexDirection: 'row', gap: 8, paddingVertical: 2 }}>
+      <Text style={{ color: '#fff', fontSize: 13, flex: 1 }} numberOfLines={1}>{izq}</Text>
+      <Text style={{ color: '#9fb3c4', fontSize: 12 }}>{der}</Text>
+    </View>
+  )
+  return (
+    <View style={s.detalle}>
+      <Text style={s.detTit}>Lo vieron ({d.vieron.length})</Text>
+      {d.vieron.length === 0 ? <Text style={s.opcionSub}>Nadie todavía.</Text>
+        : d.vieron.map((v, i) => fila(v.nombre, fechaCorta(v.fecha), i))}
+
+      {d.faltan.length > 0 && (
+        <>
+          <TouchableOpacity onPress={() => setVerFaltan(x => !x)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 }}>
+            <Text style={s.detTit}>Les falta verlo ({d.faltan.length})</Text>
+            <Ionicons name={verFaltan ? 'chevron-up' : 'chevron-down'} size={14} color="#9fb3c4" />
+          </TouchableOpacity>
+          {verFaltan && <Text style={{ color: '#c8d3dd', fontSize: 13, lineHeight: 19 }}>{d.faltan.join(', ')}</Text>}
+        </>
+      )}
+
+      {(d.clientes.length > 0 || d.enlaces_sin_cliente.length > 0) && (
+        <>
+          <Text style={[s.detTit, { marginTop: 8 }]}>Clientes</Text>
+          {d.clientes.map((c, i) => fila(`${c.cliente} · de ${c.asesor}`,
+            c.vistas > 0 ? `abierto ${c.vistas}× · ${fechaCorta(c.ultima)}` : 'no lo ha abierto', `c${i}`))}
+          {d.enlaces_sin_cliente.map((c, i) => fila(`Enlace general de ${c.asesor}`,
+            c.vistas > 0 ? `abierto ${c.vistas}× · ${fechaCorta(c.ultima)}` : 'sin abrir', `e${i}`))}
+        </>
+      )}
+    </View>
   )
 }
 
@@ -737,6 +798,8 @@ const s = StyleSheet.create({
   statNum: { color: '#fff', fontSize: 22, fontWeight: '800' },
   statLbl: { color: '#9fb3c4', fontSize: 11, textAlign: 'center', marginTop: 2 },
   statFila: { gap: 6, backgroundColor: '#0d1b2a', borderRadius: 10, padding: 10 },
+  detalle: { borderTopWidth: 1, borderTopColor: '#2a475e', marginTop: 4, paddingTop: 8, gap: 2 },
+  detTit: { color: ORO, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   statEtq: { color: '#9fb3c4', fontSize: 10, borderWidth: 1, borderColor: '#2a475e', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1 },
   statBarra: { height: 6, borderRadius: 3, backgroundColor: '#2a475e', overflow: 'hidden' },
   statBarraLlena: { height: '100%', borderRadius: 3, backgroundColor: ORO },
