@@ -86,6 +86,21 @@ type Cliente = {
 
 type Interaccion = { id: string; tipo: string; descripcion: string; created_at: string }
 
+// "3 dic 2026 · hace 12 días" (hora de México).
+function fechaRegistro(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (isNaN(+d)) return '—'
+  const fecha = d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Mexico_City' })
+  const hoy = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }) + 'T00:00:00')
+  const dia = new Date(d.toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }) + 'T00:00:00')
+  const dias = Math.round((+hoy - +dia) / 86400000)
+  const hace = dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : dias < 31 ? `hace ${dias} días`
+    : dias < 365 ? `hace ${Math.round(dias / 30)} ${Math.round(dias / 30) === 1 ? 'mes' : 'meses'}`
+    : `hace ${Math.floor(dias / 365)} ${Math.floor(dias / 365) === 1 ? 'año' : 'años'}`
+  return `${fecha} · ${hace}`
+}
+
 type Recordatorio = {
   id: string; titulo: string; descripcion: string | null
   fecha_hora: string; completado: boolean; notificado: boolean
@@ -1389,6 +1404,8 @@ export default function DetalleCliente() {
             onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'nivel_interes', label: 'el nivel de interés', tipo: 'opciones', opciones: OPCIONES_INTERES }, cliente.nivel_interes)} />
           <InfoRow icon="megaphone-outline" label="Fuente" value={FUENTE_LABELS[cliente.fuente_lead] ?? cliente.fuente_lead ?? '—'} accentColor={info.color}
             onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'fuente_lead', label: 'la fuente', tipo: 'opciones', opciones: OPCIONES_FUENTE }, cliente.fuente_lead)} />
+          {/* Cuándo se registró (no se edita). */}
+          <InfoRow icon="calendar-outline" label="Registrado" value={fechaRegistro(cliente.created_at)} accentColor={info.color} />
           <InfoRow icon="home-outline" label="Busca en" value={cliente.tipo_operacion === 'venta' ? 'Venta' : cliente.tipo_operacion === 'renta' ? 'Renta' : cliente.tipo_operacion === 'captacion' ? 'Captación' : '—'} accentColor={info.color}
             onEditar={soloLectura ? undefined : () => abrirCampo({ campo: 'tipo_operacion', label: 'lo que busca', tipo: 'opciones', opciones: OPCIONES_OPERACION }, cliente.tipo_operacion)} />
           <InfoRow icon="map-outline" label="Zona" value={cliente.zona_busqueda || '—'} accentColor={info.color}
