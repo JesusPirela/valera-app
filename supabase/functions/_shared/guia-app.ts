@@ -87,7 +87,7 @@ export const ARTICULOS: Articulo[] = [
       'Cita a futuro: le interesa y sí va a visitar, pero más adelante (espera su crédito, se muda en unos meses, viene de fuera…). Ponle un próximo contacto para retomarlo.',
       'Cita agendada: ya tiene una cita con fecha.',
       'Seg. de cierre: ya visitó y está decidiendo, negociando o juntando papeles.',
-      'Apartó / Compró: apartó o compró con nosotros. Compró/Apartó c/ext.: compró por fuera o con otra agencia. Descartado: ya no se va a trabajar (te pide el motivo).',
+      'Apartó / Compró: apartó o compró con nosotros. Descartado: ya no se va a trabajar, incluido si compró por fuera o con otra agencia (te pide el motivo).',
     ],
     despues: 'Ponerle bien el estado sirve para que tus filtros, Mi día y tus números reflejen la realidad.',
     errores: [
