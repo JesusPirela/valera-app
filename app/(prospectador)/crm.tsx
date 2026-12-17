@@ -54,6 +54,8 @@ type Cliente = {
   enviado_crm?: boolean
   responsable_id?: string | null
   donado_por_nombre?: string | null
+  // Pidió "Apartó / Compró" y espera que un admin lo confirme.
+  apartado_pendiente_at?: string | null
   /** De quién venía, si llegó al mover una cartera completa. */
   recibido_de_nombre?: string | null
   recordatorios: { id: string; titulo: string; fecha_hora: string; completado: boolean }[]
@@ -480,6 +482,13 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
                 <View style={[s.fuenteTag, { backgroundColor: darkMode ? c.bg : '#f1f5f9' }]}>
                   <Text style={[s.fuenteTagTxt, { color: c.textSub }]}>
                     {FUENTE_LEAD_LABELS[item.fuente_lead] ?? item.fuente_lead}
+                  </Text>
+                </View>
+              ) : null}
+              {item.apartado_pendiente_at ? (
+                <View style={[s.fuenteTag, { backgroundColor: darkMode ? '#2a1e05' : '#fff7e0', borderWidth: 1, borderColor: darkMode ? '#7a5a10' : '#f0c95a' }]}>
+                  <Text style={[s.fuenteTagTxt, { color: darkMode ? '#f0c95a' : '#8a5a00' }]} numberOfLines={1}>
+                    ⏳ Apartado por confirmar
                   </Text>
                 </View>
               ) : null}
@@ -988,7 +997,7 @@ export default function CRM() {
       for (let desde = 0; ; desde += PAGE) {
         let q = supabase
           .from('clientes')
-          .select('id, nombre, telefono, email, empresa, fuente_lead, estado, tipo_operacion, proximo_contacto, created_at, updated_at, nivel_interes, notas, zona_busqueda, presupuesto, tipo_credito, es_lead_campania, enviado_crm, responsable_id, donado_por_nombre, recibido_de_nombre, recordatorios(id, titulo, fecha_hora, completado)')
+          .select('id, nombre, telefono, email, empresa, fuente_lead, estado, tipo_operacion, proximo_contacto, created_at, updated_at, nivel_interes, notas, zona_busqueda, presupuesto, tipo_credito, es_lead_campania, enviado_crm, responsable_id, donado_por_nombre, recibido_de_nombre, apartado_pendiente_at, recordatorios(id, titulo, fecha_hora, completado)')
           .is('eliminado_at', null)
           // Los tres CRM del gerente son conjuntos SEPARADOS: una ficha está
           // en uno o en otro, nunca en dos. Un propietario vive en su cartera
@@ -1424,12 +1433,16 @@ export default function CRM() {
         if (!esAliado(userRole)) {
           const { data: { user } } = await getUsuarioActual()
           if (user) {
+            // El premio de venta cerrada lo da la base al CONFIRMARSE el
+            // apartado (20261217_apartado_por_confirmar), no al pedirlo.
             if (value === 'cita_agendada') registrarAccion(user.id, 'agendar_cita').catch(() => {})
-            else if (value === 'compro')   registrarAccion(user.id, 'cerrar_venta').catch(() => {})
           }
           if (value === 'compro' && userRole !== 'admin') {
-            const msg = '✅ Solicitud de apartado enviada. El equipo lo revisará y confirmará pronto.'
+            const msg = '✅ Solicitud de apartado enviada. Tu cliente se queda en su etapa como "⏳ Apartado por confirmar" hasta que un admin lo confirme.'
             Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Solicitud enviada', msg)
+            // La base lo dejó en su etapa anterior: se vuelve a traer para no
+            // seguir enseñándolo como apartado.
+            queryClient.invalidateQueries({ queryKey: ['clientes'] })
           }
         }
         // Si sigue activo, que no se quede sin siguiente paso.

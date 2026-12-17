@@ -76,6 +76,8 @@ type Cliente = {
   donado_por_nombre?: string | null
   recibido_de_nombre?: string | null
   recibido_at?: string | null
+  // Pidió "Apartó / Compró" y espera que un admin lo confirme.
+  apartado_pendiente_at?: string | null
   // Los de la ficha que alimentan el mensaje del grupo de citas. Ya venian en
   // el select('*'); solo faltaba declararlos.
   num_personas?: string | null
@@ -505,6 +507,19 @@ export default function DetalleCliente() {
   // etapa que no se guardó.
   async function cambiarEtapa(etapa: string) {
     if (soloLectura) return
+    // Quien no es admin no lo pone en "Apartó / Compró": lo PIDE y un admin lo
+    // confirma (lo detiene la base, ver 20261217_apartado_por_confirmar).
+    const pide = etapa === 'compro' && userRole !== 'admin' && !esAliado(userRole) && cliente?.estado !== 'compro'
+    if (pide) {
+      const msg = '¿El cliente ya apartó? Se le avisa a un admin para que lo confirme. Mientras tanto se queda en su etapa actual como "⏳ Apartado por confirmar".'
+      const ok = Platform.OS === 'web'
+        ? window.confirm(msg)
+        : await new Promise<boolean>(r => Alert.alert('Confirmar apartado', msg, [
+            { text: 'Cancelar', style: 'cancel', onPress: () => r(false) },
+            { text: 'Sí, enviar', onPress: () => r(true) },
+          ]))
+      if (!ok) return
+    }
     // Se pide de vuelta la fila: un UPDATE que RLS rechaza NO devuelve error,
     // devuelve cero filas. Sin esto, abrir el cliente de alguien más y tocar
     // una etapa no hacía nada y tampoco avisaba de nada.
@@ -519,6 +534,11 @@ export default function DetalleCliente() {
         : 'No tienes permiso para cambiar la etapa de este cliente.'
       if (Platform.OS === 'web') window.alert('⚠ ' + msg)
       else Alert.alert('Error', msg)
+    }
+    else if (pide) {
+      const m = '✅ Solicitud enviada. Te avisamos en cuanto un admin confirme el apartado.'
+      if (Platform.OS === 'web') window.alert(m)
+      else Alert.alert('Solicitud enviada', m)
     }
     // El CRM agrupa por etapa, así que también hay que refrescarlo.
     queryClient.invalidateQueries({ queryKey: ['clientes'] })
@@ -1168,6 +1188,9 @@ export default function DetalleCliente() {
             onCambiar={cambiarEtapa}
             cerrados={ESTADOS_CERRADOS}
           />
+          {cliente.apartado_pendiente_at ? (
+            <Text style={styles.apartadoPendiente}>⏳ Apartado por confirmar · un admin lo está revisando</Text>
+          ) : null}
         </View>
       </View>
 
@@ -2158,6 +2181,7 @@ export default function DetalleCliente() {
 
 // ── Main styles ──────────────────────────────────────────
 const styles = StyleSheet.create({
+  apartadoPendiente: { textAlign: 'center', fontSize: 12.5, fontWeight: '800', color: '#8a5a00', backgroundColor: '#fff7e0', paddingVertical: 6, paddingHorizontal: 10 },
   container: { flex: 1, backgroundColor: '#f0f4f8' },
   content: { paddingBottom: 60 },
 

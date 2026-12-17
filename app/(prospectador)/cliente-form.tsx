@@ -497,8 +497,8 @@ export default function ClienteForm() {
           // por cliente al día (lo controla el servidor).
           registrarSeguimiento(idGuardado, params.id!).catch(() => {})
           if (estado !== estadoOriginalRef.current) {
+            // La venta cerrada la premia la base al confirmarse el apartado.
             if (estado === 'cita_agendada') registrarAccion(idGuardado, 'agendar_cita').catch(() => {})
-            else if (estado === 'compro')   registrarAccion(idGuardado, 'cerrar_venta').catch(() => {})
           }
         }
         // Actualizar la lista del CRM al instante: updated_at = ahora hace que
@@ -525,8 +525,8 @@ export default function ClienteForm() {
               p_prospectador_nombre: nombreProspectador,
             })
             registrarAccion(idGuardado, 'agregar_cliente').catch(() => {})
+            // La venta cerrada la premia la base al confirmarse el apartado.
             if (estado === 'cita_agendada') registrarAccion(idGuardado, 'agendar_cita').catch(() => {})
-            else if (estado === 'compro')   registrarAccion(idGuardado, 'cerrar_venta').catch(() => {})
           }
         }
       }

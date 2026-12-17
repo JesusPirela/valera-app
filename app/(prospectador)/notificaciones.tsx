@@ -13,6 +13,8 @@ import {
   PanResponder,
   Platform,
   Dimensions,
+  ScrollView,
+  TextInput,
 } from 'react-native'
 import { useFocusEffect, router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -36,6 +38,19 @@ const COLOR_CAT: Record<Categoria, { fuerte: string; suave: string; suaveOscuro:
   oportunidad: { fuerte: '#1a8a5a', suave: '#e3f6ec', suaveOscuro: '#10301f', etiqueta: '💡 Oportunidades' },
   novedad:     { fuerte: '#5b7183', suave: '#ffffff', suaveOscuro: '#16263a', etiqueta: '📰 Novedades' },
 }
+
+// Filtros por tipo, para encontrar rápido un tipo de aviso. Agrupan los tipos
+// como los piensa el prospectador, no como se guardan. Lo que no cae en
+// ningún grupo va en "Otros".
+const GRUPOS_FILTRO: { id: string; label: string; tipos: string[] }[] = [
+  { id: 'leads',        label: '🔥 Leads',        tipos: ['alarma_lead', 'nuevo_cliente', 'lead_caliente', 'solicitud_web'] },
+  { id: 'citas',        label: '📅 Citas',        tipos: ['cita', 'alarma_retro', 'apartado'] },
+  { id: 'seguimientos', label: '⏰ Seguimientos', tipos: ['recordatorio'] },
+  { id: 'clientes',     label: '👤 Mis clientes', tipos: ['coleccion_favorito', 'reel_visto', 'match_cliente'] },
+  { id: 'propiedades',  label: '🏠 Propiedades',  tipos: ['nueva_propiedad', 'destacada', 'exclusiva', 'bajada_precio', 'propiedad_libre'] },
+]
+const GRUPO_DE_TIPO = new Map(GRUPOS_FILTRO.flatMap(g => g.tipos.map(t => [t, g.id] as const)))
+const grupoDe = (tipo: string | null | undefined) => (tipo && GRUPO_DE_TIPO.get(tipo)) || 'otros'
 
 const precioCorto = (n: number | null | undefined): string => {
   if (!n || !isFinite(n)) return ''
@@ -439,6 +454,40 @@ export default function Notificaciones() {
   })
 
   const [citaAbierta, setCitaAbierta] = useState<CitaPorConfirmar | null>(null)
+  // Filtro por tipo (null = todos).
+  const [filtro, setFiltro] = useState<string | null>(null)
+
+  // Apartado por confirmar: el admin toca el aviso y contesta Sí o No.
+  const { data: esAdmin = false } = useQuery({
+    queryKey: ['notif-es-admin'],
+    staleTime: Infinity,
+    queryFn: async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return false
+      const { data } = await supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle()
+      return data?.role === 'admin'
+    },
+  })
+  const [apartado, setApartado] = useState<{ notif: Notificacion; cliente: string } | null>(null)
+  const [rechazando, setRechazando] = useState(false)
+  const [motivo, setMotivo] = useState('')
+  const [resolviendo, setResolviendo] = useState(false)
+  async function resolverApartado(aprobar: boolean) {
+    if (!apartado?.notif.cliente_id) return
+    setResolviendo(true)
+    const { error } = await supabase.rpc('resolver_apartado', {
+      p_cliente: apartado.notif.cliente_id, p_aprobar: aprobar, p_motivo: aprobar ? null : motivo.trim() || null,
+    })
+    setResolviendo(false)
+    if (error) {
+      const m = 'No se pudo guardar: ' + error.message
+      Platform.OS === 'web' ? window.alert(m) : alert(m)
+      return
+    }
+    setApartado(null); setRechazando(false); setMotivo('')
+    queryClient.invalidateQueries({ queryKey: ['notificaciones'] })
+    queryClient.invalidateQueries({ queryKey: ['clientes'] })
+  }
   // Abiertas al entrar (lo pidió el usuario); se pueden plegar con su encabezado.
   const [verNovedades, setVerNovedades] = useState(true)
 
@@ -491,13 +540,27 @@ export default function Notificaciones() {
   }
 
   // Secciones. Dentro de cada una: sin leer primero, luego por fecha.
+  // Cuántos avisos hay de cada grupo (y sin leer), para pintar solo los
+  // filtros que tienen algo.
+  const conteoGrupos = useMemo(() => {
+    const m: Record<string, { total: number; sinLeer: number }> = {}
+    for (const n of notificaciones) {
+      const g = (m[grupoDe(n.tipo)] ??= { total: 0, sinLeer: 0 })
+      g.total++; if (!n.leida) g.sinLeer++
+    }
+    return m
+  }, [notificaciones])
+  const filtrosVisibles = [...GRUPOS_FILTRO, { id: 'otros', label: '🔔 Otros', tipos: [] }].filter(g => conteoGrupos[g.id]?.total)
+  // Si el filtro elegido se quedó sin avisos (se borraron), vuelve a Todos.
+  const filtroEf = filtro && conteoGrupos[filtro]?.total ? filtro : null
+
   const secciones = useMemo(() => {
     const g: Record<Categoria, Notificacion[]> = { accion: [], oportunidad: [], novedad: [] }
-    for (const n of notificaciones) g[categoria(n.tipo)].push(n)
+    for (const n of notificaciones) if (!filtroEf || grupoDe(n.tipo) === filtroEf) g[categoria(n.tipo)].push(n)
     for (const k of Object.keys(g) as Categoria[]) g[k].sort((a, b) =>
       Number(a.leida) - Number(b.leida) || b.created_at.localeCompare(a.created_at))
     return g
-  }, [notificaciones])
+  }, [notificaciones, filtroEf])
   const pendientesAccion = secciones.accion.filter(n => !n.leida).length
   const nuevasOport = secciones.oportunidad.filter(n => !n.leida).length
 
@@ -680,6 +743,18 @@ export default function Notificaciones() {
     // Ruta directa (ej. colección) tiene prioridad sobre cliente/propiedad.
     if (item.accion_url) { router.push(item.accion_url as any); return }
 
+    // Admin + apartado que sigue pendiente: Sí / No aquí mismo. Si ya se
+    // resolvió (o es un aviso viejo), abre la ficha como siempre.
+    if (item.tipo === 'apartado' && esAdmin && item.cliente_id) {
+      const { data: cl } = await supabase.from('clientes')
+        .select('nombre, apartado_pendiente_at').eq('id', item.cliente_id).maybeSingle()
+      if (cl?.apartado_pendiente_at) {
+        setRechazando(false); setMotivo('')
+        setApartado({ notif: item, cliente: cl.nombre ?? 'el cliente' })
+        return
+      }
+    }
+
     if (item.tipo === 'recordatorio' && item.cliente_id) {
       router.push(`/(prospectador)/detalle-cliente?id=${item.cliente_id}`)
     } else if (item.tipo === 'lead_caliente' && item.chatbot_lead_id) {
@@ -784,6 +859,26 @@ export default function Notificaciones() {
         </View>
       )}
 
+      {filtrosVisibles.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtrosRow} contentContainerStyle={styles.filtrosInner}>
+          {[{ id: null as string | null, label: 'Todos' }, ...filtrosVisibles].map(g => {
+            const activo = filtroEf === g.id
+            const sinLeer = g.id ? conteoGrupos[g.id]?.sinLeer ?? 0 : 0
+            return (
+              <TouchableOpacity key={g.id ?? 'todos'} onPress={() => setFiltro(g.id)} activeOpacity={0.8}
+                style={[styles.filtroChip, { borderColor: activo ? '#1a6470' : c.border, backgroundColor: activo ? '#1a6470' : c.card }]}>
+                <Text style={[styles.filtroTxt, { color: activo ? '#fff' : c.text }]}>{g.label}</Text>
+                {sinLeer > 0 && (
+                  <View style={[styles.filtroBadge, { backgroundColor: activo ? '#fff' : '#d64545' }]}>
+                    <Text style={[styles.filtroBadgeTxt, { color: activo ? '#1a6470' : '#fff' }]}>{sinLeer > 99 ? '99+' : sinLeer}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            )
+          })}
+        </ScrollView>
+      )}
+
       {loading ? (
         <ActivityIndicator size="large" color="#1a6470" style={{ marginTop: 40 }} />
       ) : notificaciones.length === 0 ? (
@@ -869,11 +964,64 @@ export default function Notificaciones() {
           </View>
         </View>
       </Modal>
+
+      {/* Confirmar un apartado (solo admin). */}
+      <Modal visible={!!apartado} transparent animationType="fade" onRequestClose={() => setApartado(null)}>
+        <View style={styles.movOverlay}>
+          <View style={styles.movModal}>
+            <Text style={styles.movTitulo}>¿Se confirma el apartado?</Text>
+            <Text style={styles.movSub}>{apartado?.notif.mensaje?.split('\n')[0]}</Text>
+            {rechazando ? (
+              <>
+                <Text style={styles.aparLbl}>¿Por qué no? (opcional, se lo enviamos al prospectador)</Text>
+                <TextInput value={motivo} onChangeText={setMotivo} placeholder="Ej. todavía no deja el apartado" placeholderTextColor="#99a"
+                  style={styles.aparInput} multiline maxLength={200} />
+                <View style={styles.movAcciones}>
+                  <TouchableOpacity style={styles.movCancelar} onPress={() => setRechazando(false)} disabled={resolviendo}>
+                    <Text style={styles.movCancelarTxt}>Atrás</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.movGuardar, { backgroundColor: '#d64545' }, resolviendo && { opacity: 0.5 }]}
+                    onPress={() => resolverApartado(false)} disabled={resolviendo}>
+                    {resolviendo ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.movGuardarTxt}>No confirmar</Text>}
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <View style={styles.movAcciones}>
+                <TouchableOpacity style={styles.movCancelar} onPress={() => setApartado(null)} disabled={resolviendo}>
+                  <Text style={styles.movCancelarTxt}>Después</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.movGuardar, { backgroundColor: '#d64545', minWidth: 80 }]} onPress={() => setRechazando(true)} disabled={resolviendo}>
+                  <Text style={styles.movGuardarTxt}>No</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.movGuardar, { backgroundColor: '#1a8a5a', minWidth: 80 }, resolviendo && { opacity: 0.5 }]}
+                  onPress={() => resolverApartado(true)} disabled={resolviendo}>
+                  {resolviendo ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.movGuardarTxt}>Sí, apartó</Text>}
+                </TouchableOpacity>
+              </View>
+            )}
+            {apartado && (
+              <TouchableOpacity onPress={() => { const id = apartado.notif.cliente_id; setApartado(null); router.push(`/(prospectador)/detalle-cliente?id=${id}` as any) }}>
+                <Text style={styles.aparVer}>Ver ficha de {apartado.cliente} ›</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
+  filtrosRow: { flexGrow: 0, marginBottom: 10 },
+  filtrosInner: { gap: 8, paddingRight: 8 },
+  filtroChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
+  filtroTxt: { fontSize: 13, fontWeight: '700' },
+  filtroBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
+  filtroBadgeTxt: { fontSize: 10.5, fontWeight: '900' },
+  aparLbl: { fontSize: 12.5, color: '#556', fontWeight: '700', marginBottom: 6 },
+  aparInput: { borderWidth: 1, borderColor: '#d5dde3', borderRadius: 10, padding: 10, minHeight: 60, fontSize: 14, color: '#1a2a33', marginBottom: 12, textAlignVertical: 'top' },
+  aparVer: { textAlign: 'center', color: '#1a6470', fontWeight: '700', fontSize: 13, marginTop: 14 },
   container: { flex: 1, padding: 16, backgroundColor: '#f5f5f5' },
   movOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   movModal: { backgroundColor: '#fff', borderRadius: 18, padding: 20, width: '100%', maxWidth: 420 },

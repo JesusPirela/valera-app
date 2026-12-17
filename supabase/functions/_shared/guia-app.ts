@@ -87,7 +87,7 @@ export const ARTICULOS: Articulo[] = [
       'Cita a futuro: le interesa y sí va a visitar, pero más adelante (espera su crédito, se muda en unos meses, viene de fuera…). Ponle un próximo contacto para retomarlo.',
       'Cita agendada: ya tiene una cita con fecha.',
       'Seg. de cierre: ya visitó y está decidiendo, negociando o juntando papeles.',
-      'Apartó / Compró: apartó o compró con nosotros. Descartado: ya no se va a trabajar, incluido si compró por fuera o con otra agencia (te pide el motivo).',
+      'Apartó / Compró: apartó o compró con nosotros. Al elegirlo se le avisa a un admin para que lo confirme; mientras tanto el cliente se queda en su etapa con "⏳ Apartado por confirmar" y te llega un aviso cuando lo confirman (o el motivo si no). Descartado: ya no se va a trabajar, incluido si compró por fuera o con otra agencia (te pide el motivo).',
     ],
     despues: 'Ponerle bien el estado sirve para que tus filtros, Mi día y tus números reflejen la realidad.',
     errores: [
@@ -247,6 +247,7 @@ export const ARTICULOS: Articulo[] = [
     pantalla: 'Avisos',
     pasos: [
       'En la pestaña Avisos los avisos vienen en tres secciones: "🔥 Requiere acción" (algo que tienes que hacer), "💡 Oportunidades" (propiedades que les quedan a tus clientes, cambios de precio) y "📰 Novedades" (información).',
+      'Arriba puedes filtrar por tipo: Leads, Citas, Seguimientos, Mis clientes, Propiedades u Otros. El numerito rojo dice cuántos tienes sin leer de cada uno; "Todos" los vuelve a mostrar.',
       'Toca un aviso para ir directo a resolverlo (por ejemplo "Atender ahora", "Ver qué le gustó", "Ver propiedad").',
       '"Marcar leídas" marca las oportunidades y novedades. Con "🗑 Borrar leídas" limpias las que ya viste.',
       'En avisos de seguimiento o cita puedes usar "Cambiar fecha" sin entrar a la ficha.',
@@ -256,7 +257,7 @@ export const ARTICULOS: Articulo[] = [
       'Los de "Requiere acción" no se quitan con "Marcar leídas": se quitan atendiéndolos (por ejemplo, contactando al lead).',
       'Si atendiste algo y sigue ahí, desliza hacia abajo para refrescar.',
     ],
-    claves: ['aviso', 'avisos', 'notificacion', 'notificaciones', 'globo rojo', 'contador', 'marcar leidas', 'borrar leidas', 'requiere accion', 'oportunidades', 'novedades', 'campanita', 'limpiar', 'no se borra', 'no se quita'],
+    claves: ['aviso', 'avisos', 'filtrar avisos', 'tipo de aviso', 'notificacion', 'notificaciones', 'globo rojo', 'contador', 'marcar leidas', 'borrar leidas', 'requiere accion', 'oportunidades', 'novedades', 'campanita', 'limpiar', 'no se borra', 'no se quita'],
   },
   {
     id: 'ascenso',

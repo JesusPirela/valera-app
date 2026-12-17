@@ -1,0 +1,8 @@
+{
+  "titulo": "Filtros en Avisos y apartados confirmados",
+  "puntos": [
+    "En Avisos ya puedes filtrar por tipo: Leads, Citas, Seguimientos, Mis clientes, Propiedades u Otros. Cada filtro te dice cuántos tienes sin leer.",
+    "Al poner a un cliente en \"Apartó / Compró\", un admin lo confirma. Mientras tanto lo verás como \"⏳ Apartado por confirmar\".",
+    "Te llega un aviso cuando se confirma tu apartado, o el motivo si no se confirmó. Los XP y monedas de la venta te llegan al confirmarse."
+  ]
+}
