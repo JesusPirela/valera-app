@@ -12,7 +12,11 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
-import { resolverLocal, resolverClienteElegido, type AccionValeria } from '../lib/valeria-acciones'
+import { resolverLocal, resolverClienteElegido, esAgendar, type AccionValeria } from '../lib/valeria-acciones'
+import { empezarCita, seguirCita, guardarCitaNueva, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
+import { mensajeCoordinacion, enlaceWhatsAppValera } from '../lib/cita'
+import MensajeGrupoCitas from './MensajeGrupoCitas'
+import type { ContextoCita, OperacionCita } from '../lib/mensaje-grupo-citas'
 import { registrarContacto } from '../lib/gamification'
 import { contextoIndependiente, crearAccionesFicha } from '../lib/ficha-acciones'
 import GraficaIA, { type GraficaDatos } from './GraficaIA'
@@ -43,6 +47,9 @@ type Mensaje = {
 }
 
 type ImagenPendiente = { base64: string; mimeType: string; uri: string }
+
+// Lo que necesita el mensaje del grupo de citas de una cita agendada aquí.
+type GrupoCita = { cliente: any; citaId: string | null; ctx: ContextoCita; operacion: OperacionCita }
 
 function TarjetaMensaje({ t }: { t: TarjetaEquipo }) {
   const abrirWhatsApp = () => {
@@ -263,6 +270,51 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     }
   }, [cargando, seleccionarImagen])
 
+  // ── Cita agendada desde el chat ─────────────────────────────────────────
+  const citaRef = useRef<BorradorCita | null>(null)
+  const gruposRef = useRef<Record<string, GrupoCita>>({})
+  const [grupo, setGrupo] = useState<GrupoCita | null>(null)
+
+  /** Guarda la cita (igual que la ficha del cliente) y abre el mensaje del grupo. */
+  const guardarCitaChat = async (b: BorradorCita) => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) throw new Error('no se pudo verificar tu sesión')
+    const fecha = fechaDe(b)!
+    const prop = b.propiedad!
+    const r = await guardarCitaNueva({ userId: user.id, cliente: b.cliente!, propiedad: prop, fecha })
+    if (r.error) throw new Error(r.error)
+
+    const [{ data: cli }, { data: perfil }] = await Promise.all([
+      supabase.from('clientes').select('*').eq('id', b.cliente!.id).maybeSingle(),
+      supabase.from('profiles').select('nombre').eq('id', user.id).maybeSingle(),
+    ])
+    const cliente = cli ?? { nombre: b.cliente!.nombre }
+    const url = enlaceWhatsAppValera(mensajeCoordinacion({
+      cliente, propiedad: prop.codigo ?? 'sin código', constructora: prop.nombre_constructora, fecha,
+    }))
+    const g: GrupoCita = {
+      cliente,
+      citaId: r.citaId,
+      operacion: cliente.tipo_operacion === 'renta' ? 'renta' : 'venta',
+      ctx: { propiedad: prop.codigo ?? prop.titulo ?? 'Sin propiedad', fecha, prospectador: perfil?.nombre ?? '', coordino: null },
+    }
+    const clave = `g-${Date.now()}`
+    gruposRef.current[clave] = g
+    setMensajes(prev => [...prev, {
+      id: `a-${Date.now()}`,
+      role: 'assistant',
+      content:
+        `✅ Cita agendada con ${b.cliente!.nombre} para ${prop.codigo}, ${fechaLegible(fecha)}. Te dejé un recordatorio una hora antes para confirmarla.\n\n` +
+        `⚠️ MUY IMPORTANTE: LA CITA NO ESTÁ LISTA HASTA QUE NOS MANDES MENSAJE POR WHATSAPP. ` +
+        `Toca "Mandarnos WhatsApp" y envía el mensaje, y copia el mensaje para el grupo de citas.`,
+      acciones: [
+        { k: 'enlace', etiqueta: '📲 Mandarnos WhatsApp', url },
+        { k: 'grupo', etiqueta: '📋 Mensaje para el grupo de citas', clave },
+      ],
+    }])
+    setGrupo(g)
+  }
+
   const enviar = useCallback(async (texto: string, accion?: string, mostrar?: string) => {
     const msg = texto.trim()
     const imgData = esEquipo ? null : imagenPendiente
@@ -281,7 +333,35 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     setCargando(true)
     scrollAbajo()
 
-    // Pedidos que la app ya sabe hacer (fotos, PDF, registrar, agendar,
+    // Agendar una cita aquí mismo, paso a paso (lib/valeria-cita.ts).
+    if (msg && !imgData && !accion) {
+      try {
+        let paso: Paso | null = null
+        if (citaRef.current) {
+          paso = await seguirCita(citaRef.current, msg)
+          if (!paso) citaRef.current = null    // habló de otra cosa: se suelta la cita
+        } else if (msg.startsWith('__cita:')) {
+          paso = { borrador: null, resp: { texto: 'Esa cita ya no está en curso. Si quieres agendar otra, pídemelo de nuevo.' } }
+        }
+        if (!paso && esAgendar(msg)) paso = await empezarCita(msg)
+        if (paso) {
+          citaRef.current = paso.guardar ? null : paso.borrador
+          if (paso.guardar && paso.borrador) await guardarCitaChat(paso.borrador)
+          else setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: paso!.resp.texto, acciones: paso!.resp.acciones }])
+          setCargando(false)
+          scrollAbajo()
+          return
+        }
+      } catch (e: any) {
+        citaRef.current = null
+        setMensajes(prev => [...prev, { id: `e-${Date.now()}`, role: 'assistant', content: `No pude agendar: ${e?.message ?? 'intenta de nuevo'}`, error: true }])
+        setCargando(false)
+        scrollAbajo()
+        return
+      }
+    }
+
+    // Pedidos que la app ya sabe hacer (fotos, PDF, registrar,
     // colección, seguimiento, borrar): se contestan aquí, sin IA ni tokens.
     if (msg && !imgData && !accion) {
       try {
@@ -360,6 +440,8 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       return
     }
     if (a.k === 'pedir') { enviar(a.texto, undefined, a.etiqueta.replace(/^\S+\s/, '')); return }
+    if (a.k === 'enlace') { abrirChatWhatsApp(a.url); return }
+    if (a.k === 'grupo') { const g = gruposRef.current[a.clave]; if (g) setGrupo(g); return }
     if (a.k === 'whatsapp') {
       abrirChatWhatsApp(`https://wa.me/${a.telefono}?text=${encodeURIComponent(a.texto)}`)
       supabase.auth.getUser().then(({ data: { user } }) => { if (user) registrarContacto(user.id, a.clienteId, 'whatsapp').catch(() => {}) })
@@ -536,8 +618,8 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
                     <View style={s.accionesMsg}>
                       {m.acciones.map((a, i) => (
                         <TouchableOpacity key={i} disabled={cargando} onPress={() => ejecutarAccion(a)}
-                          style={[s.accionMsgBtn, a.k === 'borrar' && s.accionMsgBorrar, a.k === 'whatsapp' && s.accionMsgWa]}>
-                          <Text style={[s.accionMsgTxt, (a.k === 'borrar' || a.k === 'whatsapp') && { color: '#fff' }]}>{a.etiqueta}</Text>
+                          style={[s.accionMsgBtn, a.k === 'borrar' && s.accionMsgBorrar, (a.k === 'whatsapp' || a.k === 'enlace') && s.accionMsgWa]}>
+                          <Text style={[s.accionMsgTxt, (a.k === 'borrar' || a.k === 'whatsapp' || a.k === 'enlace') && { color: '#fff' }]}>{a.etiqueta}</Text>
                         </TouchableOpacity>
                       ))}
                     </View>
@@ -619,6 +701,28 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
           </KeyboardAvoidingView>
           )}
         </SafeAreaView>
+
+        {/* El mensaje para el grupo de citas, igual que en la ficha del cliente. */}
+        {!!grupo && (
+          <MensajeGrupoCitas
+            visible
+            onCerrar={() => setGrupo(null)}
+            operacion={grupo.operacion}
+            onCambiarOperacion={op => setGrupo(g => g ? { ...g, operacion: op } : g)}
+            cliente={grupo.cliente}
+            contexto={grupo.ctx}
+            onGuardarCliente={async (cambios) => {
+              if (!grupo.cliente?.id) return
+              await supabase.from('clientes')
+                .update({ ...cambios, updated_at: new Date().toISOString() })
+                .eq('id', grupo.cliente.id)
+            }}
+            onGuardarCoordino={async (nombre) => {
+              if (!grupo.citaId) return
+              await supabase.from('citas_coordinacion').update({ coordino_nombre: nombre }).eq('id', grupo.citaId)
+            }}
+          />
+        )}
       </Modal>
     </>
   )

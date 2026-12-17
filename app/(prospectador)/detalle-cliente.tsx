@@ -28,6 +28,7 @@ import { mensajeCoordinacion, enlaceWhatsAppValera, fechaCitaLegible } from '../
 import { registrarLlamada } from '../../lib/llamada-pendiente'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MensajeGrupoCitas from '../../components/MensajeGrupoCitas'
+import { guardarCitaNueva } from '../../lib/valeria-cita'
 import { OperacionCita, ContextoCita } from '../../lib/mensaje-grupo-citas'
 
 /** Una cita todavía viva de este cliente (ver la consulta más abajo). */
@@ -621,38 +622,19 @@ export default function DetalleCliente() {
     try {
       const { data: { user } } = await getUsuarioActual()
       if (!user) { Alert.alert('Error', 'No se pudo verificar tu sesión.'); return }
-      const ahora = new Date().toISOString()
-
-      await supabase.from('clientes').update({
-        estado: 'cita_agendada',
-        proximo_contacto: fechaCita.toISOString(),
-        updated_at: ahora,
-      }).eq('id', cliente.id)
-
-      // Recordatorio una hora antes para confirmarla.
-      const horaStr = fechaCita.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
-      await supabase.from('recordatorios').insert({
-        cliente_id: cliente.id,
-        user_id: user.id,
-        titulo: `Confirmar cita con ${cliente.nombre}`,
-        descripcion: `Cita para ${propElegida.codigo} a las ${horaStr}. ¿Ya la confirmaste?`,
-        fecha_hora: new Date(fechaCita.getTime() - 60 * 60 * 1000).toISOString(),
+      // Lo mismo que hace Valeria cuando se le pide agendar (lib/valeria-cita.ts):
+      // cliente a "cita agendada", recordatorio 1 h antes, cita y puntos.
+      const { citaId, error } = await guardarCitaNueva({
+        userId: user.id,
+        cliente: { id: cliente.id, nombre: cliente.nombre },
+        propiedad: propElegida,
+        fecha: fechaCita,
       })
+      if (error) { Alert.alert('Error', `No se pudo registrar la cita: ${error}`); return }
+      const citaCreada = { id: citaId }
 
-      const { data: citaCreada, error } = await supabase.from('citas_coordinacion').insert({
-        cliente_id: cliente.id,
-        prospectador_id: user.id,
-        propiedad_id: propElegida.id,
-        estado: 'coordinada',
-        fecha_cita: fechaCita.toISOString(),
-      }).select('id').maybeSingle()
-      if (error) { Alert.alert('Error', `No se pudo registrar la cita: ${error.message}`); return }
-
-      registrarAccion(user.id, 'agendar_cita').catch(() => {})
       setModalCita(false)
       await refetch()
-      parchearListasClientes(lista => lista.map(cl => cl.id !== cliente.id ? cl
-        : { ...cl, estado: 'cita_agendada', proximo_contacto: fechaCita.toISOString(), updated_at: ahora }))
 
       abrirChatWhatsApp(enlaceWhatsAppValera(mensajeCoordinacion({
         cliente,

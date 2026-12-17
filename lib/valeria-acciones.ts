@@ -22,6 +22,8 @@ export type AccionValeria =
   | { k: 'whatsapp'; etiqueta: string; telefono: string; texto: string; clienteId: string }
   | { k: 'borrar'; etiqueta: string; clienteId: string; nombre: string }
   | { k: 'pedir'; etiqueta: string; texto: string }   // vuelve a preguntar (p. ej. al elegir cliente)
+  | { k: 'enlace'; etiqueta: string; url: string }     // WhatsApp a Valera para coordinar la cita
+  | { k: 'grupo'; etiqueta: string; clave: string }    // vuelve a abrir el mensaje del grupo de citas
 
 export type RespuestaLocal = { texto: string; acciones?: AccionValeria[] }
 
@@ -47,7 +49,8 @@ export function detectarTipo(t: string): Tipo | null {
   if (/\b(pdf|ficha)\b/.test(t) && (quiere || hayCodigo || corto)) return 'pdf'
   if (/\b(fotos?|imagenes?|fotografias?)\b/.test(t) && (quiere || hayCodigo || corto)) return 'fotos'
   if (/\b(registra|registrar|registrame|agrega|agregar|anota|anotar|da de alta|dar de alta|alta de|nuevo cliente|nueva clienta|crea un cliente|crear cliente)\b/.test(t)) return 'registrar'
-  if (/\b(agenda|agendar|agendale|agendame|programa|programar)\b/.test(t) && /\b(cita|visita|recorrido|con)\b/.test(t)) return 'agendar'
+  if (/\b(agenda|agendar|agendale|agendame|programa|programar)\b/.test(t) && /\b(cita|visita|recorrido|con|a|al)\b/.test(t)) return 'agendar'
+  if (/^\s*(una |nueva )?(cita|visita|recorrido) (con|para|a)\b/.test(t)) return 'agendar'
   if (/\bcoleccion(es)?\b/.test(t) && (quiere || /\b(nueva|para)\b/.test(t))) return 'coleccion'
   if (/\bseguimiento\b/.test(t) || (/\bmensaje\b/.test(t) && /\b(a|al|para)\b/.test(t) && quiere)) return 'seguimiento'
   return null
@@ -66,6 +69,9 @@ const RELLENO = new Set(`
   fotos foto imagenes pdf ficha ingles english propiedad casa
   este esta ese esa numero telefono tel cel celular se llama llamado llamada nombre
 `.split(/\s+/).filter(Boolean))
+
+/** "Agenda una cita con Juan…": eso lo lleva valeria-cita.ts, paso a paso. */
+export const esAgendar = (texto: string) => detectarTipo(norm(texto)) === 'agendar'
 
 export function extraerNombre(textoOriginal: string): string {
   return textoOriginal
