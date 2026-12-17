@@ -13,6 +13,7 @@ import { useColors, useTheme } from '../../lib/ThemeContext'
 import { registrarContacto, sincronizarMisionesDiarias } from '../../lib/gamification'
 import { abrirWhatsApp } from './crm'
 import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
+import CampaniasEmbudo from '../../components/CampaniasEmbudo'
 
 // Marca de "ya vistos" para el popup que molesta: al abrir esta tabla se
 // registran todos los ids actuales como vistos, así el popup deja de insistir.
@@ -133,7 +134,7 @@ export default function LeadsCampania() {
   const soloLectura = !!verUid
   const [sort, setSort] = useState<Sort>({ col: 'ingreso', dir: 'desc' })
   const [busqueda, setBusqueda] = useState('')
-  const [tab, setTab] = useState<'activos' | 'historial'>('activos')
+  const [tab, setTab] = useState<'activos' | 'historial' | 'campanias'>('activos')
   const [notaModal, setNotaModal] = useState<{ id: string; nombre: string; value: string } | null>(null)
   const [guardandoNota, setGuardandoNota] = useState(false)
 
@@ -392,7 +393,9 @@ export default function LeadsCampania() {
           <Text style={[styles.sub, { color: c.textMute }]}>
             {tab === 'activos'
               ? `${activos.length} por atender · toca un encabezado para ordenar`
-              : `${historial.length} enviados a tu CRM normal`}
+              : tab === 'campanias'
+                ? 'Qué campaña funcionó mejor · toca una para ver sus leads'
+                : `${historial.length} enviados a tu CRM normal`}
           </Text>
           {!(sort.col === 'ingreso' && sort.dir === 'desc') && (
             <TouchableOpacity style={styles.limpiarBtn} onPress={() => setSort({ col: 'ingreso', dir: 'desc' })} activeOpacity={0.8}>
@@ -410,9 +413,12 @@ export default function LeadsCampania() {
           <TouchableOpacity style={[styles.tabBtn, tab === 'historial' && styles.tabBtnOn]} onPress={() => setTab('historial')} activeOpacity={0.8}>
             <Text style={[styles.tabTxt, { color: tab === 'historial' ? '#fff' : c.textMute }]}>Enviados al CRM ({historial.length})</Text>
           </TouchableOpacity>
+          <TouchableOpacity style={[styles.tabBtn, tab === 'campanias' && styles.tabBtnOn]} onPress={() => setTab('campanias')} activeOpacity={0.8}>
+            <Text style={[styles.tabTxt, { color: tab === 'campanias' ? '#fff' : c.textMute }]}>📊 Por campaña</Text>
+          </TouchableOpacity>
         </View>
 
-        {leads.length > 0 && (
+        {leads.length > 0 && tab !== 'campanias' && (
           <View style={[styles.searchWrap, { backgroundColor: c.card, borderColor: c.border }]}>
             <Ionicons name="search-outline" size={16} color={c.textMute} style={{ marginRight: 8 }} />
             <TextInput
@@ -442,7 +448,9 @@ export default function LeadsCampania() {
         )}
       </View>
 
-      {isLoading ? (
+      {tab === 'campanias' ? (
+        <CampaniasEmbudo verUid={verUid} />
+      ) : isLoading ? (
         <ActivityIndicator size="large" color="#7c3aed" style={{ marginTop: 40 }} />
       ) : leads.length === 0 ? (
         <View style={styles.empty}>

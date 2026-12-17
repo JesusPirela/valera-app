@@ -1937,7 +1937,8 @@ export default function CRM() {
             <Text style={s.accesoTxt} numberOfLines={1}>🏡 Propietarios</Text>
           </TouchableOpacity>
         )}
-        {totalCampania > 0 && (
+        {/* Admin y supervisor lo ven siempre: ahí está la comparación de campañas. */}
+        {(totalCampania > 0 || ((userRole === 'admin' || userRole === 'supervisor') && !soloLectura)) && (
           <TouchableOpacity
             style={[s.acceso, { backgroundColor: '#7c3aed' }]}
             onPress={() => router.push(`/(prospectador)/leads-campania${verUid ? `?verUid=${verUid}` : ''}`)}
