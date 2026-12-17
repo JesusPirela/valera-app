@@ -14,6 +14,7 @@ import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
 import { resolverLocal, resolverClienteElegido, type AccionValeria } from '../lib/valeria-acciones'
 import { registrarContacto } from '../lib/gamification'
+import { contextoIndependiente, crearAccionesFicha } from '../lib/ficha-acciones'
 import GraficaIA, { type GraficaDatos } from './GraficaIA'
 import TextoIA from './TextoIA'
 import { TarjetaNovedad } from './NovedadesPopup'
@@ -338,6 +339,24 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     if (a.k === 'ruta') {
       setAbierto(false)
       router.push(a.ruta as any)
+      return
+    }
+    if (a.k === 'ficha') {
+      // Fotos / PDF sin salir del chat: el mismo código que la pantalla de la propiedad.
+      setCargando(true)
+      ;(async () => {
+        try {
+          const { ctx, detalle } = await contextoIndependiente(a.propiedadId)
+          if (!detalle.propiedad) { decir(`No tienes acceso a ${a.codigo}.`, true); return }
+          const fx = crearAccionesFicha(ctx)
+          if (a.que === 'fotos') await fx.descargarImagenes()
+          else await fx.generarFichaPDF(a.que === 'pdf_en' ? 'en' : 'es')
+        } catch (e: any) {
+          decir(`No pude ${a.que === 'fotos' ? 'bajar las fotos' : 'generar el PDF'}: ${e?.message ?? 'intenta de nuevo'}`, true)
+        } finally {
+          setCargando(false)
+        }
+      })()
       return
     }
     if (a.k === 'pedir') { enviar(a.texto, undefined, a.etiqueta.replace(/^\S+\s/, '')); return }

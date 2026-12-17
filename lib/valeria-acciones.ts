@@ -17,6 +17,8 @@ import { supabase } from './supabase'
 
 export type AccionValeria =
   | { k: 'ruta'; etiqueta: string; ruta: string }
+  // Se hace AHÍ MISMO en el chat (lib/ficha-acciones.ts), sin abrir la propiedad.
+  | { k: 'ficha'; etiqueta: string; propiedadId: string; codigo: string; que: 'fotos' | 'pdf' | 'pdf_en' }
   | { k: 'whatsapp'; etiqueta: string; telefono: string; texto: string; clienteId: string }
   | { k: 'borrar'; etiqueta: string; clienteId: string; nombre: string }
   | { k: 'pedir'; etiqueta: string; texto: string }   // vuelve a preguntar (p. ej. al elegir cliente)
@@ -157,15 +159,15 @@ export async function resolverLocal(texto: string, historial: string[] = []): Pr
     if (tipo === 'fotos') {
       return {
         texto: `Listo, ${p.codigo}${titulo}. Toca el botón y te bajo las fotos.`,
-        acciones: [{ k: 'ruta', etiqueta: '📸 Descargar fotos', ruta: `/(prospectador)/detalle-propiedad?id=${p.id}&accion=fotos` }],
+        acciones: [{ k: 'ficha', etiqueta: '📸 Descargar fotos', propiedadId: p.id, codigo: p.codigo, que: 'fotos' }],
       }
     }
     const ingles = /\b(ingles|english)\b/.test(t)
     return {
       texto: `Listo, ${p.codigo}${titulo}. Toca el botón y te genero la ficha en PDF${ingles ? ' en inglés' : ''}.`,
       acciones: [
-        { k: 'ruta', etiqueta: `📄 PDF${ingles ? ' en inglés' : ''}`, ruta: `/(prospectador)/detalle-propiedad?id=${p.id}&accion=${ingles ? 'pdf_en' : 'pdf'}` },
-        ...(ingles ? [] : [{ k: 'ruta' as const, etiqueta: '🇬🇧 En inglés', ruta: `/(prospectador)/detalle-propiedad?id=${p.id}&accion=pdf_en` }]),
+        { k: 'ficha', etiqueta: `📄 PDF${ingles ? ' en inglés' : ''}`, propiedadId: p.id, codigo: p.codigo, que: ingles ? 'pdf_en' : 'pdf' },
+        ...(ingles ? [] : [{ k: 'ficha' as const, etiqueta: '🇬🇧 En inglés', propiedadId: p.id, codigo: p.codigo, que: 'pdf_en' as const }]),
       ],
     }
   }
