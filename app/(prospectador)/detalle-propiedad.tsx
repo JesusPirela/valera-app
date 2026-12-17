@@ -157,7 +157,9 @@ function capitalize(s: string | null) {
 
 
 export default function DetallePropiedad() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  // accion=fotos|pdf|pdf_en: llega desde Valeria ("mándame las fotos de VR-…")
+  // y hace lo mismo que tocar el botón, con las mismas reglas.
+  const { id, accion } = useLocalSearchParams<{ id: string; accion?: string }>()
   const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions()
   // Alto del carrusel principal. Se muestra la foto COMPLETA (contain), no una
   // franja recortada: en móvil el alto crece con el ancho para que una foto
@@ -797,6 +799,19 @@ export default function DetallePropiedad() {
   // Idioma de la ficha (PDF y link). Opcional: arranca en español; con un toque
   // se cambia a inglés y afecta tanto el PDF como el link que se comparte.
   const [idiomaFicha, setIdiomaFicha] = useState<IdiomaFicha>('es')
+
+  const accionHecha = useRef<string | null>(null)
+  useEffect(() => {
+    if (!accion || !propiedad || !uid || accionHecha.current === `${id}:${accion}`) return
+    accionHecha.current = `${id}:${accion}`
+    router.setParams({ accion: '' } as any)
+    if (accion === 'fotos') descargarImagenes()
+    else if (accion === 'pdf' || accion === 'pdf_en') {
+      const lang: IdiomaFicha = accion === 'pdf_en' ? 'en' : 'es'
+      setIdiomaFicha(lang)
+      generarFichaPDF(lang)
+    }
+  }, [accion, propiedad, uid, id])
 
   async function abrirEnviarCliente() {
     setModalEnviar(true)

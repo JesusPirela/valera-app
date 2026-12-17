@@ -11,6 +11,9 @@ import * as ImagePicker from 'expo-image-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
+import { router } from 'expo-router'
+import { resolverLocal, resolverClienteElegido, type AccionValeria } from '../lib/valeria-acciones'
+import { registrarContacto } from '../lib/gamification'
 import GraficaIA, { type GraficaDatos } from './GraficaIA'
 import TextoIA from './TextoIA'
 import { TarjetaNovedad } from './NovedadesPopup'
@@ -35,6 +38,7 @@ type Mensaje = {
   imagen_uri?: string
   tarjetas?: TarjetaEquipo[]
   graficas?: GraficaDatos[]
+  acciones?: AccionValeria[]
 }
 
 type ImagenPendiente = { base64: string; mimeType: string; uri: string }
@@ -258,7 +262,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     }
   }, [cargando, seleccionarImagen])
 
-  const enviar = useCallback(async (texto: string, accion?: string) => {
+  const enviar = useCallback(async (texto: string, accion?: string, mostrar?: string) => {
     const msg = texto.trim()
     const imgData = esEquipo ? null : imagenPendiente
     if ((!msg && !imgData) || cargando) return
@@ -270,11 +274,27 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     setMensajes(prev => [...prev, {
       id: idUsuario,
       role: 'user',
-      content: msg || '📷 Imagen adjunta',
+      content: mostrar ?? (msg || '📷 Imagen adjunta'),
       imagen_uri: imgData?.uri,
     }])
     setCargando(true)
     scrollAbajo()
+
+    // Pedidos que la app ya sabe hacer (fotos, PDF, registrar, agendar,
+    // colección, seguimiento, borrar): se contestan aquí, sin IA ni tokens.
+    if (msg && !imgData && !accion) {
+      try {
+        const local = msg.startsWith('__cliente:')
+          ? await resolverClienteElegido(msg)
+          : await resolverLocal(msg, mensajes.map(m => m.content))
+        if (local) {
+          setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: local.texto, acciones: local.acciones }])
+          setCargando(false)
+          scrollAbajo()
+          return
+        }
+      } catch { /* si falla, sigue a la IA */ }
+    }
 
     try {
       const historial = mensajes.slice(-10).map(m => ({ role: m.role, content: m.content }))
@@ -308,6 +328,40 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       scrollAbajo()
     }
   }, [cargando, mensajes, scrollAbajo, imagenPendiente, esEquipo])
+
+  const decir = useCallback((content: string, error = false) => {
+    setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content, error }])
+    scrollAbajo()
+  }, [scrollAbajo])
+
+  const ejecutarAccion = useCallback((a: AccionValeria) => {
+    if (a.k === 'ruta') {
+      setAbierto(false)
+      router.push(a.ruta as any)
+      return
+    }
+    if (a.k === 'pedir') { enviar(a.texto, undefined, a.etiqueta.replace(/^\S+\s/, '')); return }
+    if (a.k === 'whatsapp') {
+      abrirChatWhatsApp(`https://wa.me/${a.telefono}?text=${encodeURIComponent(a.texto)}`)
+      supabase.auth.getUser().then(({ data: { user } }) => { if (user) registrarContacto(user.id, a.clienteId, 'whatsapp').catch(() => {}) })
+      return
+    }
+    if (a.k === 'borrar') {
+      const hacer = async () => {
+        const { data, error } = await supabase.rpc('eliminar_cliente', { p_id: a.clienteId })
+        if (error || !data || data < 1) {
+          decir((error?.message ?? '').includes('Access denied') ? 'No tienes permiso para borrar a ese cliente.' : `No se pudo borrar: ${error?.message ?? 'intenta de nuevo'}`, true)
+          return
+        }
+        decir(`Listo, ${a.nombre} se fue a la papelera.`)
+      }
+      if (Platform.OS === 'web') { if (window.confirm(`¿Borrar a ${a.nombre}? Se va a la papelera.`)) hacer(); return }
+      Alert.alert('Borrar cliente', `¿Borrar a ${a.nombre}? Se va a la papelera.`, [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Borrar', style: 'destructive', onPress: hacer },
+      ])
+    }
+  }, [enviar, decir])
 
   const limpiar = useCallback(() => {
     setMensajes([])
@@ -459,6 +513,16 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
                   {m.tarjetas && m.tarjetas.map((t, i) => (
                     <TarjetaMensaje key={i} t={t} />
                   ))}
+                  {m.acciones && m.acciones.length > 0 && (
+                    <View style={s.accionesMsg}>
+                      {m.acciones.map((a, i) => (
+                        <TouchableOpacity key={i} disabled={cargando} onPress={() => ejecutarAccion(a)}
+                          style={[s.accionMsgBtn, a.k === 'borrar' && s.accionMsgBorrar, a.k === 'whatsapp' && s.accionMsgWa]}>
+                          <Text style={[s.accionMsgTxt, (a.k === 'borrar' || a.k === 'whatsapp') && { color: '#fff' }]}>{a.etiqueta}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
                 </View>
               ))}
 
@@ -613,6 +677,11 @@ const s = StyleSheet.create({
   bienvenidaTitulo: { color: '#f0e6c8', fontSize: 20, fontWeight: '700' },
   bienvenidaSub: { color: '#7a9aaa', fontSize: 14, textAlign: 'center', lineHeight: 21 },
   sugerencias: { width: '100%', gap: 8, marginTop: 8 },
+  accionesMsg: { gap: 6, marginTop: 8 },
+  accionMsgBtn: { backgroundColor: '#c9a84c', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, alignItems: 'center' },
+  accionMsgBorrar: { backgroundColor: '#b3261e' },
+  accionMsgWa: { backgroundColor: '#1f9d55' },
+  accionMsgTxt: { color: '#0d1b2a', fontWeight: '700', fontSize: 14 },
   accionesBar: { flexGrow: 0, borderTopWidth: 1, borderTopColor: '#1e3a52' },
   accionesBarContent: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
   accionChip: {

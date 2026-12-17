@@ -217,7 +217,8 @@ export default function ClienteForm() {
   const c = useColors()
   const queryClient = useQueryClient()
   const { isOnline, refreshPending } = useOfflineSync()
-  const params = useLocalSearchParams<{ id?: string; fromAdmin?: string }>()
+  // nombre/telefono: llegan desde Valeria ("registra a Juan Pérez 442…") para un cliente nuevo.
+  const params = useLocalSearchParams<{ id?: string; fromAdmin?: string; nombre?: string; telefono?: string }>()
   const esEdicion = !!params.id
   const fromAdmin = params.fromAdmin === '1'
 
@@ -280,8 +281,11 @@ export default function ClienteForm() {
 
   // Común
   const [tipoOperacion, setTipoOperacion] = useState<'venta' | 'renta' | 'captacion' | null>(null)
-  const [nombre, setNombre] = useState('')
-  const [telefono, setTelefono] = useState('')
+  const [nombre, setNombre] = useState(() => (!params.id && params.nombre ? String(params.nombre) : ''))
+  const [telefono, setTelefono] = useState(() => {
+    const d = !params.id && params.telefono ? String(params.telefono).replace(/\D/g, '') : ''
+    return d.length === 12 && d.startsWith('52') ? d.slice(2) : d
+  })
   const [fuente, setFuente] = useState<string>('otro')
   const [estado, setEstado] = useState<string>('por_perfilar')
   const estadoOriginalRef = useRef<string | null>(null)  // para otorgar coins solo al CAMBIAR de etapa
