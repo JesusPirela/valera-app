@@ -18,7 +18,7 @@ const cors = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const ACCIONES = ['agendar', 'registrar', 'registrar_y_cita', 'coleccion', 'seguimiento', 'borrar', 'fotos', 'pdf', 'pdf_en', 'respuesta', 'pregunta'] as const
+const ACCIONES = ['agendar', 'registrar', 'registrar_y_cita', 'coleccion', 'seguimiento', 'borrar', 'fotos', 'pdf', 'pdf_en', 'estado', 'nota', 'recordatorio', 'reagendar', 'respuesta', 'pregunta'] as const
 
 function prompt(pregunta: string | null): string {
   return `Clasificas mensajes del chat de una app inmobiliaria (México). NO respondes al usuario: devuelves SOLO un JSON.
@@ -30,6 +30,10 @@ Acciones:
 - seguimiento: mandarle mensaje / WhatsApp / dar seguimiento a un cliente
 - borrar: borrar o eliminar un cliente
 - fotos: fotos de una propiedad · pdf: ficha o PDF de una propiedad · pdf_en: el PDF en inglés
+- estado: cambiar la etapa de un cliente (valor = la etapa: por perfilar, primer contacto, no contesta, buscando opciones, cita por agendar, cita a futuro, seguimiento de cierre, apartó, descartado)
+- nota: anotar algo en un cliente (valor = el texto de la nota)
+- recordatorio: que la app le recuerde algo (valor = qué recordar, cuando = cuándo)
+- reagendar: mover/cambiar la fecha de una cita que ya existe (cuando = nueva fecha y hora)
 ${pregunta ? `- respuesta (PRIORIDAD: si el mensaje sirve como contestación, es respuesta aunque hable de la cita): el mensaje CONTESTA esta pregunta que hizo la app: "${pregunta}". Pon en "valor" la respuesta limpia y normalizada (p. ej. "2pm" → "2:00 pm", "el lunes que viene" → "lunes", "compra" → "venta").\n` : ''}- pregunta: cualquier otra cosa (dudas, consejos, datos, saludos)
 Formato exacto: {"accion":"...","cliente":null,"telefono":null,"codigo":null,"cuando":null,"valor":null}
 cliente = nombre del cliente si lo dice · telefono = solo dígitos · codigo = "VR-1234" si menciona una propiedad (o el número solo) · cuando = día y hora de la cita tal como lo dijo.`

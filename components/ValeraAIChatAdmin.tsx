@@ -14,12 +14,14 @@ import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
 import { resolverLocal, resolverClienteElegido, esAgendar, esRegistrarYCita, esHazloTu, extraerNombre, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
 import { leerPerfil, esPerfil } from '../lib/valeria-perfil'
+import { resolverComando, comandoElegido, type ResultadoComando } from '../lib/valeria-comandos'
 import { empezarRegistro, seguirRegistro, guardarRegistro, type BorradorRegistro, type PasoRegistro } from '../lib/valeria-registro'
 import { empezarCita, empezarCitaCon, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
 import { mensajeCoordinacion, enlaceWhatsAppValera } from '../lib/cita'
 import MensajeGrupoCitas from './MensajeGrupoCitas'
 import type { ContextoCita, OperacionCita } from '../lib/mensaje-grupo-citas'
 import { registrarContacto } from '../lib/gamification'
+import { parchearListasClientes } from '../lib/queryClient'
 import { contextoIndependiente, crearAccionesFicha } from '../lib/ficha-acciones'
 import GraficaIA, { type GraficaDatos } from './GraficaIA'
 import TextoIA from './TextoIA'
@@ -286,10 +288,25 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     if (!user) throw new Error('no se pudo verificar tu sesión')
     const fecha = fechaDe(b)!
     const prop = b.propiedad!
-    // Cliente nuevo: se registra primero (igual que el formulario de Nuevo cliente).
-    if (!b.cliente!.id && b.nuevo) b.cliente = { id: await crearClienteNuevo(b.nuevo, user.id), nombre: b.cliente!.nombre }
-    const r = await guardarCitaNueva({ userId: user.id, cliente: b.cliente!, propiedad: prop, fecha })
-    if (r.error) throw new Error(r.error)
+    const reagenda = b.modo === 'reagendar' && !!b.citaId
+    let r: { citaId: string | null; error?: string }
+    if (reagenda) {
+      // Mover la cita: la MISMA función que la ficha del cliente y Notificaciones.
+      const { data: res, error } = await supabase.rpc('confirmar_cita', {
+        p_cita_id: b.citaId, p_desenlace: 'reagendada',
+        p_nueva_fecha: fecha.toISOString(), p_proximo_seguimiento: fecha.toISOString(),
+      })
+      const err = error?.message ?? ((res as any)?.ok === false ? (res as any)?.error : null)
+      if (err) throw new Error(err)
+      parchearListasClientes(lista => lista.map(cl => cl.id !== b.cliente!.id ? cl
+        : { ...cl, proximo_contacto: fecha.toISOString(), updated_at: new Date().toISOString() }))
+      r = { citaId: b.citaId! }
+    } else {
+      // Cliente nuevo: se registra primero (igual que el formulario de Nuevo cliente).
+      if (!b.cliente!.id && b.nuevo) b.cliente = { id: await crearClienteNuevo(b.nuevo, user.id), nombre: b.cliente!.nombre }
+      r = await guardarCitaNueva({ userId: user.id, cliente: b.cliente!, propiedad: prop, fecha })
+      if (r.error) throw new Error(r.error)
+    }
 
     const [{ data: cli }, { data: perfil }] = await Promise.all([
       supabase.from('clientes').select('*').eq('id', b.cliente!.id).maybeSingle(),
@@ -297,7 +314,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     ])
     const cliente = cli ?? { nombre: b.cliente!.nombre }
     const url = enlaceWhatsAppValera(mensajeCoordinacion({
-      cliente, propiedad: prop.codigo ?? 'sin código', constructora: prop.nombre_constructora, fecha,
+      cliente, propiedad: prop.codigo ?? 'sin código', constructora: prop.nombre_constructora, fecha, reagenda,
     }))
     const g: GrupoCita = {
       cliente,
@@ -311,7 +328,9 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       id: `a-${Date.now()}`,
       role: 'assistant',
       content:
-        `📝 Cita registrada en la app: ${b.cliente!.nombre}, ${prop.codigo}, ${fechaLegible(fecha)}. Te dejé un recordatorio una hora antes.\n\n` +
+        (reagenda
+          ? `📝 Cita movida en la app: ${b.cliente!.nombre}, ${prop.codigo}, ahora el ${fechaLegible(fecha)}.\n\n`
+          : `📝 Cita registrada en la app: ${b.cliente!.nombre}, ${prop.codigo}, ${fechaLegible(fecha)}. Te dejé un recordatorio una hora antes.\n\n`) +
         `⚠️ OJO: ESTA CITA TODAVÍA NO ESTÁ CONFIRMADA. Registrarla aquí no la confirma: ` +
         `para eso es necesario que nos mandes el perfil del cliente por WhatsApp y nosotros te confirmamos la cita. ` +
         `Toca "Mandarnos WhatsApp" y envía el mensaje; también copia el mensaje para el grupo de citas.`,
@@ -350,6 +369,10 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       case 'fotos': return cod ? `fotos de ${cod}` : 'fotos'
       case 'pdf': return cod ? `pdf de ${cod}` : 'pdf'
       case 'pdf_en': return cod ? `pdf en inglés de ${cod}` : 'pdf en inglés'
+      case 'estado': return cli && j.valor ? `cambia a ${cli} a ${j.valor}` : null
+      case 'nota': return cli && j.valor ? `nota a ${cli}: ${j.valor}` : null
+      case 'recordatorio': return `recuérdame ${j.valor ?? ''} ${cuando}`.trim()
+      case 'reagendar': return cli ? `mueve la cita de ${cli} ${cuando}`.trim() : null
       default: return null
     }
   }
@@ -395,6 +418,32 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       const previo = [...mensajes].reverse().find(m => m.role === 'user' && detectarTipo(norm(m.content), true))
       if (previo) { pedido = previo.content; forzar = true }
+    }
+
+    // Órdenes sobre un cliente: estado, nota, recordatorio, mover cita (lib/valeria-comandos.ts).
+    // Van antes que lo demás: "pon a Juan en cita por agendar" no es agendar y
+    // "anótale a Pedro que…" no es registrar.
+    if (msg && !imgData && !accion && !soloIA && (msg.startsWith('__cmd:') || (!regRef.current && !citaRef.current && !msg.startsWith('__')))) {
+      try {
+        const rc: ResultadoComando | null = msg.startsWith('__cmd:') ? await comandoElegido(msg) : await resolverComando(pedido)
+        if (rc) {
+          if ('cita' in rc) {
+            regRef.current = null
+            citaRef.current = rc.cita.borrador
+            setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: rc.cita.resp.texto, acciones: rc.cita.resp.acciones }])
+          } else {
+            setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: rc.resp.texto, acciones: rc.resp.acciones }])
+          }
+          setCargando(false)
+          scrollAbajo()
+          return
+        }
+      } catch (e: any) {
+        setMensajes(prev => [...prev, { id: `e-${Date.now()}`, role: 'assistant', content: `No pude hacerlo: ${e?.message ?? 'intenta de nuevo'}`, error: true }])
+        setCargando(false)
+        scrollAbajo()
+        return
+      }
     }
 
     // Registrar un cliente aquí mismo, campo por campo (lib/valeria-registro.ts).

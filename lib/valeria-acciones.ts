@@ -104,6 +104,7 @@ const RELLENO = new Set(`
   registrarme agendarnos armar pasas mandas haces das puedo hago descargo
   sacar sacarle sacale sacarme hacerle ponerle darle agendarle tambien despues luego primero
   darlo darla dalo dala dame dale dele denle
+  cambia cambiar cambiale cambialo cambiala mueve mover muevele muevela muevelo reagenda reagendar reagendale marca marcalo marcala pon ponlo ponla ponle deja dejalo dejala actualiza descarta descartalo descartala apunta apuntale anotale
   oye oiga bueno ok okay va dale tambien otra otro vez ahora solo pero pues entonces ya yo nos queremos llamo nombres
 `.split(/\s+/).filter(Boolean))
 

@@ -20,6 +20,9 @@ export type BorradorCita = {
   cliente?: { id: string; nombre: string }
   /** Cliente que todavía no está en el CRM: se le van pidiendo los datos. */
   nuevo?: { nombre?: string; telefono?: string; operacion?: 'venta' | 'renta' }
+  /** 'reagendar': mover la cita que ya existe (citaId) en vez de crear otra. */
+  modo?: 'nueva' | 'reagendar'
+  citaId?: string
   /** Lo último que se buscó y no apareció (para ofrecer registrarlo). */
   buscado?: string
   propiedad?: PropCita
@@ -260,7 +263,7 @@ async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
             etiqueta: i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, ''),
             texto: `__cita:dia:${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
           })),
-          ...(b.propiedad ? [{ k: 'pedir' as const, etiqueta: '🏠 Cambiar propiedad', texto: '__cita:cambiar_prop' }] : []),
+          ...(b.propiedad && b.modo !== 'reagendar' ? [{ k: 'pedir' as const, etiqueta: '🏠 Cambiar propiedad', texto: '__cita:cambiar_prop' }] : []),
           CANCELAR,
         ],
       },
@@ -299,12 +302,12 @@ async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
   return {
     borrador: b,
     resp: {
-      texto: `${pre}¿Agendo esta cita?\n\n👤 ${b.cliente.nombre}${b.cliente.id ? '' : ` (cliente nuevo · ${b.nuevo?.telefono} · ${b.nuevo?.operacion === 'renta' ? 'renta' : 'compra'}; lo registro en tu CRM)`}\n🏠 ${b.propiedad.codigo}${b.propiedad.titulo ? ` — ${b.propiedad.titulo}` : ''}\n📅 ${fechaLegible(fecha)}\n\nSi algo está mal, escríbeme el cambio (ej. "a las 6").`,
+      texto: `${pre}${b.modo === 'reagendar' ? '¿Muevo la cita a este día y hora?' : '¿Agendo esta cita?'}\n\n👤 ${b.cliente.nombre}${b.cliente.id ? '' : ` (cliente nuevo · ${b.nuevo?.telefono} · ${b.nuevo?.operacion === 'renta' ? 'renta' : 'compra'}; lo registro en tu CRM)`}\n🏠 ${b.propiedad.codigo}${b.propiedad.titulo ? ` — ${b.propiedad.titulo}` : ''}\n📅 ${fechaLegible(fecha)}\n\nSi algo está mal, escríbeme el cambio (ej. "a las 6").`,
       acciones: [
-        { k: 'pedir', etiqueta: '✅ Agendar cita', texto: '__cita:ok' },
+        { k: 'pedir', etiqueta: b.modo === 'reagendar' ? '✅ Mover la cita' : '✅ Agendar cita', texto: '__cita:ok' },
         { k: 'pedir', etiqueta: '🕐 Cambiar hora', texto: '__cita:cambiar_hora' },
         { k: 'pedir', etiqueta: '📅 Cambiar día', texto: '__cita:cambiar_dia' },
-        { k: 'pedir', etiqueta: '🏠 Cambiar propiedad', texto: '__cita:cambiar_prop' },
+        ...(b.modo !== 'reagendar' ? [{ k: 'pedir' as const, etiqueta: '🏠 Cambiar propiedad', texto: '__cita:cambiar_prop' }] : []),
         CANCELAR,
       ],
     },
@@ -328,6 +331,38 @@ async function ponerCliente(b: BorradorCita, c: { id: string; nombre: string | n
 }
 
 /** Empezar la cita ya con el cliente (p. ej. recién registrado en el chat). */
+/**
+ * "Mueve la cita de Juan al jueves a las 5": se busca su cita pendiente y se
+ * piden (o se toman del texto) el día y la hora nuevos. Al confirmar, la app
+ * usa confirmar_cita('reagendada'), la misma función de la ficha del cliente.
+ */
+export async function empezarReagenda(cliente: { id: string; nombre: string | null }, texto = ''): Promise<Paso> {
+  const { data } = await supabase.from('citas_coordinacion')
+    .select('id, fecha_cita, propiedad_externa, propiedades(id, codigo, titulo, nombre_constructora)')
+    .eq('cliente_id', cliente.id)
+    .in('estado', ['coordinada', 'reagendada', 'en_coordinacion', 'buscando_opciones'])
+    .is('confirmada_at', null)
+    .order('fecha_cita', { ascending: false }).limit(1).maybeSingle()
+  const c = data as any
+  if (!c) {
+    return {
+      borrador: null,
+      resp: {
+        texto: `${cliente.nombre} no tiene una cita pendiente que mover. ¿Le agendo una nueva?`,
+        acciones: [{ k: 'pedir', etiqueta: '📅 Agendarle una cita', texto: `__citacon:${cliente.id}` }],
+      },
+    }
+  }
+  const prop: PropCita = c.propiedades
+    ? { id: c.propiedades.id, codigo: c.propiedades.codigo, titulo: c.propiedades.titulo, nombre_constructora: c.propiedades.nombre_constructora }
+    : { id: '', codigo: c.propiedad_externa ?? 'Sin propiedad', titulo: null, nombre_constructora: null }
+  const b: BorradorCita = { paso: 'dia', modo: 'reagendar', citaId: c.id, cliente: { id: cliente.id, nombre: cliente.nombre ?? 'Cliente' }, propiedad: prop }
+  const dia = leerDia(texto); if (dia) b.dia = dia
+  const hora = leerHora(texto); if (hora) b.hora = hora
+  const antes = c.fecha_cita ? `Ahora está para el ${fechaLegible(new Date(c.fecha_cita))}.` : ''
+  return siguiente(b, antes)
+}
+
 export async function empezarCitaCon(clienteId: string, textoCita = ''): Promise<Paso> {
   const { data } = await supabase.from('clientes').select('id, nombre').eq('id', clienteId).maybeSingle()
   if (!data) return { borrador: null, resp: { texto: 'Ya no encontré a ese cliente.' } }
