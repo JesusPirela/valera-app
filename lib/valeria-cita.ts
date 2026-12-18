@@ -151,7 +151,7 @@ async function buscarClientes(nombre: string) {
 const nombreCliente = (texto: string) =>
   extraerNombre(texto).split(' ').filter(w => !NO_NOMBRE.has(norm(w))).join(' ')
 
-export type Paso = { borrador: BorradorCita | null; resp: RespuestaLocal; guardar?: boolean }
+export type Paso = { borrador: BorradorCita | null; resp: RespuestaLocal; guardar?: boolean; noEntendi?: boolean }
 
 // "para un cliente nuevo", "no lo tengo registrado"…
 const RE_NUEVO = /\b((cliente|clienta|prospecto|persona) nuev[oa]|nuev[oa] (cliente|clienta|prospecto)|es nuev[oa]|no (lo |la )?tengo (registrad|en el crm)|no esta (registrad|en el crm)|sin registrar)/
@@ -490,7 +490,7 @@ export async function seguirCita(b: BorradorCita, texto: string): Promise<Paso |
     hora: 'No entendí la hora.',
     confirmar: 'No entendí el cambio.',
   }
-  return siguiente(b, ayuda[b.paso])
+  return { ...(await siguiente(b, ayuda[b.paso])), noEntendi: true }
 }
 
 /**

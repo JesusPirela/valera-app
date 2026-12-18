@@ -323,26 +323,68 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     setGrupo(g)
   }
 
-  const enviar = useCallback(async (texto: string, accion?: string, mostrar?: string) => {
+  // ── Clasificador barato (valeria-intencion) ───────────────────────────────
+  // Solo cuando las reglas no entendieron: un modelo chico dice qué acción es
+  // y saca los datos (~0.6 s, pocos tokens); después lo hace el código de la app.
+  const enviarRef = useRef<(t: string, a?: string, m?: string, interno?: boolean) => Promise<void>>(async () => {})
+  const ultimaPregunta = () => [...mensajes].reverse().find(m => m.role === 'assistant')?.content.split('\n').filter(Boolean).pop() ?? ''
+  type Clase = { accion: string; cliente?: string | null; telefono?: string | null; codigo?: string | null; cuando?: string | null; valor?: string | null }
+  async function clasificar(texto: string, pregunta?: string): Promise<Clase | null> {
+    try {
+      const { data, error } = await supabase.functions.invoke('valeria-intencion', { body: { texto, pregunta: pregunta || null } })
+      return error ? null : (data as Clase)
+    } catch { return null }
+  }
+  /** La acción clasificada, dicha como la entienden las reglas de la app. */
+  function fraseDe(j: Clase): string | null {
+    const cli = j.cliente ?? '', tel = j.telefono ?? '', cuando = j.cuando ?? ''
+    const num = (j.codigo ?? '').match(/\d{2,6}/)?.[0]
+    const cod = num ? `VR-${num}` : ''
+    switch (j.accion) {
+      case 'agendar': return `agenda una cita${cli ? ` con ${cli}` : ''} ${cuando} ${cod}`.trim()
+      case 'registrar': return `registra ${cli ? `a ${cli}` : 'un cliente nuevo'} ${tel}`.trim()
+      case 'registrar_y_cita': return `registra ${cli ? `a ${cli}` : 'a un cliente'} ${tel} y sácale cita ${cuando} ${cod}`.trim()
+      case 'coleccion': return `haz una colección${cli ? ` para ${cli}` : ''}`
+      case 'seguimiento': return `mensaje de seguimiento${cli ? ` a ${cli}` : ''}`
+      case 'borrar': return cli ? `borra al cliente ${cli}` : null
+      case 'fotos': return cod ? `fotos de ${cod}` : 'fotos'
+      case 'pdf': return cod ? `pdf de ${cod}` : 'pdf'
+      case 'pdf_en': return cod ? `pdf en inglés de ${cod}` : 'pdf en inglés'
+      default: return null
+    }
+  }
+  // Mensajes que pueden ser una orden (si no, ni se pregunta: va directo a la IA).
+  const PARECE_ORDEN = /\b(cita|visita|ver la|recorrido|client\w*|prospect\w*|registr\w*|alta|anot\w*|agend\w*|program\w*|apart\w*|foto\w*|imagen\w*|pdf|ficha|colecci\w*|mensaj\w*|whats\w*|segui\w*|borr\w*|elimin\w*|quit\w*|papelera|vr|propiedad|casa|depa\w*|terreno|mand\w*|pas\w*)\b|\d{3,}/i
+
+  const enviar = useCallback(async (texto: string, accion?: string, mostrar?: string, interno = false) => {
     let msg = texto.trim()
     // "📖 Solo explícame cómo": directo a la guía (IA), sin ofrecer hacerlo.
     const soloIA = msg.startsWith('__ia:')
     if (soloIA) msg = msg.slice(5).trim()
-    const imgData = esEquipo ? null : imagenPendiente
-    if ((!msg && !imgData) || cargando) return
+    const imgData = esEquipo || interno ? null : imagenPendiente
+    if ((!msg && !imgData) || (cargando && !interno)) return
 
-    setInput('')
-    setImagenPendiente(null)
-
-    const idUsuario = `u-${Date.now()}`
-    setMensajes(prev => [...prev, {
-      id: idUsuario,
-      role: 'user',
-      content: mostrar ?? (msg || '📷 Imagen adjunta'),
-      imagen_uri: imgData?.uri,
-    }])
+    // interno: lo manda Valeria misma tras clasificar; no se pinta otra burbuja.
+    if (!interno) {
+      setInput('')
+      setImagenPendiente(null)
+      setMensajes(prev => [...prev, {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        content: mostrar ?? (msg || '📷 Imagen adjunta'),
+        imagen_uri: imgData?.uri,
+      }])
+    }
     setCargando(true)
     scrollAbajo()
+
+    // Lo clasificado se vuelve a mandar "por dentro" como la frase que entienden las reglas.
+    const redirigir = async (j: Clase | null): Promise<boolean> => {
+      const frase = j ? fraseDe(j) : null
+      if (!frase) return false
+      await enviarRef.current(frase, undefined, undefined, true)
+      return true
+    }
 
     const perfilPrevio = ultimoTextoRef.current
     if (msg && !msg.startsWith('__')) ultimoTextoRef.current = msg
@@ -360,7 +402,20 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       try {
         let r: PasoRegistro | null = null
         if (regRef.current) {
-          r = await seguirRegistro(regRef.current, msg)
+          const bReg = regRef.current
+          r = await seguirRegistro(bReg, msg)
+          if ((!r || r.noEntendi) && !interno && !msg.startsWith('__')) {
+            // No se entendió: ¿es la respuesta dicha de otra forma, u otra orden?
+            const j = await clasificar(msg, ultimaPregunta())
+            if (j?.accion === 'respuesta' && j.valor) {
+              const r2 = await seguirRegistro(bReg, j.valor)
+              if (r2 && !r2.noEntendi) r = r2
+            } else if (j && j.accion !== 'pregunta' && j.accion !== 'respuesta' && fraseDe(j)) {
+              regRef.current = null
+              await redirigir(j)
+              return
+            }
+          }
           if (!r) regRef.current = null       // preguntó otra cosa: se suelta el registro
         } else if (!citaRef.current && !msg.startsWith('__') && esRegistrarYCita(pedido)) {
           // "Regístralo y sácale cita": primero se escoge cómo registrarlo.
@@ -447,7 +502,21 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
         if (msg.startsWith('__citacon:')) {
           paso = await empezarCitaCon(msg.slice(10))
         } else if (citaRef.current) {
-          paso = await seguirCita(citaRef.current, msg)
+          const bCita = citaRef.current
+          paso = await seguirCita(bCita, msg)
+          if ((!paso || paso.noEntendi) && !interno && !msg.startsWith('__')) {
+            const j = await clasificar(msg, ultimaPregunta())
+            // "la de las dos de la tarde" → "2:00 pm"; "que tal mejor a las 6" → la hora de esta cita.
+            const valor = j?.accion === 'respuesta' ? j.valor : j?.accion === 'agendar' && !j.cliente ? (j.cuando ?? j.codigo) : null
+            if (valor) {
+              const p2 = await seguirCita(bCita, valor)
+              if (p2 && !p2.noEntendi) paso = p2
+            } else if (j && j.accion !== 'pregunta' && j.accion !== 'respuesta' && fraseDe(j)) {
+              citaRef.current = null
+              await redirigir(j)
+              return
+            }
+          }
           if (!paso) citaRef.current = null    // habló de otra cosa: se suelta la cita
         } else if (msg.startsWith('__cita:')) {
           paso = { borrador: null, resp: { texto: 'Esa cita ya no está en curso. Si quieres agendar otra, pídemelo de nuevo.' } }
@@ -506,6 +575,13 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       } catch { /* si falla, sigue a la IA */ }
     }
 
+    // Las reglas no lo entendieron. Si parece una orden, el clasificador barato
+    // decide qué es antes de gastar la IA completa.
+    if (msg && !imgData && !accion && !soloIA && !interno && !msg.startsWith('__') && PARECE_ORDEN.test(msg)) {
+      const j = await clasificar(msg)
+      if (j && j.accion !== 'pregunta' && j.accion !== 'respuesta' && await redirigir(j)) return
+    }
+
     try {
       const historial = mensajes.slice(-10).map(m => ({ role: m.role, content: m.content }))
       const body: Record<string, unknown> = { historial }
@@ -538,6 +614,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       scrollAbajo()
     }
   }, [cargando, mensajes, scrollAbajo, imagenPendiente, esEquipo])
+  enviarRef.current = enviar
 
   const decir = useCallback((content: string, error = false) => {
     setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content, error }])

@@ -31,6 +31,8 @@ export type BorradorRegistro = {
 }
 export type PasoRegistro = {
   borrador: BorradorRegistro | null; resp: RespuestaLocal; guardar?: boolean
+  /** No se entendió la respuesta: la app puede preguntarle al clasificador. */
+  noEntendi?: boolean
   /** Usar un cliente que YA existe (mismo teléfono) para la cita, en vez de registrarlo otra vez. */
   usarCliente?: { id: string; cita: string }
 }
@@ -250,7 +252,7 @@ export async function seguirRegistro(b: BorradorRegistro, entrada: string): Prom
       // Una pregunta a media captura (y no es un campo de texto libre): se suelta.
       if (/\?\s*$/.test(entrada) && !['notas', 'zona_busqueda', 'nombre'].includes(c.clave)) return null
       const pista = c.opciones ? ' Toca una opción.' : c.clave === 'telefono' ? ' Escríbelo con sus 10 dígitos, por ejemplo 4421234567.' : ''
-      return preguntar(b, c, `No entendí.${pista}\n\n`)
+      return { ...preguntar(b, c, `No entendí.${pista}\n\n`), noEntendi: true }
     }
   }
 
