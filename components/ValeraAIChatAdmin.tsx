@@ -13,6 +13,7 @@ import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
 import { resolverLocal, resolverClienteElegido, esAgendar, esRegistrarYCita, esHazloTu, extraerNombre, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
+import { leerPerfil, esPerfil } from '../lib/valeria-perfil'
 import { empezarRegistro, seguirRegistro, guardarRegistro, type BorradorRegistro, type PasoRegistro } from '../lib/valeria-registro'
 import { empezarCita, empezarCitaCon, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
 import { mensajeCoordinacion, enlaceWhatsAppValera } from '../lib/cita'
@@ -274,6 +275,8 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
   // ── Cita agendada desde el chat ─────────────────────────────────────────
   const citaRef = useRef<BorradorCita | null>(null)
   const regRef = useRef<BorradorRegistro | null>(null)
+  // El último mensaje escrito (no botón): si trae un perfil, "Aquí en el chat" lo usa completo.
+  const ultimoTextoRef = useRef('')
   const gruposRef = useRef<Record<string, GrupoCita>>({})
   const [grupo, setGrupo] = useState<GrupoCita | null>(null)
 
@@ -340,6 +343,9 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     setCargando(true)
     scrollAbajo()
 
+    const perfilPrevio = ultimoTextoRef.current
+    if (msg && !msg.startsWith('__')) ultimoTextoRef.current = msg
+
     // "Hazlo tú" / "sí, dale": se retoma lo último que pidió y se hace.
     let pedido = msg, forzar = false
     if (msg && !imgData && !accion && !soloIA && !citaRef.current && !regRef.current && esHazloTu(msg)) {
@@ -374,7 +380,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
         } else if (msg.startsWith('__reg:empezar')) {
           const [, nom, tel, luego] = msg.split('|')
           citaRef.current = null
-          r = empezarRegistro(nom || undefined, tel || undefined, luego === 'cita')
+          r = await empezarRegistro(nom || undefined, tel || undefined, luego === 'cita', perfilPrevio)
         } else if (msg.startsWith('__reg:')) {
           r = { borrador: null, resp: { texto: 'Ese registro ya no está en curso. Si quieres registrar a alguien, pídemelo de nuevo.' } }
         }
@@ -387,7 +393,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
             const nom = r.borrador.datos.nombre ?? 'el cliente'
             if (r.borrador.luegoCita) {
               // Sigue directo con la cita de ese cliente.
-              const c = await empezarCitaCon(id)
+              const c = await empezarCitaCon(id, r.borrador.cita ?? '')
               citaRef.current = c.borrador
               setMensajes(prev => [...prev, {
                 id: `a-${Date.now()}`, role: 'assistant',
@@ -447,6 +453,26 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       } catch (e: any) {
         citaRef.current = null
         setMensajes(prev => [...prev, { id: `e-${Date.now()}`, role: 'assistant', content: `No pude agendar: ${e?.message ?? 'intenta de nuevo'}`, error: true }])
+        setCargando(false)
+        scrollAbajo()
+        return
+      }
+    }
+
+    // Pegaron un perfil de cliente sin decir nada más: se ofrece registrarlo.
+    if (msg && !imgData && !accion && !soloIA && !msg.startsWith('__') && esPerfil(msg)) {
+      const p = leerPerfil(msg)
+      if (p.datos.nombre || p.datos.telefono) {
+        const quien = [p.datos.nombre, p.datos.telefono].filter(Boolean).join(' · ')
+        const qs = [p.datos.nombre && `nombre=${encodeURIComponent(p.datos.nombre)}`, p.datos.telefono && `telefono=${p.datos.telefono}`, p.cita && 'luegoAgendar=1'].filter(Boolean).join('&')
+        setMensajes(prev => [...prev, {
+          id: `a-${Date.now()}`, role: 'assistant',
+          content: `Veo los datos de un cliente (${quien}).${p.cita ? ' También trae lo de la cita.' : ''} ¿Lo registro${p.cita ? ' y le agendo la cita' : ''}?`,
+          acciones: [
+            { k: 'pedir', etiqueta: '💬 Sí, aquí en el chat', texto: `__reg:empezar|||${p.cita ? 'cita' : ''}` },
+            { k: 'ruta', etiqueta: '📝 Abrir el formulario', ruta: `/(prospectador)/cliente-form?${qs}` },
+          ],
+        }])
         setCargando(false)
         scrollAbajo()
         return

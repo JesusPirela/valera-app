@@ -9,7 +9,8 @@
 // formulario (lib/valeria-clientes.ts).
 import type { AccionValeria, RespuestaLocal } from './valeria-acciones'
 import { extraerNombre } from './valeria-acciones'
-import { telDe, clientePorTelefono, insertarCliente } from './valeria-clientes'
+import { clientePorTelefono, insertarCliente } from './valeria-clientes'
+import { leerPerfil, esPerfil, telefonoMx } from './valeria-perfil'
 
 type Datos = {
   nombre?: string; telefono?: string; tipo_operacion?: 'venta' | 'renta' | 'captacion'
@@ -25,6 +26,7 @@ export type BorradorRegistro = {
   editando?: boolean           // corrigiendo un campo: al contestar se vuelve al resumen
   dupOk?: boolean              // ya se avisó que el teléfono existe y se quiso seguir
   luegoCita?: boolean          // "regístralo y sácale cita": al guardar sigue la cita
+  cita?: string                // propiedad / día / hora que venían en el perfil, para la cita
 }
 export type PasoRegistro = { borrador: BorradorRegistro | null; resp: RespuestaLocal; guardar?: boolean }
 
@@ -74,7 +76,7 @@ const etiquetaDe = (ops: Opcion[]) => (v: unknown) => ops.find(o => o.valor === 
 const CAMPOS: Campo[] = [
   { clave: 'nombre', titulo: 'Nombre', pregunta: () => '¿Cómo se llama el cliente?',
     leer: t => { const n = t.replace(/^\s*(se llama|es|su nombre es|nombre:?)\s+/i, '').replace(/[+\d][\d\s().-]{7,}\d/g, '').trim(); return n.length >= 2 && n.split(/\s+/).length <= 6 ? n.replace(/\s+/g, ' ') : null } },
-  { clave: 'telefono', titulo: 'Teléfono', pregunta: d => `¿Cuál es el teléfono de ${d.nombre}? (10 dígitos)`, leer: t => telDe(t) },
+  { clave: 'telefono', titulo: 'Teléfono', pregunta: d => `¿Cuál es el teléfono de ${d.nombre}? (10 dígitos)`, leer: t => telefonoMx(t).tel },
   { clave: 'tipo_operacion', titulo: 'Operación', pregunta: d => `¿${d.nombre} busca comprar, rentar, o es captación (tiene una propiedad para vender o rentar)?`,
     opciones: OPERACIONES, mostrar: etiquetaDe(OPERACIONES),
     leer: porOpcion(OPERACIONES, { venta: /\b(compr\w*|venta)\b/, renta: /\b(rent\w*|alquil\w*)\b/, captacion: /\b(captac\w*|vend\w*|propietari\w*|dueñ\w*|duen\w*)\b/ }) },
@@ -143,8 +145,10 @@ function preguntar(b: BorradorRegistro, c: Campo, pre = ''): PasoRegistro {
 }
 
 /** "Registrar aquí en el chat": arranca con lo que ya venía en el mensaje. */
-export function empezarRegistro(nombre?: string, telefono?: string, luegoCita = false): PasoRegistro {
+export async function empezarRegistro(nombre?: string, telefono?: string, luegoCita = false, perfilTexto = ''): Promise<PasoRegistro> {
   const b: BorradorRegistro = { paso: null, datos: {}, saltados: [], luegoCita }
+  // Si el pedido ya traía el perfil ("registra y agenda: Juan Pérez / 442… / VR-2526…").
+  if (perfilTexto && esPerfil(perfilTexto)) return aplicarPerfil(b, perfilTexto, luegoCita ? 'Va: primero lo registro y luego seguimos con la cita.' : '')
   if (luegoCita) {
     if (nombre) b.datos.nombre = nombre
     if (telefono) b.datos.telefono = telefono
@@ -159,7 +163,7 @@ export function empezarRegistro(nombre?: string, telefono?: string, luegoCita = 
 
 /** Lo que el texto trae para registrar: "registra a Juan Pérez 4421234567". */
 export function datosDelPedido(textoPedido: string) {
-  return { nombre: extraerNombre(textoPedido) || undefined, telefono: telDe(textoPedido) ?? undefined }
+  return { nombre: extraerNombre(textoPedido) || undefined, telefono: telefonoMx(textoPedido).tel ?? undefined }
 }
 
 /**
@@ -196,8 +200,15 @@ export async function seguirRegistro(b: BorradorRegistro, entrada: string): Prom
   }
   if (t === '__reg:seguir') { b.dupOk = true; return siguiente(b) }
 
+  // Mandó varios datos de una vez (el perfil completo, o parte): se toma todo.
+  if (!entrada.startsWith('__') && esPerfil(entrada)) return aplicarPerfil(b, entrada)
+
   const c = campo(b)
   if (!c) return siguiente(b)
+  // "Mario 4421112233" contestando el nombre: se toman los dos.
+  if (c.clave === 'nombre' && !entrada.startsWith('__') && telefonoMx(entrada).tel && !b.datos.telefono) {
+    b.datos.telefono = telefonoMx(entrada).tel!
+  }
 
   // Botón (opción o saltar) o texto escrito.
   const boton = entrada.match(/^__reg:v:(.+)$/)
@@ -255,6 +266,52 @@ export async function seguirRegistro(b: BorradorRegistro, entrada: string): Prom
 }
 
 const siguienteTrasEditar = (b: BorradorRegistro) => siguiente(b)
+
+const TITULO: Record<string, string> = {
+  nombre: 'nombre', telefono: 'teléfono', tipo_operacion: 'operación', zona_busqueda: 'zona', presupuesto: 'presupuesto',
+  tipo_credito: 'crédito', email: 'correo', num_personas: 'personas', tiene_mascotas: 'mascotas', detalle_mascotas: 'mascotas',
+  fecha_mudanza: 'mudanza', problemas_poliza: 'póliza', nivel_interes: 'interés', fuente_lead: 'origen', notas: 'notas',
+}
+
+/** Toma todo lo que trae un perfil y pregunta solo lo que falte. */
+async function aplicarPerfil(b: BorradorRegistro, entrada: string, intro = ''): Promise<PasoRegistro> {
+  const p = leerPerfil(entrada)
+  const tomados: string[] = []
+  for (const [k, v] of Object.entries(p.datos) as [keyof Datos, unknown][]) {
+    if (v === undefined) continue
+    if (k === 'notas' && b.datos.notas) b.datos.notas = `${b.datos.notas} · ${v}`
+    else (b.datos as Record<string, unknown>)[k] = v
+    b.saltados = b.saltados.filter(x => x !== k)
+    const t = k === 'notas' ? `notas (${String(v)})` : TITULO[k] ?? k
+    if (!tomados.includes(t)) tomados.push(t)
+  }
+  if (p.cita) { b.cita = [b.cita, p.cita].filter(Boolean).join(' '); tomados.push(`la cita (${p.cita})`) }
+  const partes = [
+    intro,
+    tomados.length ? `Tomé ${tomados.join(', ')}.` : '',
+    p.cita && !b.luegoCita ? 'Lo de la cita lo usamos al terminar de registrarlo.' : '',
+    ...p.avisos,
+  ].filter(Boolean)
+  if (p.cita) b.luegoCita = true
+  // ¿Ese teléfono ya es de un cliente suyo?
+  if (p.datos.telefono && !b.dupOk) {
+    const ya = await clientePorTelefono(p.datos.telefono)
+    if (ya) {
+      return {
+        borrador: b,
+        resp: {
+          texto: `${partes.join(' ')}\n\nOjo: ya tienes a ${ya.nombre} con ese teléfono en tu CRM.`,
+          acciones: [
+            { k: 'ruta', etiqueta: `👤 Ver a ${ya.nombre}`, ruta: `/(prospectador)/detalle-cliente?id=${ya.id}` },
+            { k: 'pedir', etiqueta: '➡️ Registrarlo de todos modos', texto: '__reg:seguir' },
+            CANCELAR,
+          ],
+        },
+      }
+    }
+  }
+  return siguiente(b, partes.join(' '))
+}
 
 /** Guarda al cliente. Regresa su id. */
 export async function guardarRegistro(b: BorradorRegistro, userId: string): Promise<string> {

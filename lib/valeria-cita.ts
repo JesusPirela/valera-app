@@ -45,12 +45,6 @@ export function leerDia(texto: string): Date | null {
   if (/\bpasado manana\b/.test(t)) return masDias(base, 2)
   if (/\bmanana\b/.test(t)) return masDias(base, 1)
   if (/\bhoy\b/.test(t)) return base
-  const dsem = DIAS.findIndex(d => new RegExp(`\\b${d}\\b`).test(t))
-  if (dsem >= 0) {
-    let n = (dsem - base.getDay() + 7) % 7
-    if (n === 0) n = 7
-    return masDias(base, n)
-  }
   // 20/12 o 20-12(-2026)
   let m = t.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/)
   if (m) {
@@ -60,12 +54,18 @@ export function leerDia(texto: string): Date | null {
     return isNaN(d.getTime()) || d.getDate() !== +m[1] ? null : d
   }
   // 20 de diciembre
-  m = t.match(new RegExp(`\\b(\\d{1,2}) de (${MESES.join('|')})\\b`))
+  m = t.match(/\b(\d{1,2})\s*(?:de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sept|sep|set|oct|nov|dic)\b\.?(?:\s+(?:de(?:l)?\s+)?(\d{4}))?/)
   if (m) {
-    const mes = MESES.indexOf(m[2])
+    const mes = MESES.findIndex(x => x.startsWith((m![2] === 'set' || m![2] === 'setiembre' ? 'sep' : m![2]).slice(0, 3)))
     let d = new Date(base.getFullYear(), mes, +m[1])
     if (d < base) d = new Date(base.getFullYear() + 1, mes, +m[1])
     return d.getDate() === +m[1] ? d : null
+  }
+  const dsem = DIAS.findIndex(d => new RegExp(`\\b${d}\\b`).test(t))
+  if (dsem >= 0) {
+    let n = (dsem - base.getDay() + 7) % 7
+    if (n === 0) n = 7
+    return masDias(base, n)
   }
   // "el 20" / "el dia 20"
   m = t.match(/\bel (?:dia )?(\d{1,2})\b(?!\s*(?::|am|pm|hrs|horas))/)
@@ -305,10 +305,13 @@ async function ponerCliente(b: BorradorCita, c: { id: string; nombre: string | n
 }
 
 /** Empezar la cita ya con el cliente (p. ej. recién registrado en el chat). */
-export async function empezarCitaCon(clienteId: string): Promise<Paso> {
+export async function empezarCitaCon(clienteId: string, textoCita = ''): Promise<Paso> {
   const { data } = await supabase.from('clientes').select('id, nombre').eq('id', clienteId).maybeSingle()
   if (!data) return { borrador: null, resp: { texto: 'Ya no encontré a ese cliente.' } }
-  return ponerCliente({ paso: 'cliente' }, data)
+  // Lo que ya venía en el perfil ("VR-2526, lunes 21 de diciembre 2pm").
+  const b: BorradorCita = { paso: 'cliente' }
+  if (textoCita.trim()) await absorber(b, textoCita)
+  return ponerCliente(b, data)
 }
 
 /** Primer mensaje: "agenda una cita con Juan mañana a las 5 en VR-2953". */
