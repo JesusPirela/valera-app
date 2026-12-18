@@ -385,6 +385,16 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
         } else if (msg.startsWith('__reg:')) {
           r = { borrador: null, resp: { texto: 'Ese registro ya no está en curso. Si quieres registrar a alguien, pídemelo de nuevo.' } }
         }
+        if (r?.usarCliente) {
+          // El cliente ya existía (mismo teléfono): la cita es con él, no se registra otra vez.
+          regRef.current = null
+          const c = await empezarCitaCon(r.usarCliente.id, r.usarCliente.cita)
+          citaRef.current = c.borrador
+          setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: `Va, la cita es con el cliente que ya tienes.\n\n${c.resp.texto}`, acciones: c.resp.acciones }])
+          setCargando(false)
+          scrollAbajo()
+          return
+        }
         if (r) {
           regRef.current = r.guardar ? null : r.borrador
           if (r.guardar && r.borrador) {

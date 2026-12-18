@@ -8,7 +8,7 @@
 // final enseña el resumen, deja corregir cualquier campo y guarda igual que el
 // formulario (lib/valeria-clientes.ts).
 import type { AccionValeria, RespuestaLocal } from './valeria-acciones'
-import { extraerNombre } from './valeria-acciones'
+import { extraerNombre, detectarTipo } from './valeria-acciones'
 import { clientePorTelefono, insertarCliente } from './valeria-clientes'
 import { leerPerfil, esPerfil, telefonoMx } from './valeria-perfil'
 
@@ -27,8 +27,13 @@ export type BorradorRegistro = {
   dupOk?: boolean              // ya se avisó que el teléfono existe y se quiso seguir
   luegoCita?: boolean          // "regístralo y sácale cita": al guardar sigue la cita
   cita?: string                // propiedad / día / hora que venían en el perfil, para la cita
+  duplicado?: { id: string; nombre: string }  // ya existe un cliente suyo con ese teléfono
 }
-export type PasoRegistro = { borrador: BorradorRegistro | null; resp: RespuestaLocal; guardar?: boolean }
+export type PasoRegistro = {
+  borrador: BorradorRegistro | null; resp: RespuestaLocal; guardar?: boolean
+  /** Usar un cliente que YA existe (mismo teléfono) para la cita, en vez de registrarlo otra vez. */
+  usarCliente?: { id: string; cita: string }
+}
 
 const SALTAR = '__saltar'
 const CANCELAR: AccionValeria = { k: 'pedir', etiqueta: '✖ Cancelar', texto: '__reg:cancelar' }
@@ -75,7 +80,7 @@ const etiquetaDe = (ops: Opcion[]) => (v: unknown) => ops.find(o => o.valor === 
 
 const CAMPOS: Campo[] = [
   { clave: 'nombre', titulo: 'Nombre', pregunta: () => '¿Cómo se llama el cliente?',
-    leer: t => { const n = t.replace(/^\s*(se llama|es|su nombre es|nombre:?)\s+/i, '').replace(/[+\d][\d\s().-]{7,}\d/g, '').trim(); return n.length >= 2 && n.split(/\s+/).length <= 6 ? n.replace(/\s+/g, ' ') : null } },
+    leer: t => { const n = t.replace(/^\s*(se llama|es|su nombre es|nombre:?)\s+/i, '').replace(/[+\d][\d\s().-]{7,}\d/g, '').trim(); return n.length >= 2 && n.split(/\s+/).length <= 6 && /^[a-záéíóúüñ.' ]+$/i.test(n) && !/\b(quiero|agend\w*|cita|registr\w*|cliente|para el|otra|otro|necesito|puedes|ayuda)\b/i.test(n) ? n.replace(/\s+/g, ' ') : null } },
   { clave: 'telefono', titulo: 'Teléfono', pregunta: d => `¿Cuál es el teléfono de ${d.nombre}? (10 dígitos)`, leer: t => telefonoMx(t).tel },
   { clave: 'tipo_operacion', titulo: 'Operación', pregunta: d => `¿${d.nombre} busca comprar, rentar, o es captación (tiene una propiedad para vender o rentar)?`,
     opciones: OPERACIONES, mostrar: etiquetaDe(OPERACIONES),
@@ -198,7 +203,21 @@ export async function seguirRegistro(b: BorradorRegistro, entrada: string): Prom
     b.editando = true
     return r
   }
-  if (t === '__reg:seguir') { b.dupOk = true; return siguiente(b) }
+  if (t === '__reg:seguir') { b.dupOk = true; b.duplicado = undefined; return siguiente(b) }
+  if (t === '__reg:usar' && b.duplicado) {
+    return { borrador: null, resp: { texto: '' }, usarCliente: { id: b.duplicado.id, cita: b.cita ?? '' } }
+  }
+
+  // A media captura pidió OTRA cosa ("quiero agendar otra cita para él"): no es
+  // la respuesta al campo. Si ya se encontró al cliente, la cita es con él; si
+  // no, se deja el registro y el mensaje sigue su camino normal.
+  if (!entrada.startsWith('__') && b.paso !== 'notas') {
+    const tipo = detectarTipo(t)
+    if (tipo === 'agendar' && b.duplicado) {
+      return { borrador: null, resp: { texto: '' }, usarCliente: { id: b.duplicado.id, cita: [b.cita, entrada].filter(Boolean).join(' ') } }
+    }
+    if (tipo && !(tipo === 'registrar' && b.paso === 'confirmar')) return null
+  }
 
   // Mandó varios datos de una vez (el perfil completo, o parte): se toma todo.
   if (!entrada.startsWith('__') && esPerfil(entrada)) return aplicarPerfil(b, entrada)
@@ -248,24 +267,34 @@ export async function seguirRegistro(b: BorradorRegistro, entrada: string): Prom
   // ¿Ese teléfono ya es de un cliente suyo?
   if (c.clave === 'telefono' && !b.dupOk) {
     const ya = await clientePorTelefono(valor as string)
-    if (ya) {
-      return {
-        borrador: b,
-        resp: {
-          texto: `Ojo: ya tienes a ${ya.nombre} con ese teléfono en tu CRM.`,
-          acciones: [
-            { k: 'ruta', etiqueta: `👤 Ver a ${ya.nombre}`, ruta: `/(prospectador)/detalle-cliente?id=${ya.id}` },
-            { k: 'pedir', etiqueta: '➡️ Registrarlo de todos modos', texto: '__reg:seguir' },
-            CANCELAR,
-          ],
-        },
-      }
-    }
+    if (ya) return avisoDuplicado(b, ya)
   }
   return b.editando ? siguienteTrasEditar(b) : siguiente(b)
 }
 
 const siguienteTrasEditar = (b: BorradorRegistro) => siguiente(b)
+
+/**
+ * Ese teléfono ya es de un cliente suyo. Lo normal es que sea la misma persona:
+ * se ofrece primero sacarle la cita a ESE cliente (con lo que ya venía).
+ */
+function avisoDuplicado(b: BorradorRegistro, ya: { id: string; nombre: string | null }, pre = ''): PasoRegistro {
+  const nom = ya.nombre ?? 'ese cliente'
+  b.duplicado = { id: ya.id, nombre: nom }
+  const quiereCita = b.luegoCita || !!b.cita
+  return {
+    borrador: b,
+    resp: {
+      texto: `${pre ? `${pre}\n\n` : ''}Ojo: ya tienes a ${nom} con ese teléfono en tu CRM.${quiereCita ? ' ¿Le saco la cita a ese mismo cliente?' : ''}`,
+      acciones: [
+        ...(quiereCita ? [{ k: 'pedir' as const, etiqueta: `📅 Sacarle la cita a ${nom} (el que ya tienes)`, texto: '__reg:usar' }] : []),
+        { k: 'ruta', etiqueta: `👤 Ver a ${nom}`, ruta: `/(prospectador)/detalle-cliente?id=${ya.id}` },
+        { k: 'pedir', etiqueta: '➡️ Registrarlo de todos modos (otro cliente)', texto: '__reg:seguir' },
+        CANCELAR,
+      ],
+    },
+  }
+}
 
 const TITULO: Record<string, string> = {
   nombre: 'nombre', telefono: 'teléfono', tipo_operacion: 'operación', zona_busqueda: 'zona', presupuesto: 'presupuesto',
@@ -296,19 +325,7 @@ async function aplicarPerfil(b: BorradorRegistro, entrada: string, intro = ''): 
   // ¿Ese teléfono ya es de un cliente suyo?
   if (p.datos.telefono && !b.dupOk) {
     const ya = await clientePorTelefono(p.datos.telefono)
-    if (ya) {
-      return {
-        borrador: b,
-        resp: {
-          texto: `${partes.join(' ')}\n\nOjo: ya tienes a ${ya.nombre} con ese teléfono en tu CRM.`,
-          acciones: [
-            { k: 'ruta', etiqueta: `👤 Ver a ${ya.nombre}`, ruta: `/(prospectador)/detalle-cliente?id=${ya.id}` },
-            { k: 'pedir', etiqueta: '➡️ Registrarlo de todos modos', texto: '__reg:seguir' },
-            CANCELAR,
-          ],
-        },
-      }
-    }
+    if (ya) return avisoDuplicado(b, ya, partes.join(' '))
   }
   return siguiente(b, partes.join(' '))
 }
