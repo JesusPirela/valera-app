@@ -311,9 +311,10 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       id: `a-${Date.now()}`,
       role: 'assistant',
       content:
-        `✅ Cita agendada con ${b.cliente!.nombre} para ${prop.codigo}, ${fechaLegible(fecha)}. Te dejé un recordatorio una hora antes para confirmarla.\n\n` +
-        `⚠️ MUY IMPORTANTE: LA CITA NO ESTÁ LISTA HASTA QUE NOS MANDES MENSAJE POR WHATSAPP. ` +
-        `Toca "Mandarnos WhatsApp" y envía el mensaje, y copia el mensaje para el grupo de citas.`,
+        `📝 Cita registrada en la app: ${b.cliente!.nombre}, ${prop.codigo}, ${fechaLegible(fecha)}. Te dejé un recordatorio una hora antes.\n\n` +
+        `⚠️ OJO: ESTA CITA TODAVÍA NO ESTÁ CONFIRMADA. Registrarla aquí no la confirma: ` +
+        `para eso es necesario que nos mandes el perfil del cliente por WhatsApp y nosotros te confirmamos la cita. ` +
+        `Toca "Mandarnos WhatsApp" y envía el mensaje; también copia el mensaje para el grupo de citas.`,
       acciones: [
         { k: 'enlace', etiqueta: '📲 Mandarnos WhatsApp', url },
         { k: 'grupo', etiqueta: '📋 Mensaje para el grupo de citas', clave },
