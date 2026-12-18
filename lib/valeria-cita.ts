@@ -193,6 +193,15 @@ async function absorber(b: BorradorCita, texto: string) {
   return { codigoNoEncontrado: null as string | null }
 }
 
+/** Lo que ya está decidido de la cita, para que se vea en cada pregunta. */
+function resumen(b: BorradorCita): string {
+  const l: string[] = []
+  if (b.cliente) l.push(`👤 ${b.cliente.nombre}`)
+  if (b.propiedad) l.push(`🏠 ${b.propiedad.codigo}${b.propiedad.titulo ? ` — ${b.propiedad.titulo}` : ''}`)
+  if (b.dia) l.push(`📅 ${b.dia.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })}`)
+  return l.join('\n')
+}
+
 /** Pregunta lo siguiente que falta, o pide confirmar. */
 async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
   const pre = aviso ? `${aviso}\n\n` : ''
@@ -239,17 +248,19 @@ async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
   if (!b.dia) {
     b.paso = 'dia'
     const base = hoy0()
-    const dias = [0, 1, 2, 3, 4, 5].map(n => masDias(base, n))
+    // Las próximas dos semanas, en botones chicos. Cualquier otra fecha se escribe.
+    const dias = Array.from({ length: 14 }, (_, n) => masDias(base, n))
     return {
       borrador: b,
       resp: {
-        texto: `${pre}${b.propiedad.codigo}${b.propiedad.titulo ? ` — ${b.propiedad.titulo}` : ''}. ¿Qué día? Toca uno o escríbelo (ej. "el 22", "22 de diciembre").`,
+        texto: `${pre}${resumen(b)}\n\n¿Qué día? Toca uno, o escribe cualquier otra fecha (ej. "el 22", "8 de enero").`,
         acciones: [
           ...dias.map((d, i) => ({
-            k: 'pedir' as const,
-            etiqueta: `📅 ${i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : d.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric' })}`,
+            k: 'pedir' as const, chip: true,
+            etiqueta: i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, ''),
             texto: `__cita:dia:${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
           })),
+          ...(b.propiedad ? [{ k: 'pedir' as const, etiqueta: '🏠 Cambiar propiedad', texto: '__cita:cambiar_prop' }] : []),
           CANCELAR,
         ],
       },
@@ -257,16 +268,22 @@ async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
   }
   if (!b.hora) {
     b.paso = 'hora'
+    // De 8:00 a.m. a 8:00 p.m. cada media hora; si es hoy, solo las que no han pasado.
+    const ahora = Date.now()
+    const horas: [number, number][] = []
+    for (let h = 8; h <= 20; h++) for (const m of [0, 30]) if (!(h === 20 && m === 30)) horas.push([h, m])
+    const libres = horas.filter(([h, m]) => { const d = new Date(b.dia!); d.setHours(h, m, 0, 0); return d.getTime() > ahora })
     return {
       borrador: b,
       resp: {
-        texto: `${pre}¿A qué hora? Toca una o escríbela (ej. "5:30 pm", "11 am").`,
+        texto: `${pre}${resumen(b)}\n\n¿A qué hora? Toca una, o escribe cualquier otra (ej. "7:15 pm", "9 am").`,
         acciones: [
-          ...[[10, 0], [11, 0], [12, 0], [13, 0], [16, 0], [17, 0], [18, 0]].map(([h, m]) => ({
-            k: 'pedir' as const,
-            etiqueta: `🕐 ${new Date(2000, 0, 1, h, m).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}`,
+          ...libres.map(([h, m]) => ({
+            k: 'pedir' as const, chip: true,
+            etiqueta: new Date(2000, 0, 1, h, m).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }),
             texto: `__cita:hora:${h}:${m}`,
           })),
+          { k: 'pedir' as const, etiqueta: '📅 Cambiar día', texto: '__cita:cambiar_dia' },
           CANCELAR,
         ],
       },
@@ -283,7 +300,13 @@ async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
     borrador: b,
     resp: {
       texto: `${pre}¿Agendo esta cita?\n\n👤 ${b.cliente.nombre}${b.cliente.id ? '' : ` (cliente nuevo · ${b.nuevo?.telefono} · ${b.nuevo?.operacion === 'renta' ? 'renta' : 'compra'}; lo registro en tu CRM)`}\n🏠 ${b.propiedad.codigo}${b.propiedad.titulo ? ` — ${b.propiedad.titulo}` : ''}\n📅 ${fechaLegible(fecha)}\n\nSi algo está mal, escríbeme el cambio (ej. "a las 6").`,
-      acciones: [{ k: 'pedir', etiqueta: '✅ Agendar cita', texto: '__cita:ok' }, CANCELAR],
+      acciones: [
+        { k: 'pedir', etiqueta: '✅ Agendar cita', texto: '__cita:ok' },
+        { k: 'pedir', etiqueta: '🕐 Cambiar hora', texto: '__cita:cambiar_hora' },
+        { k: 'pedir', etiqueta: '📅 Cambiar día', texto: '__cita:cambiar_dia' },
+        { k: 'pedir', etiqueta: '🏠 Cambiar propiedad', texto: '__cita:cambiar_prop' },
+        CANCELAR,
+      ],
     },
   }
 }
@@ -397,6 +420,9 @@ export async function seguirCita(b: BorradorCita, texto: string): Promise<Paso |
     if (/\b(rent\w*|alquil\w*)\b/.test(t)) { b.nuevo = { ...b.nuevo, operacion: 'renta' }; return siguiente(b) }
   }
   if (b.paso === 'cliente' && RE_NUEVO.test(t)) { b.nuevo = { nombre: nombreCliente(texto) || b.buscado }; return siguiente(b) }
+  if (t === '__cita:cambiar_hora') { b.hora = undefined; return siguiente(b) }
+  if (t === '__cita:cambiar_dia') { b.dia = undefined; b.hora = undefined; return siguiente(b) }
+  if (t === '__cita:cambiar_prop') { b.propiedad = undefined; return siguiente(b) }
   m = texto.match(/^__cita:dia:(\d+)-(\d+)-(\d+)$/)
   if (m) { b.dia = new Date(+m[1], +m[2] - 1, +m[3]); return siguiente(b) }
   m = texto.match(/^__cita:hora:(\d+):(\d+)$/)

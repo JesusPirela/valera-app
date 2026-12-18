@@ -159,6 +159,9 @@ export function leerPerfil(texto: string): PerfilLeido {
     if (esCorreo(limpio)) { poner('email', limpio.match(/[^\s@]+@[^\s@]+\.[^\s@]+/)![0].toLowerCase()); continue }
     if (pareceCita(todo) || (esCodigo(todo) && todo.replace(/\bvr[\s-]?\d+\b/, '').trim().length < 3)) { cita.push(limpio); piezas++; continue }
     if (fechaConAnio(todo)) { extras.push(et ? limpio : `Fecha: ${limpio}`); piezas++; continue }
+    // Un renglón con solo el día ("lunes 21 de diciembre") o solo la hora ("2pm", "a las 5"): es de la cita.
+    if (todo.split(/\s+/).length <= 7 && !esDinero(todo) && (leerHora(todo) || leerDia(todo))
+        && !/^\+?[\d\s().-]{8,}$/.test(limpio)) { cita.push(limpio); piezas++; continue }
     // Un renglón que es casi puro número largo: teléfono.
     if (/^\+?[\d\s().-]{8,}$/.test(limpio) && ponerTel(limpio)) continue
     const op = leerOperacion(todo), cr = leerCredito(todo)

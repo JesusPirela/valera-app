@@ -21,7 +21,8 @@ export type AccionValeria =
   | { k: 'ficha'; etiqueta: string; propiedadId: string; codigo: string; que: 'fotos' | 'pdf' | 'pdf_en' }
   | { k: 'whatsapp'; etiqueta: string; telefono: string; texto: string; clienteId: string }
   | { k: 'borrar'; etiqueta: string; clienteId: string; nombre: string }
-  | { k: 'pedir'; etiqueta: string; texto: string }   // vuelve a preguntar (p. ej. al elegir cliente)
+  // vuelve a preguntar (p. ej. al elegir cliente). chip: botón chico en renglón (días, horas).
+  | { k: 'pedir'; etiqueta: string; texto: string; chip?: boolean }
   | { k: 'enlace'; etiqueta: string; url: string }     // WhatsApp a Valera para coordinar la cita
   | { k: 'grupo'; etiqueta: string; clave: string }    // vuelve a abrir el mensaje del grupo de citas
 

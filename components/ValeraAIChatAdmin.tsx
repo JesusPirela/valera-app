@@ -732,9 +732,19 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
                   {m.tarjetas && m.tarjetas.map((t, i) => (
                     <TarjetaMensaje key={i} t={t} />
                   ))}
-                  {m.acciones && m.acciones.length > 0 && (
+                  {/* Días y horas: botones chicos en renglón. */}
+                  {m.acciones?.some(a => a.k === 'pedir' && a.chip) && (
+                    <View style={s.chipsMsg}>
+                      {m.acciones.filter(a => a.k === 'pedir' && a.chip).map((a, i) => (
+                        <TouchableOpacity key={i} disabled={cargando} onPress={() => ejecutarAccion(a)} style={s.chipMsg}>
+                          <Text style={s.chipMsgTxt}>{a.etiqueta}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                  {m.acciones && m.acciones.some(a => !(a.k === 'pedir' && a.chip)) && (
                     <View style={s.accionesMsg}>
-                      {m.acciones.map((a, i) => (
+                      {m.acciones.filter(a => !(a.k === 'pedir' && a.chip)).map((a, i) => (
                         <TouchableOpacity key={i} disabled={cargando} onPress={() => ejecutarAccion(a)}
                           style={[s.accionMsgBtn, a.k === 'borrar' && s.accionMsgBorrar, (a.k === 'whatsapp' || a.k === 'enlace') && s.accionMsgWa]}>
                           <Text style={[s.accionMsgTxt, (a.k === 'borrar' || a.k === 'whatsapp' || a.k === 'enlace') && { color: '#fff' }]}>{a.etiqueta}</Text>
@@ -919,6 +929,9 @@ const s = StyleSheet.create({
   bienvenidaSub: { color: '#7a9aaa', fontSize: 14, textAlign: 'center', lineHeight: 21 },
   sugerencias: { width: '100%', gap: 8, marginTop: 8 },
   accionesMsg: { gap: 6, marginTop: 8 },
+  chipsMsg: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  chipMsg: { backgroundColor: '#c9a84c', borderRadius: 16, paddingVertical: 7, paddingHorizontal: 11 },
+  chipMsgTxt: { color: '#0d1b2a', fontSize: 12.5, fontWeight: '700' },
   accionMsgBtn: { backgroundColor: '#c9a84c', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, alignItems: 'center' },
   accionMsgBorrar: { backgroundColor: '#b3261e' },
   accionMsgWa: { backgroundColor: '#1f9d55' },
