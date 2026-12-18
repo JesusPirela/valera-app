@@ -113,18 +113,25 @@ const itemDeCola = m => ({
   ...(m.inmobiliaria ? { inmobiliaria: String(m.inmobiliaria) } : {}),
 })
 
-const abrirApp = () => chrome.tabs.create({ url: `${APP}/nueva-propiedad`, active: true })
+// La app se abre JUSTO A LA DERECHA de la pestaña desde la que se envió, no al
+// final de todas. Si esa pestaña ya no existe, se abre como siempre.
+async function abrirApp(origenId) {
+  const url = `${APP}/nueva-propiedad`
+  const origen = origenId != null ? await chrome.tabs.get(origenId).catch(() => null) : null
+  if (!origen) return chrome.tabs.create({ url, active: true })
+  return chrome.tabs.create({ url, active: true, windowId: origen.windowId, index: origen.index + 1, openerTabId: origen.id })
+}
 
 // ── Captura masiva ──────────────────────────────────────────────────────────
 const estado = async () => (await chrome.storage.local.get('valeraCaptura')).valeraCaptura ?? null
 const guardarEstado = c => chrome.storage.local.set({ valeraCaptura: c })
 
-async function encolar(urls) {
+async function encolar(urls, origenId) {
   const actual = await estado()
   if (actual && !actual.terminado) throw new Error('Ya hay un envío en curso')
   urls = [...new Set(urls)].slice(0, MAX_COLA)
   if (!urls.length) throw new Error('No hay fichas marcadas')
-  await guardarEstado({ pendientes: urls, total: urls.length, hechas: 0, fallidas: 0, tabId: null, abrioApp: false, terminado: false })
+  await guardarEstado({ pendientes: urls, total: urls.length, hechas: 0, fallidas: 0, tabId: null, abrioApp: false, terminado: false, origenId: origenId ?? null })
   await siguiente()
   return { total: urls.length }
 }
@@ -150,7 +157,7 @@ async function terminarFicha(tabId, item) {
   chrome.alarms.clear('valera-captura')
   if (item) await aCola(item)
   const nuevo = { ...c, tabId: null, hechas: c.hechas + (item ? 1 : 0), fallidas: c.fallidas + (item ? 0 : 1) }
-  if (item && !c.abrioApp) { nuevo.abrioApp = true; abrirApp() }
+  if (item && !c.abrioApp) { nuevo.abrioApp = true; abrirApp(c.origenId) }
   await guardarEstado(nuevo)
   chrome.tabs.remove(tabId).catch(() => {})
   await siguiente()
@@ -175,16 +182,16 @@ async function manejar(m, sender) {
     case 'buscarHabi': return buscarHabi(m.nids ?? [])
     case 'enviarUna':
       await aCola(itemDeCola(m), true)
-      await abrirApp()
+      await abrirApp(sender.tab?.id)
       return { ok: true }
-    case 'encolar': return encolar(m.urls ?? [])
+    case 'encolar': return encolar(m.urls ?? [], sender.tab?.id)
     // Anuncios que se importan por su link (TuHabi): no hay que abrir fichas,
     // van directo a la cola.
     case 'encolarAnuncios': {
       const anuncios = (m.anuncios ?? []).filter(a => /^https:\/\//.test(a?.url ?? '')).slice(0, 30)
       if (!anuncios.length) throw new Error('No hay inmuebles marcados')
       for (const a of anuncios) await aCola(itemDeCola(a))
-      await abrirApp()
+      await abrirApp(sender.tab?.id)
       return { total: anuncios.length }
     }
     case 'soyCaptura': {
