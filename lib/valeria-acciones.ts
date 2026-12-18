@@ -75,7 +75,7 @@ export function detectarTipo(texto: string, forzar = false): Tipo | null {
       && !/\b(reagend\w*|mover|cambiar)\b/.test(t)) return 'agendar'
   if (/^\s*(una |nueva |otra )?(cita|visita|recorrido) (con|para|a)\b/.test(t)) return 'agendar'
   if (/\b(haz\w*|hac\w*|crea\w*|pon\w*|arm\w*|sac\w*|necesito|quiero|nueva|otra)\b/.test(t) && /\b(cita|visita|recorrido)\b/.test(t) && /\b(con|para|a|al|cliente)\b/.test(t)) return 'agendar'
-  if (/\b(registr\w*|agreg\w*|anot\w*|ingres\w*|captur\w*|da de alta|dar de alta|dame de alta|dale de alta|alta (de|a)|nuevo cliente|nueva clienta|cliente nuev[oa]|clienta nueva|(crea\w*|hac\w*|haz\w*|guard\w*) (un |una |el |la |a )?(cliente|clienta|contacto|prospecto))\b/.test(t)) return 'registrar'
+  if (/\b(registr\w*|agreg\w*|anot\w*|ingres\w*|captur\w*|da de alta|dar de alta|dame de alta|dale de alta|dal[oa] de alta|darl[oa] de alta|alta (de|a)|nuevo cliente|nueva clienta|cliente nuev[oa]|clienta nueva|(crea\w*|hac\w*|haz\w*|guard\w*) (un |una |el |la |a )?(cliente|clienta|contacto|prospecto))\b/.test(t)) return 'registrar'
   if (/\bcolecci\w*\b/.test(t) && (quiere || /\b(nueva|para|otra)\b/.test(t) || RE_COMO.test(t))) return 'coleccion'
   if (/\bseguimiento\b/.test(t) && !/\bseguimiento (cierre|de cierre)\b/.test(t)) return 'seguimiento'
   if (/\b(mensaje|whats\w*|wha|recado)\b/.test(t) && /\b(a|al|para)\b/.test(t) && (quiere || /\b(escrib\w*)\b/.test(t))) return 'seguimiento'
@@ -86,7 +86,7 @@ export function detectarTipo(texto: string, forzar = false): Tipo | null {
 // Palabras que NO son parte del nombre del cliente.
 const RELLENO = new Set(`
   a al el la los las lo le les un una unos unas de del con para por en y o que mi mis su sus tu tus me te se
-  cliente clienta clientes favor porfa porfavor plis please hola oye valeria valera ia
+  cliente clienta clientes favor porfa porfavor plis please hola oye ia
   borra borrar borralo elimina eliminar eliminalo quita quitar papelera manda mandame mandale envia enviame
   enviale pasa pasame dame quiero necesito ocupo puedes podrias hazme haz crea crear genera generar saca
   registra registrar registrame agrega agregar anota anotar alta dar da nuevo nueva nuevos
@@ -102,6 +102,7 @@ const RELLENO = new Set(`
   borres elimines borrarlo eliminarlo borrala eliminala baja quitalo quitala lead
   registrarme agendarnos armar pasas mandas haces das puedo hago descargo
   sacar sacarle sacale sacarme hacerle ponerle darle agendarle tambien despues luego primero
+  darlo darla dalo dala dame dale dele denle
   oye oiga bueno ok okay va dale tambien otra otro vez ahora solo pero pues entonces ya yo nos queremos llamo nombres
 `.split(/\s+/).filter(Boolean))
 
@@ -115,7 +116,7 @@ export const esAgendar = (texto: string, forzar = false) => {
 /** "Hazlo tú", "sí, dale", "quiero que lo hagas tú"… después de pedir algo. */
 export const esRegistrarYCita = (texto: string) => {
   const t = norm(texto)
-  return /\b(registr\w*|dar de alta|da de alta|dale de alta|alta (de|a)|cliente nuev[oa]|nuevo cliente|agreg\w* (un |a )?cliente)\b/.test(t)
+  return /\b(registr\w*|(dar|da|dale|dal[oa]|darl[oa]|dame) de alta|alta (de|a)|cliente nuev[oa]|nuevo cliente|agreg\w*|anot\w*|captur\w*|ingres\w*)\b/.test(t)
     && /\b(cita|citas|visita|recorrido|agend\w*)\b/.test(t)
 }
 
@@ -124,12 +125,25 @@ export const esHazloTu = (texto: string) => {
   return t.split(/\s+/).length <= 9 && /\b(hazlo|hazla|hazmelo|hazmela|lo hagas|la hagas|lo haces|la haces|hagas tu|haces tu|hazlo tu|dale|adelante|andale|va pues|si por favor|si porfa|si hazlo|si quiero|ayudame tu|tu hazlo|hacerlo tu|lo puedes hacer|puedes hacerlo)\b/.test(t)
 }
 
+// Verbos con pronombre pegado ("registrarlo", "sácale", "agéndamela"…): no son
+// nombres. Se reconocen por la raíz de un verbo que se usa con Valeria; las
+// terminaciones genéricas (-arlo, -arle…) solo en palabras largas, para no
+// tocar nombres como Carla, Carlo o Marla.
+const RAIZ_VERBO = /^(registr|agend|program|apart|coordin|reserv|sac|hac|hag|pon|mand|envi|escrib|contact|recuerd|agreg|anot|captur|ingres|borr|elimin|quit|cre|busc|llam|dej|ayud|separ|gener|descarg|baj|compart|necesit|quier|ocup|pued|podr|guard|muestr)/
+const CLITICO = /(arle|erle|irle|arlo|arla|erlo|erla|irlo|irla|arme|erme|irme|arte|ale|ele|ame|eme|ales|anos|enos|selo|sela|melo|mela|telo|tela|le|lo|la|me|nos|les|los|las|ar|er|ir)$/
+const esVerbo = (w: string) =>
+  (RAIZ_VERBO.test(w) && CLITICO.test(w) && w.length >= 4) ||
+  (w.length >= 8 && /(arlo|arla|arle|erlo|erla|erle|irlo|irla|irle|arme|erme|irme|andole|endole|andolo|endolo)$/.test(w))
+
 export function extraerNombre(textoOriginal: string): string {
   return textoOriginal
+    // "Oye Valeria, …" / "…, Valeria": se le habla a ella, no es el cliente.
+    .replace(/^[\s¿¡]*((hola|oye|oiga|hey|buenas)[\s,]+)?valer(i)?a\b[\s,:!]*/i, ' ')
+    .replace(/[\s,]+valer(i)?a[\s?!.]*$/i, ' ')
     .replace(RE_CODIGO, ' ')
     .replace(/[+\d][\d\s().-]{7,}\d/g, ' ')          // teléfonos
     .split(/[\s,.;:!?¿¡"“”()]+/)
-    .filter(w => w.length > 1 && /^[a-záéíóúüñ]+$/i.test(w) && !RELLENO.has(norm(w)))
+    .filter(w => w.length > 1 && /^[a-záéíóúüñ]+$/i.test(w) && !RELLENO.has(norm(w)) && !esVerbo(norm(w)))
     .slice(0, 4)
     .join(' ')
 }

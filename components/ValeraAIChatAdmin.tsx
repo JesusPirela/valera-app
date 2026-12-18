@@ -355,13 +355,26 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
         if (regRef.current) {
           r = await seguirRegistro(regRef.current, msg)
           if (!r) regRef.current = null       // preguntó otra cosa: se suelta el registro
-        } else if (!citaRef.current && esRegistrarYCita(pedido)) {
+        } else if (!citaRef.current && !msg.startsWith('__') && esRegistrarYCita(pedido)) {
+          // "Regístralo y sácale cita": primero se escoge cómo registrarlo.
           const tel = (pedido.match(/[+\d][\d\s().-]{8,}\d/)?.[0] ?? '').replace(/\D/g, '').slice(-10)
-          r = empezarRegistro(extraerNombre(pedido) || undefined, tel.length === 10 ? tel : undefined, true)
+          const nom = extraerNombre(pedido)
+          const t10 = tel.length === 10 ? tel : ''
+          const qs = [nom && `nombre=${encodeURIComponent(nom)}`, t10 && `telefono=${t10}`, 'luegoAgendar=1'].filter(Boolean).join('&')
+          r = {
+            borrador: null,
+            resp: {
+              texto: `Va: primero lo registro${nom ? ` (${[nom, t10].filter(Boolean).join(' · ')})` : ''} y luego le agendamos la cita. ¿Cómo lo quieres registrar?`,
+              acciones: [
+                { k: 'pedir', etiqueta: '💬 Aquí en el chat', texto: `__reg:empezar|${nom}|${t10}|cita` },
+                { k: 'ruta', etiqueta: '📝 Abrir el formulario', ruta: `/(prospectador)/cliente-form?${qs}` },
+              ],
+            },
+          }
         } else if (msg.startsWith('__reg:empezar')) {
-          const [, nom, tel] = msg.split('|')
+          const [, nom, tel, luego] = msg.split('|')
           citaRef.current = null
-          r = empezarRegistro(nom || undefined, tel || undefined)
+          r = empezarRegistro(nom || undefined, tel || undefined, luego === 'cita')
         } else if (msg.startsWith('__reg:')) {
           r = { borrador: null, resp: { texto: 'Ese registro ya no está en curso. Si quieres registrar a alguien, pídemelo de nuevo.' } }
         }

@@ -218,11 +218,18 @@ export default function ClienteForm() {
   const queryClient = useQueryClient()
   const { isOnline, refreshPending } = useOfflineSync()
   // nombre/telefono: llegan desde Valeria ("registra a Juan Pérez 442…") para un cliente nuevo.
-  const params = useLocalSearchParams<{ id?: string; fromAdmin?: string; nombre?: string; telefono?: string }>()
+  const params = useLocalSearchParams<{ id?: string; fromAdmin?: string; nombre?: string; telefono?: string; luegoAgendar?: string }>()
   const esEdicion = !!params.id
   const fromAdmin = params.fromAdmin === '1'
 
+  // Valeria: "regístralo y sácale cita" con el formulario → al guardar se abre
+  // su ficha con el flujo de agendar ya abierto.
+  const idNuevoRef = useRef<string | null>(null)
   function irAtras() {
+    if (!esEdicion && params.luegoAgendar === '1' && idNuevoRef.current) {
+      router.replace(`/(prospectador)/detalle-cliente?id=${idNuevoRef.current}&agendar=1` as any)
+      return
+    }
     if (esEdicion) {
       // El form se abre siempre con router.push desde detalle-cliente,
       // así que back() regresa exactamente a donde el usuario estaba.
@@ -514,6 +521,7 @@ export default function ClienteForm() {
           .single()
         if (error) { mostrarError('Error al registrar', error.message); return }
         if (data) {
+          idNuevoRef.current = data.id
           await supabase.from('interacciones').insert({
             cliente_id: data.id, user_id: idGuardado,
             tipo: 'nota', descripcion: 'Cliente registrado en el CRM.',
