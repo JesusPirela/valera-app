@@ -7,8 +7,8 @@
 import { supabase } from './supabase'
 import { registrarAccion } from './gamification'
 import { parchearListasClientes } from './queryClient'
-import { extraerNombre, extraerTelefono, type RespuestaLocal } from './valeria-acciones'
-import { esAliado } from './permisos'
+import { extraerNombre, type RespuestaLocal } from './valeria-acciones'
+import { telDe, clientePorTelefono, insertarCliente } from './valeria-clientes'
 
 export type PropCita = {
   id: string; codigo: string | null; titulo: string | null
@@ -156,50 +156,15 @@ export type Paso = { borrador: BorradorCita | null; resp: RespuestaLocal; guarda
 // "para un cliente nuevo", "no lo tengo registrado"…
 const RE_NUEVO = /\b((cliente|clienta|prospecto|persona) nuev[oa]|nuev[oa] (cliente|clienta|prospecto)|es nuev[oa]|no (lo |la )?tengo (registrad|en el crm)|no esta (registrad|en el crm)|sin registrar)/
 
-/** Teléfono a 10 dígitos (quita el 52 / 521 de México). */
-function telDe(texto: string): string | null {
-  const d = extraerTelefono(texto) ?? (texto.replace(/\D/g, '').length >= 10 ? texto.replace(/\D/g, '') : null)
-  if (!d) return null
-  const diez = d.length > 10 ? d.slice(-10) : d
-  return diez.length === 10 ? diez : null
-}
-
-/** Un cliente PROPIO (no borrado) con ese teléfono, si ya existe. */
-async function clientePorTelefono(tel10: string) {
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-  const { data } = await supabase.from('clientes').select('id, nombre, telefono')
-    .eq('responsable_id', user.id).is('eliminado_at', null)
-    .ilike('telefono', `%${tel10.slice(-4)}%`).limit(30)
-  return ((data ?? []) as { id: string; nombre: string | null; telefono: string | null }[])
-    .find(c => (c.telefono ?? '').replace(/\D/g, '').slice(-10) === tel10) ?? null
-}
-
 /**
  * Registra el cliente nuevo de una cita, igual que el formulario de
  * "Nuevo cliente": nota en su historial, aviso a los admins y puntos.
  */
 export async function crearClienteNuevo(n: NonNullable<BorradorCita['nuevo']>, userId: string): Promise<string> {
-  const { data, error } = await supabase.from('clientes').insert({
-    nombre: (n.nombre ?? '').trim(),
-    telefono: n.telefono,
-    responsable_id: userId,
-    fuente_lead: 'otro',
-    estado: 'por_perfilar',
-    tipo_operacion: n.operacion ?? 'venta',
-  }).select('id').single()
-  if (error || !data) throw new Error(error?.message ?? 'no se pudo registrar al cliente')
-  await supabase.from('interacciones').insert({
-    cliente_id: data.id, user_id: userId, tipo: 'nota', descripcion: 'Cliente registrado en el CRM (desde Valeria, al agendarle cita).',
-  })
-  const { data: perfil } = await supabase.from('profiles').select('nombre, role').eq('id', userId).maybeSingle()
-  if (!esAliado(perfil?.role)) {
-    await supabase.rpc('notificar_admins_nuevo_cliente', {
-      p_cliente_nombre: (n.nombre ?? '').trim(), p_cliente_id: data.id, p_prospectador_nombre: perfil?.nombre ?? 'Un prospectador',
-    })
-    registrarAccion(userId, 'agregar_cliente').catch(() => {})
-  }
-  return data.id
+  return insertarCliente(
+    { nombre: (n.nombre ?? '').trim(), telefono: n.telefono, tipo_operacion: n.operacion ?? 'venta' },
+    userId, 'Cliente registrado en el CRM (desde Valeria, al agendarle cita).',
+  )
 }
 
 const CANCELAR = { k: 'pedir' as const, etiqueta: '✖ Cancelar', texto: '__cita:cancelar' }
@@ -337,6 +302,13 @@ async function ponerCliente(b: BorradorCita, c: { id: string; nombre: string | n
   }
   b.cliente = { id: c.id, nombre: c.nombre || 'Cliente' }
   return siguiente(b)
+}
+
+/** Empezar la cita ya con el cliente (p. ej. recién registrado en el chat). */
+export async function empezarCitaCon(clienteId: string): Promise<Paso> {
+  const { data } = await supabase.from('clientes').select('id, nombre').eq('id', clienteId).maybeSingle()
+  if (!data) return { borrador: null, resp: { texto: 'Ya no encontré a ese cliente.' } }
+  return ponerCliente({ paso: 'cliente' }, data)
 }
 
 /** Primer mensaje: "agenda una cita con Juan mañana a las 5 en VR-2953". */

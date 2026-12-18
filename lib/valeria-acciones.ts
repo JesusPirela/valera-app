@@ -247,16 +247,17 @@ export async function resolverLocal(texto: string, historial: string[] = [], for
     }
   }
 
-  // ── Registrar cliente ──
+  // ── Registrar cliente: aquí en el chat (campo por campo) o en el formulario ──
   if (tipo === 'registrar') {
     const nombre = extraerNombre(texto)
     const tel = extraerTelefono(texto)
     const qs = [nombre && `nombre=${encodeURIComponent(nombre)}`, tel && `telefono=${tel}`].filter(Boolean).join('&')
     return {
-      texto: nombre || tel
-        ? `Te abro el registro ya con ${[nombre, tel].filter(Boolean).join(' y ')}. Completa lo que falte y guarda.`
-        : 'Te abro el registro de cliente nuevo.',
-      acciones: [{ k: 'ruta', etiqueta: '👤 Registrar cliente', ruta: `/(prospectador)/cliente-form${qs ? `?${qs}` : ''}` }],
+      texto: `¿Cómo lo quieres registrar${nombre ? ` (${[nombre, tel].filter(Boolean).join(' · ')})` : ''}? Te puedo ir preguntando los datos aquí en el chat, o abrirte el formulario.`,
+      acciones: [
+        { k: 'pedir', etiqueta: '💬 Aquí en el chat', texto: `__reg:empezar|${nombre ?? ''}|${tel ?? ''}` },
+        { k: 'ruta', etiqueta: '📝 Abrir el formulario', ruta: `/(prospectador)/cliente-form${qs ? `?${qs}` : ''}` },
+      ],
     }
   }
 

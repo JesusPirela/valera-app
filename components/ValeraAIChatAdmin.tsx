@@ -13,7 +13,8 @@ import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
 import { resolverLocal, resolverClienteElegido, esAgendar, esHazloTu, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
-import { empezarCita, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
+import { empezarRegistro, seguirRegistro, guardarRegistro, type BorradorRegistro, type PasoRegistro } from '../lib/valeria-registro'
+import { empezarCita, empezarCitaCon, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
 import { mensajeCoordinacion, enlaceWhatsAppValera } from '../lib/cita'
 import MensajeGrupoCitas from './MensajeGrupoCitas'
 import type { ContextoCita, OperacionCita } from '../lib/mensaje-grupo-citas'
@@ -272,6 +273,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
 
   // ── Cita agendada desde el chat ─────────────────────────────────────────
   const citaRef = useRef<BorradorCita | null>(null)
+  const regRef = useRef<BorradorRegistro | null>(null)
   const gruposRef = useRef<Record<string, GrupoCita>>({})
   const [grupo, setGrupo] = useState<GrupoCita | null>(null)
 
@@ -340,17 +342,65 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
 
     // "Hazlo tú" / "sí, dale": se retoma lo último que pidió y se hace.
     let pedido = msg, forzar = false
-    if (msg && !imgData && !accion && !soloIA && !citaRef.current && esHazloTu(msg)) {
+    if (msg && !imgData && !accion && !soloIA && !citaRef.current && !regRef.current && esHazloTu(msg)) {
       const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       const previo = [...mensajes].reverse().find(m => m.role === 'user' && detectarTipo(norm(m.content), true))
       if (previo) { pedido = previo.content; forzar = true }
+    }
+
+    // Registrar un cliente aquí mismo, campo por campo (lib/valeria-registro.ts).
+    if (msg && !imgData && !accion && !soloIA) {
+      try {
+        let r: PasoRegistro | null = null
+        if (regRef.current) {
+          r = await seguirRegistro(regRef.current, msg)
+          if (!r) regRef.current = null       // preguntó otra cosa: se suelta el registro
+        } else if (msg.startsWith('__reg:empezar')) {
+          const [, nom, tel] = msg.split('|')
+          citaRef.current = null
+          r = empezarRegistro(nom || undefined, tel || undefined)
+        } else if (msg.startsWith('__reg:')) {
+          r = { borrador: null, resp: { texto: 'Ese registro ya no está en curso. Si quieres registrar a alguien, pídemelo de nuevo.' } }
+        }
+        if (r) {
+          regRef.current = r.guardar ? null : r.borrador
+          if (r.guardar && r.borrador) {
+            const { data: { user } } = await supabase.auth.getUser()
+            if (!user) throw new Error('no se pudo verificar tu sesión')
+            const id = await guardarRegistro(r.borrador, user.id)
+            const nom = r.borrador.datos.nombre ?? 'el cliente'
+            setMensajes(prev => [...prev, {
+              id: `a-${Date.now()}`, role: 'assistant',
+              content: `✅ Listo, registré a ${nom} en tu CRM. ¿Qué sigue?`,
+              acciones: [
+                { k: 'pedir', etiqueta: `📅 Agendarle una cita`, texto: `__citacon:${id}` },
+                { k: 'ruta', etiqueta: `👤 Ver su ficha`, ruta: `/(prospectador)/detalle-cliente?id=${id}` },
+                { k: 'ruta', etiqueta: `📁 Hacerle una colección`, ruta: `/(prospectador)/colecciones?nuevoCliente=${id}&nuevoClienteNombre=${encodeURIComponent(nom)}` },
+              ],
+            }])
+          } else {
+            setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: r!.resp.texto, acciones: r!.resp.acciones }])
+          }
+          setCargando(false)
+          scrollAbajo()
+          return
+        }
+      } catch (e: any) {
+        regRef.current = null
+        setMensajes(prev => [...prev, { id: `e-${Date.now()}`, role: 'assistant', content: `No pude registrar al cliente: ${e?.message ?? 'intenta de nuevo'}`, error: true }])
+        setCargando(false)
+        scrollAbajo()
+        return
+      }
     }
 
     // Agendar una cita aquí mismo, paso a paso (lib/valeria-cita.ts).
     if (msg && !imgData && !accion && !soloIA) {
       try {
         let paso: Paso | null = null
-        if (citaRef.current) {
+        if (msg.startsWith('__citacon:')) {
+          paso = await empezarCitaCon(msg.slice(10))
+        } else if (citaRef.current) {
           paso = await seguirCita(citaRef.current, msg)
           if (!paso) citaRef.current = null    // habló de otra cosa: se suelta la cita
         } else if (msg.startsWith('__cita:')) {
@@ -452,7 +502,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       })()
       return
     }
-    if (a.k === 'pedir') { enviar(a.texto, undefined, a.etiqueta.replace(/^\S+\s/, '')); return }
+    if (a.k === 'pedir') { enviar(a.texto, undefined, a.etiqueta.replace(/^[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ¿¡\s]+\s+/, '')); return }
     if (a.k === 'enlace') { abrirChatWhatsApp(a.url); return }
     if (a.k === 'grupo') { const g = gruposRef.current[a.clave]; if (g) setGrupo(g); return }
     if (a.k === 'whatsapp') {
