@@ -1013,8 +1013,8 @@ export default function Notificaciones() {
 }
 
 const styles = StyleSheet.create({
-  filtrosRow: { flexGrow: 0, marginBottom: 10 },
-  filtrosInner: { gap: 8, paddingRight: 8 },
+  filtrosRow: { flexGrow: 0, flexShrink: 0, minHeight: 46, marginBottom: 8 },
+  filtrosInner: { gap: 8, paddingRight: 8, paddingVertical: 4, alignItems: 'center' },
   filtroChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
   filtroTxt: { fontSize: 13, fontWeight: '700' },
   filtroBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
