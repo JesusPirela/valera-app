@@ -15,8 +15,9 @@ import { router } from 'expo-router'
 import { resolverLocal, resolverClienteElegido, esAgendar, esRegistrarYCita, esHazloTu, extraerNombre, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
 import { leerPerfil, esPerfil } from '../lib/valeria-perfil'
 import { resolverComando, comandoElegido, type ResultadoComando } from '../lib/valeria-comandos'
+import { preguntaPendiente, seguirConfirmar, pideConfirmar } from '../lib/valeria-confirmar'
 import { empezarRegistro, seguirRegistro, guardarRegistro, type BorradorRegistro, type PasoRegistro } from '../lib/valeria-registro'
-import { empezarCita, empezarCitaCon, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
+import { empezarCita, empezarCitaCon, empezarReagenda, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
 import { mensajeCoordinacion, enlaceWhatsAppValera } from '../lib/cita'
 import MensajeGrupoCitas from './MensajeGrupoCitas'
 import type { ContextoCita, OperacionCita } from '../lib/mensaje-grupo-citas'
@@ -420,6 +421,30 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       if (previo) { pedido = previo.content; forzar = true }
     }
 
+    // ¿Qué pasó con tu cita? (lib/valeria-confirmar.ts)
+    if (msg && !imgData && !accion && !soloIA && (msg.startsWith('__conf:') || (!regRef.current && !citaRef.current && pideConfirmar(msg)))) {
+      try {
+        if (msg.startsWith('__conf:')) {
+          const r = await seguirConfirmar(msg)
+          if (r && 'reagendar' in r) {
+            const p = await empezarReagenda({ id: r.reagendar.clienteId, nombre: r.reagendar.clienteNombre })
+            citaRef.current = p.borrador
+            setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: p.resp.texto, acciones: p.resp.acciones }])
+          } else if (r) {
+            setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: r.resp.texto, acciones: r.resp.acciones }])
+          }
+        } else {
+          const r = await preguntaPendiente()
+          setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: r?.texto ?? '✅ No tienes citas pasadas por confirmar.', acciones: r?.acciones }])
+        }
+      } catch (e: any) {
+        setMensajes(prev => [...prev, { id: `e-${Date.now()}`, role: 'assistant', content: `No pude guardarlo: ${e?.message ?? 'intenta de nuevo'}`, error: true }])
+      }
+      setCargando(false)
+      scrollAbajo()
+      return
+    }
+
     // Órdenes sobre un cliente: estado, nota, recordatorio, mover cita (lib/valeria-comandos.ts).
     // Van antes que lo demás: "pon a Juan en cita por agendar" no es agendar y
     // "anótale a Pedro que…" no es registrar.
@@ -735,6 +760,20 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     if (!abierto) return
     novedadesPendientes().then(l => setNuevas(new Set(l.map(n => n.id)))).catch(() => {})
   }, [abierto])
+
+  // Citas que ya pasaron sin confirmar: Valeria pregunta qué pasó al abrir el
+  // chat (una vez por sesión, y nunca a media cita o registro). Antes era una
+  // notificación; ahora solo vive aquí (lib/valeria-confirmar.ts).
+  const yaPreguntoCitas = useRef(false)
+  useEffect(() => {
+    if (!abierto || yaPreguntoCitas.current || citaRef.current || regRef.current) return
+    yaPreguntoCitas.current = true
+    preguntaPendiente().then(r => {
+      if (!r) return
+      setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: r.texto, acciones: r.acciones }])
+      scrollAbajo()
+    }).catch(() => {})
+  }, [abierto, scrollAbajo])
   const abrirNovedades = useCallback(() => {
     setVerNovedades(true)
     todasLasNovedades().then(setNovedades).catch(() => setNovedades([]))

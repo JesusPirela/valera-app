@@ -164,19 +164,13 @@ serve(async (_req) => {
 
   if (errCitasConf) console.error('Error citas confirmación:', errCitasConf.message)
 
+  // 18/dic/2026: la pregunta "❓ ¿La cita se realizó?" ya NO se manda como
+  // notificación: Valeria la hace al abrir el chat (lib/valeria-confirmar.ts),
+  // y tenerla en los dos lados era duplicarla. Solo se marca la cita como
+  // revisada para no volver a recorrerla.
   for (const cita of citasPasadas ?? []) {
     // deno-lint-ignore no-explicit-any
     const c = cita as any
-    const cliente = c.clientes?.nombre ?? 'tu cliente'
-    const propiedad = c.propiedades?.codigo ? ` (${c.propiedades.codigo})` : ''
-    notificaciones.push({
-      user_id: c.prospectador_id,
-      titulo: '❓ ¿La cita se realizó?',
-      mensaje: `Confirma qué pasó con la cita de ${cliente}${propiedad}.`,
-      tipo: 'cita',
-      leida: false,
-      cita_id: c.id,
-    })
     await supabase.from('citas_coordinacion')
       .update({ notif_confirmacion_at: ahora.toISOString() }).eq('id', c.id)
   }

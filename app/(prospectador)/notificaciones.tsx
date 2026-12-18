@@ -780,7 +780,9 @@ export default function Notificaciones() {
 
   return (
     <View style={[styles.container, { backgroundColor: c.bg }]}>
-      {citasPorConfirmar.length > 0 && (
+      {/* El banner "Tienes N citas por confirmar" ya no va aquí: Valeria lo
+          pregunta al abrir el chat (lib/valeria-confirmar.ts). */}
+      {false && citasPorConfirmar.length > 0 && (
         <TouchableOpacity
           style={styles.citasBanner}
           onPress={() => setCitaAbierta(citasPorConfirmar[0])}
