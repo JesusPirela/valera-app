@@ -74,7 +74,7 @@ export function detectarTipo(texto: string, forzar = false): Tipo | null {
   if (/\b(agend\w*|program\w*|reserv\w*|apart\w*|coordin\w*)\b/.test(t) && /\b(cita|citas|visita|recorrido|con|a|al|para|cliente)\b/.test(t)
       && !/\b(reagend\w*|mover|cambiar)\b/.test(t)) return 'agendar'
   if (/^\s*(una |nueva |otra )?(cita|visita|recorrido) (con|para|a)\b/.test(t)) return 'agendar'
-  if (/\b(haz\w*|hac\w*|crea\w*|pon\w*|arm\w*|necesito|quiero|nueva|otra)\b/.test(t) && /\b(cita|visita|recorrido)\b/.test(t) && /\b(con|para|a|al|cliente)\b/.test(t)) return 'agendar'
+  if (/\b(haz\w*|hac\w*|crea\w*|pon\w*|arm\w*|sac\w*|necesito|quiero|nueva|otra)\b/.test(t) && /\b(cita|visita|recorrido)\b/.test(t) && /\b(con|para|a|al|cliente)\b/.test(t)) return 'agendar'
   if (/\b(registr\w*|agreg\w*|anot\w*|ingres\w*|captur\w*|da de alta|dar de alta|dame de alta|dale de alta|alta (de|a)|nuevo cliente|nueva clienta|cliente nuev[oa]|clienta nueva|(crea\w*|hac\w*|haz\w*|guard\w*) (un |una |el |la |a )?(cliente|clienta|contacto|prospecto))\b/.test(t)) return 'registrar'
   if (/\bcolecci\w*\b/.test(t) && (quiere || /\b(nueva|para|otra)\b/.test(t) || RE_COMO.test(t))) return 'coleccion'
   if (/\bseguimiento\b/.test(t) && !/\bseguimiento (cierre|de cierre)\b/.test(t)) return 'seguimiento'
@@ -101,6 +101,7 @@ const RELLENO = new Set(`
   mandarle mandes envies escribele escribirle contactalo contactala recuerdale recado
   borres elimines borrarlo eliminarlo borrala eliminala baja quitalo quitala lead
   registrarme agendarnos armar pasas mandas haces das puedo hago descargo
+  sacar sacarle sacale sacarme hacerle ponerle darle agendarle tambien despues luego primero
   oye oiga bueno ok okay va dale tambien otra otro vez ahora solo pero pues entonces ya yo nos queremos llamo nombres
 `.split(/\s+/).filter(Boolean))
 
@@ -112,6 +113,12 @@ export const esAgendar = (texto: string, forzar = false) => {
 }
 
 /** "Hazlo tú", "sí, dale", "quiero que lo hagas tú"… después de pedir algo. */
+export const esRegistrarYCita = (texto: string) => {
+  const t = norm(texto)
+  return /\b(registr\w*|dar de alta|da de alta|dale de alta|alta (de|a)|cliente nuev[oa]|nuevo cliente|agreg\w* (un |a )?cliente)\b/.test(t)
+    && /\b(cita|citas|visita|recorrido|agend\w*)\b/.test(t)
+}
+
 export const esHazloTu = (texto: string) => {
   const t = norm(texto).replace(/[¿?¡!.,]/g, ' ').trim()
   return t.split(/\s+/).length <= 9 && /\b(hazlo|hazla|hazmelo|hazmela|lo hagas|la hagas|lo haces|la haces|hagas tu|haces tu|hazlo tu|dale|adelante|andale|va pues|si por favor|si porfa|si hazlo|si quiero|ayudame tu|tu hazlo|hacerlo tu|lo puedes hacer|puedes hacerlo)\b/.test(t)

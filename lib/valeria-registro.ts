@@ -24,6 +24,7 @@ export type BorradorRegistro = {
   saltados: string[]           // opcionales que se saltaron (para no volver a preguntarlos)
   editando?: boolean           // corrigiendo un campo: al contestar se vuelve al resumen
   dupOk?: boolean              // ya se avisó que el teléfono existe y se quiso seguir
+  luegoCita?: boolean          // "regístralo y sácale cita": al guardar sigue la cita
 }
 export type PasoRegistro = { borrador: BorradorRegistro | null; resp: RespuestaLocal; guardar?: boolean }
 
@@ -142,8 +143,13 @@ function preguntar(b: BorradorRegistro, c: Campo, pre = ''): PasoRegistro {
 }
 
 /** "Registrar aquí en el chat": arranca con lo que ya venía en el mensaje. */
-export function empezarRegistro(nombre?: string, telefono?: string): PasoRegistro {
-  const b: BorradorRegistro = { paso: null, datos: {}, saltados: [] }
+export function empezarRegistro(nombre?: string, telefono?: string, luegoCita = false): PasoRegistro {
+  const b: BorradorRegistro = { paso: null, datos: {}, saltados: [], luegoCita }
+  if (luegoCita) {
+    if (nombre) b.datos.nombre = nombre
+    if (telefono) b.datos.telefono = telefono
+    return siguiente(b, 'Va: primero lo registro y en cuanto quede, seguimos con la cita. Te pregunto los datos uno por uno; lo que diga "opcional" lo puedes saltar.')
+  }
   if (nombre) b.datos.nombre = nombre
   if (telefono) b.datos.telefono = telefono
   return siguiente(b, nombre || telefono

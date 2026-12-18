@@ -12,7 +12,7 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
-import { resolverLocal, resolverClienteElegido, esAgendar, esHazloTu, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
+import { resolverLocal, resolverClienteElegido, esAgendar, esRegistrarYCita, esHazloTu, extraerNombre, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
 import { empezarRegistro, seguirRegistro, guardarRegistro, type BorradorRegistro, type PasoRegistro } from '../lib/valeria-registro'
 import { empezarCita, empezarCitaCon, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
 import { mensajeCoordinacion, enlaceWhatsAppValera } from '../lib/cita'
@@ -355,6 +355,9 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
         if (regRef.current) {
           r = await seguirRegistro(regRef.current, msg)
           if (!r) regRef.current = null       // preguntó otra cosa: se suelta el registro
+        } else if (!citaRef.current && esRegistrarYCita(pedido)) {
+          const tel = (pedido.match(/[+\d][\d\s().-]{8,}\d/)?.[0] ?? '').replace(/\D/g, '').slice(-10)
+          r = empezarRegistro(extraerNombre(pedido) || undefined, tel.length === 10 ? tel : undefined, true)
         } else if (msg.startsWith('__reg:empezar')) {
           const [, nom, tel] = msg.split('|')
           citaRef.current = null
@@ -369,6 +372,19 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
             if (!user) throw new Error('no se pudo verificar tu sesión')
             const id = await guardarRegistro(r.borrador, user.id)
             const nom = r.borrador.datos.nombre ?? 'el cliente'
+            if (r.borrador.luegoCita) {
+              // Sigue directo con la cita de ese cliente.
+              const c = await empezarCitaCon(id)
+              citaRef.current = c.borrador
+              setMensajes(prev => [...prev, {
+                id: `a-${Date.now()}`, role: 'assistant',
+                content: `✅ Listo, registré a ${nom} en tu CRM. Ahora la cita:\n\n${c.resp.texto}`,
+                acciones: c.resp.acciones,
+              }])
+              setCargando(false)
+              scrollAbajo()
+              return
+            }
             setMensajes(prev => [...prev, {
               id: `a-${Date.now()}`, role: 'assistant',
               content: `✅ Listo, registré a ${nom} en tu CRM. ¿Qué sigue?`,
