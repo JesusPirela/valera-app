@@ -12,8 +12,8 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
-import { resolverLocal, resolverClienteElegido, esAgendar, type AccionValeria } from '../lib/valeria-acciones'
-import { empezarCita, seguirCita, guardarCitaNueva, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
+import { resolverLocal, resolverClienteElegido, esAgendar, esHazloTu, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
+import { empezarCita, seguirCita, guardarCitaNueva, crearClienteNuevo, fechaDe, fechaLegible, type BorradorCita, type Paso } from '../lib/valeria-cita'
 import { mensajeCoordinacion, enlaceWhatsAppValera } from '../lib/cita'
 import MensajeGrupoCitas from './MensajeGrupoCitas'
 import type { ContextoCita, OperacionCita } from '../lib/mensaje-grupo-citas'
@@ -281,6 +281,8 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     if (!user) throw new Error('no se pudo verificar tu sesión')
     const fecha = fechaDe(b)!
     const prop = b.propiedad!
+    // Cliente nuevo: se registra primero (igual que el formulario de Nuevo cliente).
+    if (!b.cliente!.id && b.nuevo) b.cliente = { id: await crearClienteNuevo(b.nuevo, user.id), nombre: b.cliente!.nombre }
     const r = await guardarCitaNueva({ userId: user.id, cliente: b.cliente!, propiedad: prop, fecha })
     if (r.error) throw new Error(r.error)
 
@@ -316,7 +318,10 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
   }
 
   const enviar = useCallback(async (texto: string, accion?: string, mostrar?: string) => {
-    const msg = texto.trim()
+    let msg = texto.trim()
+    // "📖 Solo explícame cómo": directo a la guía (IA), sin ofrecer hacerlo.
+    const soloIA = msg.startsWith('__ia:')
+    if (soloIA) msg = msg.slice(5).trim()
     const imgData = esEquipo ? null : imagenPendiente
     if ((!msg && !imgData) || cargando) return
 
@@ -333,8 +338,16 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     setCargando(true)
     scrollAbajo()
 
+    // "Hazlo tú" / "sí, dale": se retoma lo último que pidió y se hace.
+    let pedido = msg, forzar = false
+    if (msg && !imgData && !accion && !soloIA && !citaRef.current && esHazloTu(msg)) {
+      const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      const previo = [...mensajes].reverse().find(m => m.role === 'user' && detectarTipo(norm(m.content), true))
+      if (previo) { pedido = previo.content; forzar = true }
+    }
+
     // Agendar una cita aquí mismo, paso a paso (lib/valeria-cita.ts).
-    if (msg && !imgData && !accion) {
+    if (msg && !imgData && !accion && !soloIA) {
       try {
         let paso: Paso | null = null
         if (citaRef.current) {
@@ -343,7 +356,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
         } else if (msg.startsWith('__cita:')) {
           paso = { borrador: null, resp: { texto: 'Esa cita ya no está en curso. Si quieres agendar otra, pídemelo de nuevo.' } }
         }
-        if (!paso && esAgendar(msg)) paso = await empezarCita(msg)
+        if (!paso && esAgendar(pedido, forzar)) paso = await empezarCita(pedido)
         if (paso) {
           citaRef.current = paso.guardar ? null : paso.borrador
           if (paso.guardar && paso.borrador) await guardarCitaChat(paso.borrador)
@@ -363,11 +376,11 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
 
     // Pedidos que la app ya sabe hacer (fotos, PDF, registrar,
     // colección, seguimiento, borrar): se contestan aquí, sin IA ni tokens.
-    if (msg && !imgData && !accion) {
+    if (msg && !imgData && !accion && !soloIA) {
       try {
         const local = msg.startsWith('__cliente:')
           ? await resolverClienteElegido(msg)
-          : await resolverLocal(msg, mensajes.map(m => m.content))
+          : await resolverLocal(pedido, mensajes.map(m => m.content), forzar)
         if (local) {
           setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: local.texto, acciones: local.acciones }])
           setCargando(false)

@@ -36,23 +36,50 @@ const RE_CODIGO = /\bvr[\s-]?(\d{1,6})\b/i
 // "pdf del 2953": el número solo, sin VR (así lo escriben en la práctica).
 const RE_NUMERO = /\b(\d{2,5})\b/
 
-export function detectarTipo(t: string): Tipo | null {
-  // Preguntas de "cómo se hace" van a la guía (IA), no son una orden.
-  // (Excepto si trae un código VR y pide fotos/PDF: "¿qué fotos tiene VR-3021?".)
+// Preguntas de "¿cómo se hace…?": Valeria ofrece hacerlo ella misma.
+const RE_COMO = /^\s*(como|de que (manera|forma)|que (tengo|hay) que|que (debo|hago|pasos)|donde (se|puedo|le)|se puede|puedo yo)\b/
+// Otras preguntas (cuántos, cuándo, qué es…) son de datos o de criterio: van a la IA.
+const RE_PREGUNTA = /^\s*(que|por ?que|para que|donde|cuando|cual|cuales|cuantas?|cuantos?|quien|quienes)\b/
+
+/** "¿Cómo agendo una cita?", "¿dónde registro un cliente?"… */
+export const esPreguntaComo = (t: string) => RE_COMO.test(sinSaludo(t))
+
+// "Hola, ¿cómo…?", "oye valeria, agenda…": el saludo no cuenta.
+const sinSaludo = (t: string) => t
+  .replace(/^[\s¿¡,.!]*((hola|oye|oiga|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|valeria|valera|disculpa|una pregunta)[\s,.!¿¡]+)+/, '')
+  .replace(/^[\s¿¡]+/, '')
+
+// Pedir algo, dicho de cualquier forma: "pásame", "¿me puedes…?", "ayúdame a…", "quisiera"…
+const RE_QUIERE = /\b(pas\w*|mand\w*|envi\w*|dame|da(me|le)|quiero|quisiera|necesito|ocupo|descarg\w*|baj\w*|gener\w*|sac\w*|compart\w*|haz\w*|hac\w*|crea\w*|cree\w*|arm\w*|puedes|podrias|pudieras|ayud\w*|me das|me pasas|me mandas|me ayudas|me haces|seria|gustaria|porfa\w*|favor)\b/
+
+/**
+ * Qué pide el texto (ya en minúsculas y sin acentos). `forzar` ignora la forma
+ * de pregunta: se usa cuando la persona ya dijo "sí, hazlo tú".
+ */
+export function detectarTipo(texto: string, forzar = false): Tipo | null {
+  const t = sinSaludo(texto)
   const corto = t.trim().split(/\s+/).length <= 4
   const hayCodigo = RE_CODIGO.test(t) || RE_NUMERO.test(t)
-  const pideArchivo = hayCodigo && /\b(pdf|ficha|fotos?|imagenes?)\b/.test(t)
-  if (/^\s*[¿]?\s*(como|que|por ?que|para que|donde|cuando|cual|cuantas?|cuantos?)\b/.test(t) && !pideArchivo) return null
-  const quiere = /\b(pasa|pasame|manda|mandame|mandale|envia|enviame|dame|quiero|necesito|ocupo|descarga|descargar|baja|bajar|genera|generar|saca|sacar|comparte|compartir|hazme|haz|crea|crear|puedes|podrias|me das|me pasas|me mandas)\b/.test(t)
-  if (/\b(borra|borrar|borralo|elimina|eliminar|eliminalo|quita|quitar|manda a la papelera)\b/.test(t) && /\b(client[ea]s?|a |al )/.test(t + ' ')) return 'borrar'
+  const pideArchivo = hayCodigo && /\b(pdf|ficha|fotos?|imagenes?|fotografias?)\b/.test(t)
+  // Preguntas de datos ("¿cuántos clientes borré?") no son una orden.
+  if (!forzar && !pideArchivo && RE_PREGUNTA.test(t) && !RE_COMO.test(t)) return null
+  const quiere = RE_QUIERE.test(t)
+
+  if (/\b(borr\w*|elimin\w*|quit\w*|papelera|dar de baja|da de baja|dale de baja)\b/.test(t)
+      && /\b(client[ea]s?|lead|contacto|a|al|la|lo)\b/.test(t)
+      && !/\b(foto|fotos|filtro|nota|recordatorio|coleccion)\b/.test(t)) return 'borrar'
   // "Fotos" sola o "pdf del 2953" también cuentan.
-  if (/\b(pdf|ficha)\b/.test(t) && (quiere || hayCodigo || corto)) return 'pdf'
-  if (/\b(fotos?|imagenes?|fotografias?)\b/.test(t) && (quiere || hayCodigo || corto)) return 'fotos'
-  if (/\b(registra|registrar|registrame|agrega|agregar|anota|anotar|da de alta|dar de alta|alta de|nuevo cliente|nueva clienta|crea un cliente|crear cliente)\b/.test(t)) return 'registrar'
-  if (/\b(agenda|agendar|agendale|agendame|programa|programar)\b/.test(t) && /\b(cita|visita|recorrido|con|a|al)\b/.test(t)) return 'agendar'
-  if (/^\s*(una |nueva )?(cita|visita|recorrido) (con|para|a)\b/.test(t)) return 'agendar'
-  if (/\bcoleccion(es)?\b/.test(t) && (quiere || /\b(nueva|para)\b/.test(t))) return 'coleccion'
-  if (/\bseguimiento\b/.test(t) || (/\bmensaje\b/.test(t) && /\b(a|al|para)\b/.test(t) && quiere)) return 'seguimiento'
+  if (/\b(pdf|ficha( tecnica)?|brochure|folleto)\b/.test(t) && (quiere || hayCodigo || corto || RE_COMO.test(t))) return 'pdf'
+  if (/\b(fotos?|imagenes?|fotografias?)\b/.test(t) && !/\b(quit\w*|borr\w*|elimin\w*|cambi\w*|sub\w*|agreg\w*)\b/.test(t) && (quiere || hayCodigo || corto || RE_COMO.test(t))) return 'fotos'
+  if (/\b(agend\w*|program\w*|reserv\w*|apart\w*|coordin\w*)\b/.test(t) && /\b(cita|citas|visita|recorrido|con|a|al|para|cliente)\b/.test(t)
+      && !/\b(reagend\w*|mover|cambiar)\b/.test(t)) return 'agendar'
+  if (/^\s*(una |nueva |otra )?(cita|visita|recorrido) (con|para|a)\b/.test(t)) return 'agendar'
+  if (/\b(haz\w*|hac\w*|crea\w*|pon\w*|arm\w*|necesito|quiero|nueva|otra)\b/.test(t) && /\b(cita|visita|recorrido)\b/.test(t) && /\b(con|para|a|al|cliente)\b/.test(t)) return 'agendar'
+  if (/\b(registr\w*|agreg\w*|anot\w*|ingres\w*|captur\w*|da de alta|dar de alta|dame de alta|dale de alta|alta (de|a)|nuevo cliente|nueva clienta|cliente nuev[oa]|clienta nueva|(crea\w*|hac\w*|haz\w*|guard\w*) (un |una |el |la |a )?(cliente|clienta|contacto|prospecto))\b/.test(t)) return 'registrar'
+  if (/\bcolecci\w*\b/.test(t) && (quiere || /\b(nueva|para|otra)\b/.test(t) || RE_COMO.test(t))) return 'coleccion'
+  if (/\bseguimiento\b/.test(t) && !/\bseguimiento (cierre|de cierre)\b/.test(t)) return 'seguimiento'
+  if (/\b(mensaje|whats\w*|wha|recado)\b/.test(t) && /\b(a|al|para)\b/.test(t) && (quiere || /\b(escrib\w*)\b/.test(t))) return 'seguimiento'
+  if (/\b(escribele|escribirle|contactal[oa]|contactar a|recuerdale)\b/.test(t)) return 'seguimiento'
   return null
 }
 
@@ -68,10 +95,27 @@ const RELLENO = new Set(`
   hoy manana pasado semana lunes martes miercoles jueves viernes sabado domingo tarde noche
   fotos foto imagenes pdf ficha ingles english propiedad casa
   este esta ese esa numero telefono tel cel celular se llama llamado llamada nombre
+  agendarme agendarle agendes agendo agendas agendalo agendala programale reserva reservar aparta apartar coordina coordinar
+  ayudas ayuda ayudame ayudarme hagas hacer haces hazle hazlo crees armes arma armale quisiera gustaria seria pudieras
+  registres registrarle registralo registrala agregues agregalo agregala ingresa ingresar captura capturar contacto prospecto
+  mandarle mandes envies escribele escribirle contactalo contactala recuerdale recado
+  borres elimines borrarlo eliminarlo borrala eliminala baja quitalo quitala lead
+  registrarme agendarnos armar pasas mandas haces das puedo hago descargo
+  oye oiga bueno ok okay va dale tambien otra otro vez ahora solo pero pues entonces ya yo nos queremos llamo nombres
 `.split(/\s+/).filter(Boolean))
 
-/** "Agenda una cita con Juan…": eso lo lleva valeria-cita.ts, paso a paso. */
-export const esAgendar = (texto: string) => detectarTipo(norm(texto)) === 'agendar'
+/** "Agenda una cita con Juan…": eso lo lleva valeria-cita.ts, paso a paso.
+ *  "¿Cómo agendo?" no: primero se le ofrece (resolverLocal). */
+export const esAgendar = (texto: string, forzar = false) => {
+  const t = norm(texto)
+  return detectarTipo(t, forzar) === 'agendar' && (forzar || !esPreguntaComo(t))
+}
+
+/** "Hazlo tú", "sí, dale", "quiero que lo hagas tú"… después de pedir algo. */
+export const esHazloTu = (texto: string) => {
+  const t = norm(texto).replace(/[¿?¡!.,]/g, ' ').trim()
+  return t.split(/\s+/).length <= 9 && /\b(hazlo|hazla|hazmelo|hazmela|lo hagas|la hagas|lo haces|la haces|hagas tu|haces tu|hazlo tu|dale|adelante|andale|va pues|si por favor|si porfa|si hazlo|si quiero|ayudame tu|tu hazlo|hacerlo tu|lo puedes hacer|puedes hacerlo)\b/.test(t)
+}
 
 export function extraerNombre(textoOriginal: string): string {
   return textoOriginal
@@ -147,10 +191,35 @@ const VERBO: Record<string, string> = {
  * Intenta resolver el pedido sin IA. `historial` sirve para recordar el
  * último código VR mencionado ("ahora el PDF").
  */
-export async function resolverLocal(texto: string, historial: string[] = []): Promise<RespuestaLocal | null> {
+// Lo que se ofrece cuando preguntan "¿cómo se hace…?": hacerlo aquí mismo.
+const OFERTA: Record<Tipo, { texto: string; boton: string; pedir: string }> = {
+  agendar: { texto: 'Te la agendo yo aquí mismo: te pregunto el cliente, la propiedad, el día y la hora, y al final te dejo el mensaje para el grupo. También me lo puedes decir de una vez, por ejemplo: "agenda a Juan Pérez mañana a las 5 en VR-2953".', boton: '📅 Agendar una cita', pedir: 'agenda una cita' },
+  registrar: { texto: 'Te abro el registro yo misma. Si me dices el nombre y el teléfono ya te los dejo escritos, por ejemplo: "registra a Juan Pérez 4421234567".', boton: '👤 Registrar cliente', pedir: 'registra un cliente nuevo' },
+  coleccion: { texto: 'Te la armo desde aquí. Dime para quién, por ejemplo: "haz una colección para Juan Pérez".', boton: '📁 Nueva colección', pedir: 'haz una colección' },
+  seguimiento: { texto: 'Te dejo el mensaje listo y se abre WhatsApp con su chat. Dime a quién, por ejemplo: "mensaje de seguimiento a Juan Pérez".', boton: '💬 Mandar seguimiento', pedir: 'mensaje de seguimiento' },
+  borrar: { texto: 'Lo mando a la papelera desde aquí (te pido confirmación antes). Dime a quién, por ejemplo: "borra al cliente Juan Pérez".', boton: '🗑 Borrar un cliente', pedir: 'borra un cliente' },
+  fotos: { texto: 'Te las bajo yo desde aquí. Dime el código, por ejemplo: "fotos de VR-2953".', boton: '📸 Bajar fotos', pedir: 'fotos' },
+  pdf: { texto: 'Te genero el PDF desde aquí. Dime el código, por ejemplo: "PDF de VR-2953".', boton: '📄 Sacar el PDF', pedir: 'pdf' },
+}
+
+export async function resolverLocal(texto: string, historial: string[] = [], forzar = false): Promise<RespuestaLocal | null> {
   const t = norm(texto)
-  const tipo = detectarTipo(t)
+  const tipo = detectarTipo(t, forzar)
   if (!tipo) return null
+
+  // "¿Cómo agendo una cita?": no se explica, se ofrece hacerlo. Con un botón
+  // para quien de verdad solo quiere saber cómo (eso sí va a la guía / IA).
+  const pideArchivo = (tipo === 'fotos' || tipo === 'pdf') && (RE_CODIGO.test(texto) || RE_NUMERO.test(texto))
+  if (!forzar && !pideArchivo && esPreguntaComo(t)) {
+    const o = OFERTA[tipo]
+    return {
+      texto: `¡Eso lo puedo hacer yo! ${o.texto}`,
+      acciones: [
+        { k: 'pedir', etiqueta: o.boton, texto: o.pedir },
+        { k: 'pedir', etiqueta: '📖 Solo explícame cómo', texto: `__ia:${texto}` },
+      ],
+    }
+  }
 
   // ── Propiedades: fotos / PDF ──
   if (tipo === 'fotos' || tipo === 'pdf') {

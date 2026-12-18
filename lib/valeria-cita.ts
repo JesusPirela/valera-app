@@ -7,15 +7,21 @@
 import { supabase } from './supabase'
 import { registrarAccion } from './gamification'
 import { parchearListasClientes } from './queryClient'
-import { extraerNombre, type RespuestaLocal } from './valeria-acciones'
+import { extraerNombre, extraerTelefono, type RespuestaLocal } from './valeria-acciones'
+import { esAliado } from './permisos'
 
 export type PropCita = {
   id: string; codigo: string | null; titulo: string | null
   direccion?: string | null; nombre_constructora: string | null
 }
 export type BorradorCita = {
-  paso: 'cliente' | 'propiedad' | 'dia' | 'hora' | 'confirmar'
+  paso: 'cliente' | 'nuevo_nombre' | 'nuevo_tel' | 'nuevo_op' | 'propiedad' | 'dia' | 'hora' | 'confirmar'
+  /** id vacío = cliente nuevo, se registra al confirmar la cita. */
   cliente?: { id: string; nombre: string }
+  /** Cliente que todavía no está en el CRM: se le van pidiendo los datos. */
+  nuevo?: { nombre?: string; telefono?: string; operacion?: 'venta' | 'renta' }
+  /** Lo último que se buscó y no apareció (para ofrecer registrarlo). */
+  buscado?: string
   propiedad?: PropCita
   dia?: Date        // a las 00:00
   hora?: { h: number; m: number }
@@ -147,6 +153,55 @@ const nombreCliente = (texto: string) =>
 
 export type Paso = { borrador: BorradorCita | null; resp: RespuestaLocal; guardar?: boolean }
 
+// "para un cliente nuevo", "no lo tengo registrado"…
+const RE_NUEVO = /\b((cliente|clienta|prospecto|persona) nuev[oa]|nuev[oa] (cliente|clienta|prospecto)|es nuev[oa]|no (lo |la )?tengo (registrad|en el crm)|no esta (registrad|en el crm)|sin registrar)/
+
+/** Teléfono a 10 dígitos (quita el 52 / 521 de México). */
+function telDe(texto: string): string | null {
+  const d = extraerTelefono(texto) ?? (texto.replace(/\D/g, '').length >= 10 ? texto.replace(/\D/g, '') : null)
+  if (!d) return null
+  const diez = d.length > 10 ? d.slice(-10) : d
+  return diez.length === 10 ? diez : null
+}
+
+/** Un cliente PROPIO (no borrado) con ese teléfono, si ya existe. */
+async function clientePorTelefono(tel10: string) {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+  const { data } = await supabase.from('clientes').select('id, nombre, telefono')
+    .eq('responsable_id', user.id).is('eliminado_at', null)
+    .ilike('telefono', `%${tel10.slice(-4)}%`).limit(30)
+  return ((data ?? []) as { id: string; nombre: string | null; telefono: string | null }[])
+    .find(c => (c.telefono ?? '').replace(/\D/g, '').slice(-10) === tel10) ?? null
+}
+
+/**
+ * Registra el cliente nuevo de una cita, igual que el formulario de
+ * "Nuevo cliente": nota en su historial, aviso a los admins y puntos.
+ */
+export async function crearClienteNuevo(n: NonNullable<BorradorCita['nuevo']>, userId: string): Promise<string> {
+  const { data, error } = await supabase.from('clientes').insert({
+    nombre: (n.nombre ?? '').trim(),
+    telefono: n.telefono,
+    responsable_id: userId,
+    fuente_lead: 'otro',
+    estado: 'por_perfilar',
+    tipo_operacion: n.operacion ?? 'venta',
+  }).select('id').single()
+  if (error || !data) throw new Error(error?.message ?? 'no se pudo registrar al cliente')
+  await supabase.from('interacciones').insert({
+    cliente_id: data.id, user_id: userId, tipo: 'nota', descripcion: 'Cliente registrado en el CRM (desde Valeria, al agendarle cita).',
+  })
+  const { data: perfil } = await supabase.from('profiles').select('nombre, role').eq('id', userId).maybeSingle()
+  if (!esAliado(perfil?.role)) {
+    await supabase.rpc('notificar_admins_nuevo_cliente', {
+      p_cliente_nombre: (n.nombre ?? '').trim(), p_cliente_id: data.id, p_prospectador_nombre: perfil?.nombre ?? 'Un prospectador',
+    })
+    registrarAccion(userId, 'agregar_cliente').catch(() => {})
+  }
+  return data.id
+}
+
 const CANCELAR = { k: 'pedir' as const, etiqueta: '✖ Cancelar', texto: '__cita:cancelar' }
 
 /** ¿Ya tiene una cita pendiente? Entonces se mueve, no se agenda otra. */
@@ -176,9 +231,41 @@ async function absorber(b: BorradorCita, texto: string) {
 /** Pregunta lo siguiente que falta, o pide confirmar. */
 async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
   const pre = aviso ? `${aviso}\n\n` : ''
+  if (!b.cliente && b.nuevo) {
+    const n = b.nuevo
+    if (!n.nombre) {
+      b.paso = 'nuevo_nombre'
+      return { borrador: b, resp: { texto: `${pre}Va, lo registro como cliente nuevo. ¿Cómo se llama?`, acciones: [CANCELAR] } }
+    }
+    if (!n.telefono) {
+      b.paso = 'nuevo_tel'
+      return { borrador: b, resp: { texto: `${pre}¿Cuál es el teléfono de ${n.nombre}? (10 dígitos)`, acciones: [CANCELAR] } }
+    }
+    if (!n.operacion) {
+      b.paso = 'nuevo_op'
+      return {
+        borrador: b,
+        resp: {
+          texto: `${pre}¿${n.nombre} busca comprar o rentar?`,
+          acciones: [
+            { k: 'pedir', etiqueta: '🏠 Comprar', texto: '__cita:op:venta' },
+            { k: 'pedir', etiqueta: '🔑 Rentar', texto: '__cita:op:renta' },
+            CANCELAR,
+          ],
+        },
+      }
+    }
+    b.cliente = { id: '', nombre: n.nombre }
+  }
   if (!b.cliente) {
     b.paso = 'cliente'
-    return { borrador: b, resp: { texto: `${pre}¿Con qué cliente es la cita? Escríbeme su nombre.`, acciones: [CANCELAR] } }
+    return {
+      borrador: b,
+      resp: {
+        texto: `${pre}¿Con qué cliente es la cita? Escríbeme su nombre. Si todavía no está en tu CRM, toca "Es cliente nuevo".`,
+        acciones: [{ k: 'pedir', etiqueta: '➕ Es cliente nuevo', texto: '__cita:nuevo' }, CANCELAR],
+      },
+    }
   }
   if (!b.propiedad) {
     b.paso = 'propiedad'
@@ -230,7 +317,7 @@ async function siguiente(b: BorradorCita, aviso = ''): Promise<Paso> {
   return {
     borrador: b,
     resp: {
-      texto: `${pre}¿Agendo esta cita?\n\n👤 ${b.cliente.nombre}\n🏠 ${b.propiedad.codigo}${b.propiedad.titulo ? ` — ${b.propiedad.titulo}` : ''}\n📅 ${fechaLegible(fecha)}\n\nSi algo está mal, escríbeme el cambio (ej. "a las 6").`,
+      texto: `${pre}¿Agendo esta cita?\n\n👤 ${b.cliente.nombre}${b.cliente.id ? '' : ` (cliente nuevo · ${b.nuevo?.telefono} · ${b.nuevo?.operacion === 'renta' ? 'renta' : 'compra'}; lo registro en tu CRM)`}\n🏠 ${b.propiedad.codigo}${b.propiedad.titulo ? ` — ${b.propiedad.titulo}` : ''}\n📅 ${fechaLegible(fecha)}\n\nSi algo está mal, escríbeme el cambio (ej. "a las 6").`,
       acciones: [{ k: 'pedir', etiqueta: '✅ Agendar cita', texto: '__cita:ok' }, CANCELAR],
     },
   }
@@ -257,6 +344,10 @@ export async function empezarCita(texto: string): Promise<Paso> {
   const b: BorradorCita = { paso: 'cliente' }
   const { codigoNoEncontrado } = await absorber(b, texto)
   const aviso = codigoNoEncontrado ? `No encontré ${codigoNoEncontrado} disponible; luego te pregunto la propiedad.` : ''
+  if (RE_NUEVO.test(norm(texto))) {
+    b.nuevo = { nombre: nombreCliente(texto) || undefined, telefono: telDe(texto) ?? undefined }
+    return siguiente(b, aviso)
+  }
   const nombre = nombreCliente(texto)
   if (!nombre) return siguiente(b, aviso)
   const lista = await buscarClientes(nombre)
@@ -268,13 +359,21 @@ function elegirCliente(b: BorradorCita, nombre: string, lista: { id: string; nom
   b.paso = 'cliente'
   const pre = aviso ? `${aviso}\n\n` : ''
   if (!lista.length) {
-    return { borrador: b, resp: { texto: `${pre}No encontré a "${nombre}" entre tus clientes. Escribe su nombre como está en el CRM.`, acciones: [CANCELAR] } }
+    b.buscado = nombre
+    return {
+      borrador: b,
+      resp: {
+        texto: `${pre}No encontré a "${nombre}" entre tus clientes. Escribe su nombre como está en el CRM, o regístralo como nuevo.`,
+        acciones: [{ k: 'pedir', etiqueta: `➕ Registrar a ${nombre}`, texto: '__cita:nuevo' }, CANCELAR],
+      },
+    }
   }
   return {
     borrador: b,
     resp: {
       texto: `${pre}Encontré ${lista.length} clientes con "${nombre}". ¿Con cuál es la cita?`,
-      acciones: [...lista.map(c => ({ k: 'pedir' as const, etiqueta: `👤 ${c.nombre ?? 'Sin nombre'}`, texto: `__cita:cliente:${c.id}` })), CANCELAR],
+      acciones: [...lista.map(c => ({ k: 'pedir' as const, etiqueta: `👤 ${c.nombre ?? 'Sin nombre'}`, texto: `__cita:cliente:${c.id}` })),
+        { k: 'pedir' as const, etiqueta: '➕ Es otro, cliente nuevo', texto: '__cita:nuevo' }, CANCELAR],
     },
   }
 }
@@ -295,6 +394,34 @@ export async function seguirCita(b: BorradorCita, texto: string): Promise<Paso |
     if (!data) return { borrador: null, resp: { texto: 'Ya no encontré a ese cliente.' } }
     return ponerCliente(b, data)
   }
+  if (t === '__cita:nuevo') { b.nuevo = { nombre: b.buscado }; b.cliente = undefined; return siguiente(b) }
+  m = texto.match(/^__cita:op:(venta|renta)$/)
+  if (m && b.nuevo) { b.nuevo.operacion = m[1] as 'venta' | 'renta'; return siguiente(b) }
+  if (b.paso === 'nuevo_nombre') {
+    const nom = texto.replace(/^\s*(se llama|es|su nombre es|nombre:?)\s+/i, '').replace(/[+\d][\d\s().-]{7,}\d/g, '').trim()
+    if (nom.length < 2 || nom.split(/\s+/).length > 6) return siguiente(b, 'Escríbeme solo su nombre, por ejemplo "Juan Pérez".')
+    b.nuevo = { ...b.nuevo, nombre: nom.replace(/\s+/g, ' '), telefono: b.nuevo?.telefono ?? telDe(texto) ?? undefined }
+    return siguiente(b)
+  }
+  if (b.paso === 'nuevo_tel') {
+    const tel = telDe(texto)
+    if (!tel) return siguiente(b, 'Ese teléfono no me cuadra. Escríbelo con sus 10 dígitos, por ejemplo 4421234567.')
+    // ¿Ya lo tiene en su CRM con ese teléfono? Entonces se usa ese cliente.
+    const ya = await clientePorTelefono(tel)
+    if (ya) {
+      b.nuevo = undefined
+      const r = await ponerCliente(b, ya)
+      r.resp.texto = `Ese teléfono ya es de ${ya.nombre} en tu CRM; agendo con él.\n\n${r.resp.texto}`
+      return r
+    }
+    b.nuevo = { ...b.nuevo, telefono: tel }
+    return siguiente(b)
+  }
+  if (b.paso === 'nuevo_op') {
+    if (/\b(compr\w*|venta|vender)\b/.test(t)) { b.nuevo = { ...b.nuevo, operacion: 'venta' }; return siguiente(b) }
+    if (/\b(rent\w*|alquil\w*)\b/.test(t)) { b.nuevo = { ...b.nuevo, operacion: 'renta' }; return siguiente(b) }
+  }
+  if (b.paso === 'cliente' && RE_NUEVO.test(t)) { b.nuevo = { nombre: nombreCliente(texto) || b.buscado }; return siguiente(b) }
   m = texto.match(/^__cita:dia:(\d+)-(\d+)-(\d+)$/)
   if (m) { b.dia = new Date(+m[1], +m[2] - 1, +m[3]); return siguiente(b) }
   m = texto.match(/^__cita:hora:(\d+):(\d+)$/)
@@ -354,6 +481,9 @@ export async function seguirCita(b: BorradorCita, texto: string): Promise<Paso |
   if (texto.trim().split(/\s+/).length > 6 || /\?/.test(texto)) return null
   const ayuda: Record<BorradorCita['paso'], string> = {
     cliente: 'No entendí el nombre del cliente.',
+    nuevo_nombre: 'No entendí el nombre.',
+    nuevo_tel: 'No entendí el teléfono.',
+    nuevo_op: 'Dime si busca comprar o rentar.',
     propiedad: 'No entendí la propiedad.',
     dia: 'No entendí el día.',
     hora: 'No entendí la hora.',
