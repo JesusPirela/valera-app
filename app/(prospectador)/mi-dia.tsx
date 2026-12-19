@@ -13,6 +13,7 @@ import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import { registrarContacto, registrarSeguimiento } from '../../lib/gamification'
 import AlarmaPendientes from '../../components/AlarmaPendientes'
 import ProximoContactoModal from '../../components/ProximoContactoModal'
+import Bitacora from '../../components/Bitacora'
 
 // "Mi día" es la COLA de trabajo: una sola lista, en orden de urgencia, con
 // los botones para resolver cada cosa sin salir de aquí. Antes eran cuatro
@@ -23,6 +24,9 @@ import ProximoContactoModal from '../../components/ProximoContactoModal'
 // 3) seguimientos vencidos, 4) seguimientos de hoy, 5) clientes dormidos.
 // "✓ Listo" registra el seguimiento (cuenta para misiones) y pide la fecha
 // del próximo contacto; la fila sale de la cola.
+//
+// Debajo de la cola va la BITÁCORA: lo que ya hizo hoy, por hora, con sus
+// notas, y los días anteriores (components/Bitacora.tsx).
 
 const TEAL = '#1a6470'
 
@@ -82,6 +86,9 @@ export default function MiDia() {
   const [nombreUsuario, setNombreUsuario] = useState('')
   const [role, setRole] = useState<string | null>(null)
   const [cerrando, setCerrando] = useState<Item | null>(null)
+  const [recargaBit, setRecargaBit] = useState(0)
+  // Lo que se acaba de hacer tarda un instante en quedar en la base.
+  const refrescarBitacora = () => setTimeout(() => setRecargaBit(n => n + 1), 1200)
   // Asesores y gerentes no usan Misiones: se ocultan de esta pantalla.
   const ocultarMisiones = role === 'asesor' || role === 'gerente'
 
@@ -181,7 +188,7 @@ export default function MiDia() {
   }
 
   useFocusEffect(useCallback(() => { cargar() }, []))
-  function onRefresh() { setRefreshing(true); cargar(true) }
+  function onRefresh() { setRefreshing(true); setRecargaBit(n => n + 1); cargar(true) }
 
   const pendientes = useMemo(() => items.filter(i => !hechos.has(i.key)), [items, hechos])
   const total = items.length
@@ -193,7 +200,7 @@ export default function MiDia() {
   // mide la velocidad de respuesta.
   function apuntarToque(it: Item, canal: 'whatsapp' | 'llamada') {
     if (!it.clienteId || !userId) return
-    registrarContacto(userId, it.clienteId, canal).catch(() => {})
+    registrarContacto(userId, it.clienteId, canal).catch(() => {}).finally(refrescarBitacora)
     if (it.tipo === 'lead') {
       supabase.from('clientes').update({ primer_contacto_at: new Date().toISOString() })
         .eq('id', it.clienteId).is('primer_contacto_at', null).then(undefined, () => {})
@@ -221,7 +228,7 @@ export default function MiDia() {
     if (proximo) {
       await supabase.from('clientes').update({ proximo_contacto: proximo.toISOString() }).eq('id', it.clienteId)
     }
-    if (userId) registrarSeguimiento(userId, it.clienteId).catch(() => {})
+    if (userId) registrarSeguimiento(userId, it.clienteId).catch(() => {}).finally(refrescarBitacora)
   }
 
   const horaActual = new Date().getHours()
@@ -325,6 +332,9 @@ export default function MiDia() {
           </View>
         )}
       </View>
+
+      {/* Bitácora: lo que ya hizo, por hora */}
+      {userId && <Bitacora userId={userId} editable recarga={recargaBit} titulo="📓 Mi bitácora" />}
 
       {/* Misiones pendientes (ocultas para asesor/gerente) */}
       {!ocultarMisiones && misiones.length > 0 && (

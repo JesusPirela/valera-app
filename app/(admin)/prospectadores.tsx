@@ -704,6 +704,12 @@ export default function Prospectadores() {
                 >
                   <Text style={styles.graficaBtnSmallText}>📈 Gráfica</Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.graficaBtnSmall}
+                  onPress={() => router.push({ pathname: '/(admin)/usuario-bitacora', params: { id: item.id, nombre: item.nombre ?? item.email } })}
+                >
+                  <Text style={styles.graficaBtnSmallText}>📓 Bitácora</Text>
+                </TouchableOpacity>
                 {item.role !== 'admin' && (
                   <TouchableOpacity
                     style={[item.activo === false ? styles.habilitarBtnSmall : styles.inhabilitarBtnSmall, inhabilitandoId === item.id && styles.btnDisabled]}

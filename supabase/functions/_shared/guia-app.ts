@@ -224,7 +224,7 @@ export const ARTICULOS: Articulo[] = [
   },
   {
     id: 'mi-dia',
-    titulo: 'Mi día: tu lista de pendientes en orden',
+    titulo: 'Mi día: tu lista de pendientes y tu bitácora',
     para: PROSPECCION,
     pantalla: 'Propiedades → ☀️ Mi día',
     pasos: [
@@ -232,13 +232,15 @@ export const ARTICULOS: Articulo[] = [
       'Es una sola lista ordenada por urgencia: primero los leads nuevos sin tocar, luego citas y recordatorios de hoy, seguimientos vencidos, seguimientos de hoy y al final clientes sin contacto desde hace tiempo (😴).',
       'Ve de arriba hacia abajo. Cada fila tiene "Llamar" y "WhatsApp" para contactarlo sin salir de ahí.',
       'Cuando termines con alguien toca "Listo": se registra el seguimiento y te pide la fecha del próximo contacto. La fila sale de la lista.',
+      'Abajo está "📓 Mi bitácora": todo lo que hiciste hoy, por hora (publicaciones, WhatsApps, llamadas, seguimientos, clientes nuevos, cambios de etapa y citas). Se llena sola.',
+      'En la bitácora puedes escribir una nota de tu día y tocar "Anotar". Con las flechas ‹ › ves lo que hiciste en días anteriores.',
     ],
     despues: 'Si vacías la lista sale "¡Terminaste tu lista de hoy! 🎉". Arriba también ves tus misiones pendientes y, si hay leads sin atender, el panel de la alarma con "Posponer".',
     errores: [
       'Si un cliente nunca te aparece es porque no tiene próximo contacto: ponle fecha al darle "Listo" o al registrar su seguimiento.',
       '"Listo" cuenta para tus misiones; contactarlo por fuera sin tocar "Listo" no.',
     ],
-    claves: ['mi dia', 'pendientes', 'lista', 'que hago hoy', 'por donde empiezo', 'cola', 'listo', 'urgente', 'dormido', 'sin contacto', 'organizar', 'orden'],
+    claves: ['mi dia', 'pendientes', 'lista', 'que hago hoy', 'por donde empiezo', 'cola', 'listo', 'urgente', 'dormido', 'sin contacto', 'organizar', 'orden', 'bitacora', 'que hice hoy', 'que hice ayer', 'historial del dia', 'nota del dia', 'resumen del dia'],
   },
   {
     id: 'avisos',
