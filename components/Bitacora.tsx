@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { useColors } from '../lib/ThemeContext'
 import { hoyMX, ayerMX } from '../lib/fecha-mx'
+import { pedirAValeria, escucharBitacora } from '../lib/valeria-bus'
 
 // Bitácora: lo que una persona HIZO en un día, por hora. La arma la base
 // (bitacora_dia) juntando publicaciones, contactos, seguimientos, clientes
@@ -111,6 +112,8 @@ export default function Bitacora({
   }
   useEffect(() => { if (userId) cargar() }, [userId, dia])
   useEffect(() => { if (userId && recarga) cargar(true) }, [recarga])
+  // Valeria anotó algo desde el chat.
+  useEffect(() => escucharBitacora(() => { if (userId) cargar(true) }), [userId, dia])
 
   const grupos = useMemo(() => MOMENTOS
     .map(m => ({ ...m, filas: filas.filter(f => momentoDe(f.hora) === m.id) }))
@@ -181,6 +184,28 @@ export default function Bitacora({
         </View>
       )}
 
+      {editable && (
+        <View style={st.valeria}>
+          {esHoy && filas.length > 0 && (
+            <TouchableOpacity style={[st.valeriaBtn, { borderColor: c.border, backgroundColor: c.card }]} activeOpacity={0.8}
+              onPress={() => pedirAValeria('¿qué hice hoy?')}>
+              <Text style={[st.valeriaTxt, { color: c.text }]}>✨ Resumen de mi día</Text>
+            </TouchableOpacity>
+          )}
+          {!esHoy && filas.length > 0 && (
+            <TouchableOpacity style={[st.valeriaBtn, { borderColor: c.border, backgroundColor: c.card }]} activeOpacity={0.8}
+              onPress={() => pedirAValeria(`resumen del dia ${Number(dia.slice(8))}`)}>
+              <Text style={[st.valeriaTxt, { color: c.text }]}>✨ Resumen de este día</Text>
+            </TouchableOpacity>
+          )}
+          {esHoy && (
+            <Text style={[st.valeriaTip, { color: c.textMute }]}>
+              💡 También puedes decirle a Valeria: "anota en mi bitácora que…"
+            </Text>
+          )}
+        </View>
+      )}
+
       {cargando ? (
         <ActivityIndicator color={TEAL} style={{ marginVertical: 30 }} />
       ) : error ? (
@@ -193,6 +218,11 @@ export default function Bitacora({
               ? 'Todavía no hay nada hoy. Lo que hagas en la app (WhatsApps, llamadas, seguimientos, publicaciones) aparece aquí solo.'
               : 'Ese día no hubo actividad registrada.'}
           </Text>
+          {editable && esHoy && (
+            <TouchableOpacity style={st.planBtn} activeOpacity={0.85} onPress={() => pedirAValeria('¿por dónde empiezo hoy?')}>
+              <Text style={st.planBtnTxt}>✨ Pídele a Valeria por dónde empezar hoy</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ) : (
         grupos.map(g => (
@@ -254,6 +284,12 @@ const st = StyleSheet.create({
   notaBtnTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
   vacioCaja: { borderRadius: 14, borderWidth: 1, padding: 22, alignItems: 'center', gap: 6 },
   vacio: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  planBtn: { marginTop: 10, backgroundColor: '#7c3aed', borderRadius: 11, paddingHorizontal: 16, paddingVertical: 11 },
+  planBtnTxt: { color: '#fff', fontWeight: '800', fontSize: 13.5, textAlign: 'center' },
+  valeria: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 12, marginTop: -2 },
+  valeriaBtn: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
+  valeriaTxt: { fontSize: 12.5, fontWeight: '800' },
+  valeriaTip: { fontSize: 11.5, flexShrink: 1 },
   momento: {
     borderRadius: 14, borderWidth: 1, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2, marginBottom: 12,
     ...Platform.select({ web: { boxShadow: '0 1px 4px rgba(0,0,0,0.06)' } as any, default: { elevation: 1 } }),

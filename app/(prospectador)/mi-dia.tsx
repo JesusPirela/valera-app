@@ -1,9 +1,9 @@
-import { useState, useCallback, useMemo, useRef } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator,
   TouchableOpacity, RefreshControl, Platform, Linking,
 } from 'react-native'
-import { router, useFocusEffect } from 'expo-router'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
@@ -95,6 +95,15 @@ export default function MiDia() {
   const [filasBit, setFilasBit] = useState<FilaBitacora[]>([])
   const [apuntado, setApuntado] = useState<string | null>(null)
   const primeraCarga = useRef(true)
+  // Valeria abre Mi día en una pestaña y un día ("ver mi bitácora de ayer").
+  const params = useLocalSearchParams<{ tab?: string; dia?: string }>()
+  useEffect(() => {
+    if (params.tab !== 'bitacora' && params.tab !== 'pendientes') return
+    primeraCarga.current = false
+    const d = params.tab === 'bitacora' && params.dia && /^\d{4}-\d{2}-\d{2}$/.test(params.dia) && params.dia <= hoyMX() ? params.dia : hoyMX()
+    setDiaBit(d)
+    setTab(params.tab)
+  }, [params.tab, params.dia])
   const esHoyBit = diaBit === hoyMX()
   function elegirDia(d: string) {
     setDiaBit(d)

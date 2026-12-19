@@ -12,6 +12,8 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import { supabase } from '../lib/supabase'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { router } from 'expo-router'
+import { resolverBitacora } from '../lib/valeria-bitacora'
+import { escucharPedidosValeria } from '../lib/valeria-bus'
 import { resolverLocal, resolverClienteElegido, esAgendar, esRegistrarYCita, esHazloTu, extraerNombre, detectarTipo, type AccionValeria } from '../lib/valeria-acciones'
 import { leerPerfil, esPerfil } from '../lib/valeria-perfil'
 import { resolverComando, comandoElegido, type ResultadoComando } from '../lib/valeria-comandos'
@@ -138,6 +140,9 @@ const ACCIONES_EQUIPO: { accion: string; txt: string }[] = [
   { accion: 'contactar', txt: '📞 ¿A quién contacto hoy?' },
   { accion: 'citas', txt: '📅 Mis citas' },
   { accion: 'resumen_hoy', txt: '📊 Mis números de hoy' },
+  // 'local:' = se contesta en la app (lib/valeria-bitacora.ts), no en la función.
+  { accion: 'local:bitacora', txt: '📓 ¿Qué hice hoy?' },
+  { accion: 'local:plan', txt: '☀️ ¿Por dónde empiezo?' },
   { accion: 'resumen_mes', txt: '🗓 Mi mes' },
   { accion: 'progreso', txt: '🏆 Mi XP y racha' },
   { accion: 'clientes', txt: '👥 Mis clientes' },
@@ -445,6 +450,21 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
       return
     }
 
+    // Bitácora de Mi día: anotar, resumir un día, por dónde empezar
+    // (lib/valeria-bitacora.ts). Va antes que las órdenes, la cita y las acciones
+    // porque "anota que agendé con Juan" no es registrar ni agendar.
+    if (esEquipo && msg && !imgData && !accion && !soloIA && !citaRef.current && !regRef.current && !msg.startsWith('__')) {
+      try {
+        const bit = await resolverBitacora(msg)
+        if (bit) {
+          setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: bit.texto, acciones: bit.acciones }])
+          setCargando(false)
+          scrollAbajo()
+          return
+        }
+      } catch { /* si falla, sigue el camino de siempre */ }
+    }
+
     // Órdenes sobre un cliente: estado, nota, recordatorio, mover cita (lib/valeria-comandos.ts).
     // Van antes que lo demás: "pon a Juan en cita por agendar" no es agendar y
     // "anótale a Pedro que…" no es registrar.
@@ -689,6 +709,12 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
     }
   }, [cargando, mensajes, scrollAbajo, imagenPendiente, esEquipo])
   enviarRef.current = enviar
+
+  // Otra pantalla pide abrir a Valeria con una pregunta (lib/valeria-bus.ts).
+  useEffect(() => escucharPedidosValeria(texto => {
+    setAbierto(true)
+    setTimeout(() => enviarRef.current(texto), 250)
+  }), [])
 
   const decir = useCallback((content: string, error = false) => {
     setMensajes(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content, error }])
@@ -955,7 +981,7 @@ export default function ValeraAIChatAdmin({ modo = 'admin' }: { modo?: 'admin' |
             {esEquipo && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.accionesBar} contentContainerStyle={s.accionesBarContent} keyboardShouldPersistTaps="handled">
                 {ACCIONES_EQUIPO.map(a => (
-                  <TouchableOpacity key={a.accion} style={s.accionChip} disabled={cargando} onPress={() => enviar(a.txt.replace(/^\S+\s/, ''), a.accion)}>
+                  <TouchableOpacity key={a.accion} style={s.accionChip} disabled={cargando} onPress={() => a.accion.startsWith('local:') ? enviar(a.txt.replace(/^\S+\s/, '')) : enviar(a.txt.replace(/^\S+\s/, ''), a.accion)}>
                     <Text style={s.chipTxt}>{a.txt}</Text>
                   </TouchableOpacity>
                 ))}

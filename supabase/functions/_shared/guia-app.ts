@@ -234,6 +234,7 @@ export const ARTICULOS: Articulo[] = [
       'Cuando termines con alguien toca "Listo": se registra el seguimiento y te pide la fecha del próximo contacto. La fila sale de la lista.',
       'Arriba tienes dos pestañas: "Pendientes" (esta lista) y "📓 Bitácora": todo lo que hiciste en el día, por hora y dividido en Mañana, Tarde y Noche (publicaciones, WhatsApps, llamadas, seguimientos, clientes nuevos, cambios de etapa y citas). Se llena sola; lo que marcas "Listo" pasa ahí.',
       'En la Bitácora puedes escribir una nota de tu día y tocar "Anotar". En el encabezado está la semana: toca un día (los que tienen puntito tuvieron actividad) para ver lo que hiciste ese día, y debajo los números del día: contactos, seguimientos, clientes, publicaciones y citas.',
+      'Valeria también usa tu bitácora: "anota en mi bitácora que…", "¿qué hice hoy?" o "¿por dónde empiezo hoy?". En la Bitácora están los botones "✨ Resumen de mi día" y, si tu día va vacío, "✨ Pídele a Valeria por dónde empezar hoy".',
     ],
     despues: 'Si vacías la lista sale "¡Terminaste tu lista de hoy! 🎉". Arriba también ves tus misiones pendientes y, si hay leads sin atender, el panel de la alarma con "Posponer".',
     errores: [
@@ -424,13 +425,14 @@ export const ARTICULOS: Articulo[] = [
       'Toca el botón flotante de Valeria (lo puedes arrastrar a donde no te estorbe).',
       'Los botones de abajo ("¿A quién contacto hoy?", "Mis citas", "Mis números de hoy", "Mi XP y racha"…) contestan al instante y no tienen límite.',
       'También puedes escribir con tus palabras: buscar propiedades, preguntar por uno de tus clientes, pedir un guion para WhatsApp o preguntar cómo se usa algo de la app.',
+      'Con tu bitácora de Mi día: dile "anota en mi bitácora que…" y lo guarda; "¿qué hice hoy?" o "resumen de ayer" y te resume ese día; "¿por dónde empiezo hoy?" y te da tus 3 pendientes más urgentes con botón para escribirles. Esto no gasta tus preguntas de IA.',
       'Con el botón 📰 de arriba ves las novedades de la app (lo que cambió en cada actualización). Si tiene punto rojo, hay algo que no has visto.',
     ],
     despues: 'Las preguntas que necesitan IA tienen un tope de 10 al día; se renuevan cada mañana. Las de "cómo se usa la app" se siguen contestando aunque ya no te queden.',
     errores: [
       'Valeria solo ve TU información (tus clientes, tus citas, tus números) y el catálogo. No puede darte datos de compañeros ni de propietarios.',
     ],
-    claves: ['valera ia', 'ia', 'inteligencia artificial', 'asistente', 'chat ia', 'preguntas', 'limite de preguntas', 'tope de preguntas', 'boton de novedades'],
+    claves: ['valera ia', 'ia', 'inteligencia artificial', 'asistente', 'chat ia', 'preguntas', 'limite de preguntas', 'tope de preguntas', 'boton de novedades', 'anota en mi bitacora', 'que hice hoy', 'por donde empiezo'],
   },
 ]
 
