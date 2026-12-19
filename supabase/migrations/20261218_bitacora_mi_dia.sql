@@ -13,7 +13,7 @@
 --   · los cambios de etapa de un cliente (nadie los registraba con hora y
 --     autor), con un trigger en clientes.
 --
--- Reversión: drop function public.bitacora_dia(uuid, date);
+-- Reversión: drop function public.bitacora_semana(uuid, date, date); drop function public.bitacora_dia(uuid, date);
 --            drop trigger tr_bitacora_etapa on public.clientes;
 --            drop function public.fn_bitacora_etapa(); drop function public.etiqueta_estado_cliente(text);
 --            drop table public.bitacora;
@@ -225,3 +225,16 @@ $$;
 
 revoke all on function public.bitacora_dia(uuid, date) from public, anon;
 grant execute on function public.bitacora_dia(uuid, date) to authenticated;
+
+-- Cuántas cosas hubo cada día de un rango (para los puntitos de la tira de la
+-- semana en "Mi día"). Usa bitacora_dia, que ya revisa quién puede verlo.
+create or replace function public.bitacora_semana(p_user_id uuid, p_desde date, p_hasta date)
+returns table (dia date, total int)
+language sql stable security definer set search_path = public
+as $$
+  select g::date, (select count(*)::int from public.bitacora_dia(p_user_id, g::date))
+    from generate_series(p_desde::timestamp, least(p_hasta, p_desde + 41)::timestamp, interval '1 day') g
+$$;
+
+revoke all on function public.bitacora_semana(uuid, date, date) from public, anon;
+grant execute on function public.bitacora_semana(uuid, date, date) to authenticated;

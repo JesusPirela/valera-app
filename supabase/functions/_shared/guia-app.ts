@@ -232,8 +232,8 @@ export const ARTICULOS: Articulo[] = [
       'Es una sola lista ordenada por urgencia: primero los leads nuevos sin tocar, luego citas y recordatorios de hoy, seguimientos vencidos, seguimientos de hoy y al final clientes sin contacto desde hace tiempo (😴).',
       'Ve de arriba hacia abajo. Cada fila tiene "Llamar" y "WhatsApp" para contactarlo sin salir de ahí.',
       'Cuando termines con alguien toca "Listo": se registra el seguimiento y te pide la fecha del próximo contacto. La fila sale de la lista.',
-      'Abajo está "📓 Mi bitácora": todo lo que hiciste hoy, por hora (publicaciones, WhatsApps, llamadas, seguimientos, clientes nuevos, cambios de etapa y citas). Se llena sola.',
-      'En la bitácora puedes escribir una nota de tu día y tocar "Anotar". Con las flechas ‹ › ves lo que hiciste en días anteriores.',
+      'Arriba tienes dos pestañas: "Pendientes" (esta lista) y "📓 Bitácora": todo lo que hiciste en el día, por hora y dividido en Mañana, Tarde y Noche (publicaciones, WhatsApps, llamadas, seguimientos, clientes nuevos, cambios de etapa y citas). Se llena sola; lo que marcas "Listo" pasa ahí.',
+      'En la Bitácora puedes escribir una nota de tu día y tocar "Anotar". En el encabezado está la semana: toca un día (los que tienen puntito tuvieron actividad) para ver lo que hiciste ese día, y debajo los números del día: contactos, seguimientos, clientes, publicaciones y citas.',
     ],
     despues: 'Si vacías la lista sale "¡Terminaste tu lista de hoy! 🎉". Arriba también ves tus misiones pendientes y, si hay leads sin atender, el panel de la alarma con "Posponer".',
     errores: [

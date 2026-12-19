@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useRef } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator,
   TouchableOpacity, RefreshControl, Platform, Linking,
@@ -13,7 +13,8 @@ import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import { registrarContacto, registrarSeguimiento } from '../../lib/gamification'
 import AlarmaPendientes from '../../components/AlarmaPendientes'
 import ProximoContactoModal from '../../components/ProximoContactoModal'
-import Bitacora from '../../components/Bitacora'
+import Bitacora, { resumenBitacora, nombreDia, type FilaBitacora } from '../../components/Bitacora'
+import SemanaTira from '../../components/SemanaTira'
 
 // "Mi día" es la COLA de trabajo: una sola lista, en orden de urgencia, con
 // los botones para resolver cada cosa sin salir de aquí. Antes eran cuatro
@@ -25,8 +26,10 @@ import Bitacora from '../../components/Bitacora'
 // "✓ Listo" registra el seguimiento (cuenta para misiones) y pide la fecha
 // del próximo contacto; la fila sale de la cola.
 //
-// Debajo de la cola va la BITÁCORA: lo que ya hizo hoy, por hora, con sus
-// notas, y los días anteriores (components/Bitacora.tsx).
+// Dos pestañas: PENDIENTES (la cola de arriba) y BITÁCORA (lo que ya hizo,
+// por hora, con sus notas; components/Bitacora.tsx). El encabezado lleva la
+// tira de la semana para ver días anteriores y los números del día. Lo que se
+// marca "Listo" sale de Pendientes y aparece en la Bitácora.
 
 const TEAL = '#1a6470'
 
@@ -87,6 +90,21 @@ export default function MiDia() {
   const [role, setRole] = useState<string | null>(null)
   const [cerrando, setCerrando] = useState<Item | null>(null)
   const [recargaBit, setRecargaBit] = useState(0)
+  const [tab, setTab] = useState<'pendientes' | 'bitacora'>('pendientes')
+  const [diaBit, setDiaBit] = useState(hoyMX())
+  const [filasBit, setFilasBit] = useState<FilaBitacora[]>([])
+  const [apuntado, setApuntado] = useState<string | null>(null)
+  const primeraCarga = useRef(true)
+  const esHoyBit = diaBit === hoyMX()
+  function elegirDia(d: string) {
+    setDiaBit(d)
+    // Los pendientes son solo de hoy: un día anterior se ve en la bitácora.
+    if (d !== hoyMX()) setTab('bitacora')
+  }
+  function elegirTab(t: 'pendientes' | 'bitacora') {
+    setTab(t)
+    if (t === 'pendientes') setDiaBit(hoyMX())
+  }
   // Lo que se acaba de hacer tarda un instante en quedar en la base.
   const refrescarBitacora = () => setTimeout(() => setRecargaBit(n => n + 1), 1200)
   // Asesores y gerentes no usan Misiones: se ocultan de esta pantalla.
@@ -179,6 +197,8 @@ export default function MiDia() {
     setNombreUsuario((perfilRes.data as any)?.nombre?.split(' ')[0] ?? '')
     setRole((perfilRes.data as any)?.role ?? null)
     setItems(lista)
+    // Si no hay nada pendiente, se abre directo en la bitácora.
+    if (primeraCarga.current) { primeraCarga.current = false; if (!lista.length) setTab('bitacora') }
     setHechos(new Set())
     setMisiones(((misRes.data ?? []) as any[]).map(um => ({
       id: um.id, progreso: um.progreso, nombre: um.mision?.nombre, meta: um.mision?.meta,
@@ -221,6 +241,8 @@ export default function MiDia() {
   async function terminar(it: Item, proximo: Date | null) {
     setHechos(prev => new Set(prev).add(it.key))
     setCerrando(null)
+    setApuntado(it.nombre)
+    setTimeout(() => setApuntado(a => (a === it.nombre ? null : a)), 3000)
     if (it.recordatorioId) {
       supabase.from('recordatorios').update({ completado: true }).eq('id', it.recordatorioId).then(undefined, () => {})
     }
@@ -254,21 +276,68 @@ export default function MiDia() {
 
       <View style={[st.headerCard, { backgroundColor: TEAL }]}>
         <Text style={st.saludoSub}>
-          {new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })}
+          {esHoyBit
+            ? new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Mexico_City' })
+            : 'Viendo: ' + nombreDia(diaBit)}
         </Text>
         <Text style={st.saludoTxt}>{saludo}{nombreUsuario ? `, ${nombreUsuario}` : ''} 👋</Text>
-        <Text style={st.headerMeta}>
-          {pendientes.length === 0
-            ? (total ? '¡Terminaste tu lista de hoy! 🎉' : 'No tienes pendientes. Buen momento para publicar.')
-            : `Tienes ${pendientes.length} ${pendientes.length === 1 ? 'pendiente' : 'pendientes'}. Empieza por arriba.`}
-        </Text>
-        {total > 0 && (
-          <>
-            <View style={st.barra}><View style={[st.barraFill, { width: `${pct}%` as any }]} /></View>
-            <Text style={st.barraTxt}>{resueltos} de {total} resueltos hoy</Text>
-          </>
-        )}
+        <View style={{ marginTop: 12 }}>
+          {userId && <SemanaTira userId={userId} dia={diaBit} onDia={elegirDia} recarga={recargaBit} />}
+        </View>
+        <View style={st.numeros}>
+          {resumenBitacora(filasBit).map(r => (
+            <View key={r.k} style={st.numero}>
+              <Text style={st.numeroVal}>{r.icono} {r.v}</Text>
+              <Text style={st.numeroLbl} numberOfLines={1}>{r.k}</Text>
+            </View>
+          ))}
+        </View>
       </View>
+
+      {/* Pestañas */}
+      <View style={[st.tabs, { backgroundColor: c.card, borderColor: c.border }]}>
+        {([
+          { id: 'pendientes', label: 'Pendientes', n: pendientes.length },
+          { id: 'bitacora', label: '📓 Bitácora', n: 0 },
+        ] as const).map(t => {
+          const act = tab === t.id
+          return (
+            <TouchableOpacity key={t.id} onPress={() => elegirTab(t.id)} activeOpacity={0.8}
+              style={[st.tab, act && { backgroundColor: TEAL }]}>
+              <Text style={[st.tabTxt, { color: act ? '#fff' : c.textSub }]}>{t.label}</Text>
+              {t.n > 0 && (
+                <View style={[st.tabBadge, { backgroundColor: act ? '#fff' : '#d64545' }]}>
+                  <Text style={[st.tabBadgeTxt, { color: act ? TEAL : '#fff' }]}>{t.n}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          )
+        })}
+      </View>
+
+      {apuntado && (
+        <TouchableOpacity onPress={() => elegirTab('bitacora')} activeOpacity={0.85} style={st.apuntado}>
+          <Text style={st.apuntadoTxt}>✓ {apuntado} se apuntó en tu bitácora · Ver ›</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Siempre montada (solo se oculta) para que los números del encabezado
+          sigan al día aunque estés en Pendientes. */}
+      {userId && (
+        <View style={{ display: tab === 'bitacora' ? 'flex' : 'none' }}>
+          <Bitacora userId={userId} dia={diaBit} editable recarga={recargaBit} onFilas={setFilasBit} />
+        </View>
+      )}
+
+      {tab === 'pendientes' && (<>
+      {total > 0 && (
+        <View style={st.progreso}>
+          <Text style={[st.progresoTxt, { color: c.textSub }]}>
+            {pendientes.length === 0 ? '¡Terminaste tu lista de hoy! 🎉' : `${resueltos} de ${total} resueltos · empieza por arriba`}
+          </Text>
+          <View style={[st.barra, { backgroundColor: c.border }]}><View style={[st.barraFill, { width: `${pct}%` as any }]} /></View>
+        </View>
+      )}
 
       {/* La cola */}
       <View style={{ paddingHorizontal: 12, paddingTop: 12, gap: 10 }}>
@@ -333,9 +402,6 @@ export default function MiDia() {
         )}
       </View>
 
-      {/* Bitácora: lo que ya hizo, por hora */}
-      {userId && <Bitacora userId={userId} editable recarga={recargaBit} titulo="📓 Mi bitácora" />}
-
       {/* Misiones pendientes (ocultas para asesor/gerente) */}
       {!ocultarMisiones && misiones.length > 0 && (
         <View style={[st.section, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -374,6 +440,7 @@ export default function MiDia() {
           </TouchableOpacity>
         ))}
       </View>
+      </>)}
 
       <ProximoContactoModal
         visible={!!cerrando}
@@ -389,13 +456,26 @@ const st = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   container: { paddingBottom: 40 },
 
-  headerCard: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 20 },
+  headerCard: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 28 },
   saludoSub: { fontSize: 12, color: 'rgba(255,255,255,0.65)', fontWeight: '500', textTransform: 'capitalize', marginBottom: 4 },
   saludoTxt: { fontSize: 22, fontWeight: '900', color: '#fff' },
   headerMeta: { fontSize: 13.5, color: 'rgba(255,255,255,0.92)', fontWeight: '700', marginTop: 6 },
-  barra: { height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.25)', marginTop: 12, overflow: 'hidden' },
+  barra: { height: 6, borderRadius: 3, marginTop: 6, overflow: 'hidden' },
   barraFill: { height: 8, borderRadius: 4, backgroundColor: '#4ade80' },
-  barraTxt: { fontSize: 11.5, color: 'rgba(255,255,255,0.8)', fontWeight: '600', marginTop: 5 },
+  numeros: { flexDirection: 'row', gap: 6, marginTop: 12 },
+  numero: { flex: 1, minWidth: 0, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 10, paddingVertical: 7, alignItems: 'center' },
+  numeroVal: { color: '#fff', fontSize: 14, fontWeight: '900' },
+  numeroLbl: { color: 'rgba(255,255,255,0.75)', fontSize: 9.5, fontWeight: '700', marginTop: 1 },
+  tabs: { flexDirection: 'row', gap: 6, marginHorizontal: 12, marginTop: -14, padding: 5, borderRadius: 14, borderWidth: 1,
+    ...Platform.select({ web: { boxShadow: '0 4px 14px rgba(0,0,0,0.10)' } as any, default: { elevation: 3 } }) },
+  tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 10 },
+  tabTxt: { fontSize: 13.5, fontWeight: '800' },
+  tabBadge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  tabBadgeTxt: { fontSize: 11, fontWeight: '900' },
+  apuntado: { marginHorizontal: 12, marginTop: 10, backgroundColor: '#e7f6ec', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, borderWidth: 1, borderColor: '#a7dcb8' },
+  apuntadoTxt: { color: '#1a5e32', fontWeight: '800', fontSize: 12.5, textAlign: 'center' },
+  progreso: { marginHorizontal: 14, marginTop: 14 },
+  progresoTxt: { fontSize: 12, fontWeight: '700' },
 
   fila: {
     borderRadius: 14, borderWidth: 1, borderLeftWidth: 4, padding: 12,

@@ -1,9 +1,9 @@
 {
   "titulo": "Mi día ahora tiene bitácora",
   "puntos": [
-    "Abajo de tus pendientes en Mi día está \"📓 Mi bitácora\": todo lo que hiciste hoy, por hora. Publicaciones, WhatsApps, llamadas, seguimientos, clientes nuevos, cambios de etapa y citas.",
-    "Arriba de la bitácora ves cuántos contactos, seguimientos, clientes, publicaciones y citas llevas en el día.",
-    "Puedes escribir notas de tu día con \"Anotar\" y, con las flechas ‹ ›, revisar lo que hiciste en días anteriores.",
+    "Mi día tiene dos pestañas: \"Pendientes\" (tu lista de siempre) y \"📓 Bitácora\": todo lo que hiciste en el día, por hora, en Mañana, Tarde y Noche.",
+    "Lo que marcas \"Listo\" sale de Pendientes y aparece en tu Bitácora, junto con tus WhatsApps, llamadas, publicaciones, clientes nuevos, cambios de etapa y citas.",
+    "Arriba ves la semana: toca un día para ver lo que hiciste. Debajo están tus números del día y en la Bitácora puedes escribir notas con \"Anotar\".",
     "Los admins también pueden ver tu bitácora para darte seguimiento."
   ]
 }
