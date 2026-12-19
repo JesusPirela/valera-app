@@ -4,6 +4,7 @@ import { useFocusEffect, router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
+import CampaniasEmbudo from '../../components/CampaniasEmbudo'
 
 type Campania = { id: string; nombre: string; estado: string | null; destino: string | null; asignado_a: string | null; leads: number; asignadoNombre: string | null }
 type Lead = { id: string; nombre: string | null; telefono: string | null; email: string | null; ad_set: string | null; extra: Record<string, string> | null; cliente_id: string | null; lead_created_at: string | null; asesor: string | null }
@@ -45,6 +46,8 @@ export default function LeadsCampanias() {
   const [camps, setCamps] = useState<Campania[]>([])
   const [asesores, setAsesores] = useState<Asesor[]>([])
   const [loading, setLoading] = useState(true)
+  // 'asignar' = lo de siempre; 'resultados' = embudo por campaña (cuál rinde más).
+  const [vista, setVista] = useState<'asignar' | 'resultados'>('asignar')
   const [sincronizando, setSincronizando] = useState(false)
   const [expandida, setExpandida] = useState<string | null>(null)
   const [leadsPorCamp, setLeadsPorCamp] = useState<Record<string, Lead[]>>({})
@@ -164,7 +167,21 @@ export default function LeadsCampanias() {
         </TouchableOpacity>
       </View>
 
-      {loading ? (
+      <View style={s.vistas}>
+        {([['asignar', '📢 Campañas'], ['resultados', '📊 Resultados por campaña']] as const).map(([k, txt]) => (
+          <TouchableOpacity
+            key={k}
+            style={[s.vistaBtn, { backgroundColor: vista === k ? '#1a6470' : c.card, borderColor: vista === k ? '#1a6470' : c.border }]}
+            onPress={() => setVista(k)}
+          >
+            <Text style={[s.vistaTxt, { color: vista === k ? '#fff' : c.textMute }]}>{txt}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {vista === 'resultados' ? (
+        <CampaniasEmbudo />
+      ) : loading ? (
         <ActivityIndicator size="large" color="#1a6470" style={{ marginTop: 40 }} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 48 }} refreshControl={refreshControl}>
@@ -324,6 +341,9 @@ export default function LeadsCampanias() {
 
 const TEAL = '#1a6470'
 const s = StyleSheet.create({
+  vistas: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 12 },
+  vistaBtn: { flex: 1, paddingVertical: 9, borderRadius: 10, borderWidth: 1, alignItems: 'center' },
+  vistaTxt: { fontSize: 13, fontWeight: '800' },
   page: { flex: 1 },
   header: { backgroundColor: TEAL, paddingTop: 50, paddingBottom: 14, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
   headerTitle: { color: '#fff', fontSize: 17, fontWeight: '800' },
