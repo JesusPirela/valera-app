@@ -48,11 +48,15 @@ export async function enviarWA(to: string, opts: { texto?: string; media?: strin
 // Firma de Twilio (X-Twilio-Signature): HMAC-SHA1 de la URL + parámetros
 // ordenados, con el auth token. Así nadie más puede hacerse pasar por Twilio.
 export async function firmaValida(url: string, params: Record<string, string>, firma: string | null): Promise<boolean> {
-  const tok = Deno.env.get('TWILIO_TOKEN')
-  if (!tok || !firma) return false
+  if (!firma) return false
   const datos = url + Object.keys(params).sort().map(k => k + params[k]).join('')
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(tok), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(datos))
-  const b64 = btoa(String.fromCharCode(...new Uint8Array(sig)))
-  return b64 === firma
+  // Hay dos secretos de Twilio guardados (TWILIO_TOKEN y TWILIO_AUTH_TOKEN);
+  // Twilio firma con el auth token de la cuenta, sirve cualquiera que coincida.
+  const toks = [...new Set([Deno.env.get('TWILIO_AUTH_TOKEN'), Deno.env.get('TWILIO_TOKEN')].filter(Boolean) as string[])]
+  for (const tok of toks) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(tok), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(datos))
+    if (btoa(String.fromCharCode(...new Uint8Array(sig))) === firma) return true
+  }
+  return false
 }

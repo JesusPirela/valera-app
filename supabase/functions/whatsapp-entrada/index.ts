@@ -30,16 +30,25 @@ async function aMake(raw: string, tipo: string): Promise<Response> {
   }
 }
 
+async function mensajeReal(sid: string | undefined, de: string): Promise<boolean> {
+  const acc = Deno.env.get('TWILIO_SID'), tok = Deno.env.get('TWILIO_TOKEN')
+  if (!sid || !/^(SM|MM)[0-9a-f]{32}$/.test(sid) || !acc || !tok) return false
+  try {
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${acc}/Messages/${sid}.json`, { headers: { Authorization: `Basic ${btoa(`${acc}:${tok}`)}` } })
+    if (!r.ok) return false
+    const m = await r.json()
+    return m.direction === 'inbound' && tel10(m.from) === de
+  } catch { return false }
+}
+
 serve(async (req) => {
   const raw = await req.text()
   const tipo = req.headers.get('Content-Type') ?? 'application/x-www-form-urlencoded'
   try {
     const params = Object.fromEntries(new URLSearchParams(raw))
     const de = tel10(params.From ?? '')
-    // Solo mensajes de WhatsApp de un cliente, firmados por Twilio.
-    if (!de || !String(params.From ?? '').startsWith('whatsapp:') || !(await firmaValida(URL_PUBLICA, params, req.headers.get('X-Twilio-Signature')))) {
-      return aMake(raw, tipo)
-    }
+    // Solo mensajes de WhatsApp de un cliente.
+    if (!de || !String(params.From ?? '').startsWith('whatsapp:')) return aMake(raw, tipo)
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const { data: convs } = await db.from('bot_conversaciones')
@@ -47,6 +56,13 @@ serve(async (req) => {
       .ilike('telefono', `%${de.slice(-7)}%`).order('updated_at', { ascending: false }).limit(10)
     const conv = (convs ?? []).find(c => tel10(c.telefono) === de)
     if (!conv) return aMake(raw, tipo)
+
+    // ¿De verdad viene de Twilio? Firma, o si no cuadra, se le pregunta a
+    // Twilio por ese mensaje: tiene que existir, ser entrante y de ese número.
+    if (!(await firmaValida(URL_PUBLICA, params, req.headers.get('X-Twilio-Signature'))) && !(await mensajeReal(params.MessageSid, de))) {
+      console.warn('[whatsapp-entrada] no se pudo verificar', params.MessageSid)
+      return aMake(raw, tipo)
+    }
 
     // Ya con un asesor (o descartado): el bot no se mete, y Make tampoco.
     if (!['conversando', 'listo'].includes(conv.estado)) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
