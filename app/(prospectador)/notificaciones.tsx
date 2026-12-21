@@ -43,7 +43,7 @@ const COLOR_CAT: Record<Categoria, { fuerte: string; suave: string; suaveOscuro:
 // como los piensa el prospectador, no como se guardan. Lo que no cae en
 // ningún grupo va en "Otros".
 const GRUPOS_FILTRO: { id: string; label: string; tipos: string[] }[] = [
-  { id: 'leads',        label: '🔥 Leads',        tipos: ['alarma_lead', 'nuevo_cliente', 'lead_caliente', 'solicitud_web'] },
+  { id: 'leads',        label: '🔥 Leads',        tipos: ['alarma_lead', 'nuevo_cliente', 'lead_caliente', 'aviso_chatbot', 'solicitud_web'] },
   { id: 'citas',        label: '📅 Citas',        tipos: ['cita', 'alarma_retro', 'apartado'] },
   { id: 'seguimientos', label: '⏰ Seguimientos', tipos: ['recordatorio'] },
   { id: 'clientes',     label: '👤 Mis clientes', tipos: ['coleccion_favorito', 'reel_visto', 'match_cliente'] },
@@ -70,7 +70,7 @@ function waNumero(tel: string | null | undefined): string | null {
 
 /** Etiqueta del botón principal según el tipo. '' = sin botón. */
 function textoAccion(n: Notificacion): string {
-  if (n.tipo === 'alarma_lead' || n.tipo === 'nuevo_cliente' || n.tipo === 'lead_caliente') return 'Atender ahora'
+  if (n.tipo === 'alarma_lead' || n.tipo === 'nuevo_cliente' || n.tipo === 'lead_caliente' || n.tipo === 'aviso_chatbot') return 'Atender ahora'
   if (n.tipo === 'alarma_retro') return 'Dar la retro'
   if (n.tipo === 'apartado') return 'Revisar apartado'
   if (n.tipo === 'coleccion_favorito') return 'Ver qué le gustó'
@@ -155,7 +155,7 @@ function esNavegable(n: Notificacion): boolean {
   if (n.accion_url) return true
   if (n.cita_id) return true
   if (n.tipo === 'recordatorio' && n.cliente_id) return true
-  if (n.tipo === 'lead_caliente' && n.chatbot_lead_id) return true
+  if ((n.tipo === 'lead_caliente' || n.tipo === 'aviso_chatbot') && n.chatbot_lead_id) return true
   if (n.cliente_id) return true
   if (n.propiedad_id) return true
   return false
@@ -757,7 +757,7 @@ export default function Notificaciones() {
 
     if (item.tipo === 'recordatorio' && item.cliente_id) {
       router.push(`/(prospectador)/detalle-cliente?id=${item.cliente_id}`)
-    } else if (item.tipo === 'lead_caliente' && item.chatbot_lead_id) {
+    } else if ((item.tipo === 'lead_caliente' || item.tipo === 'aviso_chatbot') && item.chatbot_lead_id) {
       const { data: lead } = await supabase
         .from('chatbot_leads')
         .select('telefono, nombre')

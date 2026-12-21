@@ -1,0 +1,10 @@
+{
+  "titulo": "El chatbot de WhatsApp ahora te avisa al momento",
+  "resumen": "Cuando un cliente le pide al chatbot una visita, una llamada o hablar con una persona.",
+  "puntos": [
+    "Te sale sola una ventana con sonido, en cualquier pantalla, con la ficha del cliente: qué pidió y cuándo, qué busca, su presupuesto y las propiedades que le interesan.",
+    "Toca \"Llamar\" o \"WhatsApp\" (ya lleva un saludo escrito) y el aviso queda como atendido. \"Ver conversación\" abre su plática con el chatbot.",
+    "Si no puedes en ese momento, toca \"Cerrar (queda pendiente)\": te queda un botón rojo abajo con cuántos clientes te esperan.",
+    "No es una cita confirmada: el cliente solo dijo qué día y hora le gustaría."
+  ]
+}

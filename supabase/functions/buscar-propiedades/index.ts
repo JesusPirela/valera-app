@@ -357,6 +357,19 @@ serve(async (req) => {
 
     const { mensaje: mensajeConContacto, contactoIncluido } = construirMensajeConContacto(mensajeFinal, tieneEnviarContacto, duenoResuelto)
 
+    // Qué códigos se le mandaron de verdad: el aviso al asesor (aviso-chatbot)
+    // los muestra en la ficha del cliente. Si falla, la respuesta sale igual.
+    const enviadas = exactas.length ? exactas : alternativas
+    const telCliente = normalizarWaId(telefono_cliente ?? '')
+    if (enviadas.length && /^52\d{10}$/.test(telCliente)) {
+      const ahora = new Date().toISOString()
+      const { error: eMostradas } = await supabase.from('chatbot_propiedades_mostradas').upsert(
+        enviadas.map((p) => ({ telefono: telCliente, codigo: p.codigo, enviada_at: ahora })),
+        { onConflict: 'telefono,codigo' },
+      )
+      if (eMostradas) console.error('[buscar-propiedades] guardando mostradas:', eMostradas.message)
+    }
+
     // Siempre devolver criterios para que Make pueda armar el aviso al asesor
     // (filtro: buscado=true AND cantidad=0 AND alternativas=0 AND Sheets(12) devolvió fila).
     // `cantidad` cuenta SOLO las exactas; con alternativas > 0 no se avisa al asesor.

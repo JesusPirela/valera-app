@@ -11,7 +11,7 @@
 export type Categoria = 'accion' | 'oportunidad' | 'novedad'
 
 export const TIPOS_ACCION = [
-  'alarma_lead', 'nuevo_cliente', 'lead_caliente', 'cita', 'recordatorio',
+  'alarma_lead', 'nuevo_cliente', 'lead_caliente', 'aviso_chatbot', 'cita', 'recordatorio',
   'alarma_retro', 'apartado', 'coleccion_favorito', 'reel_visto',
 ] as const
 

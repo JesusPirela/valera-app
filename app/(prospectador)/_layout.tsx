@@ -18,6 +18,7 @@ import { useVistaComo } from '../../lib/VistaComo'
 import VistaComoBanner from '../../components/VistaComoBanner'
 import AscensoRolModal from '../../components/AscensoRolModal'
 import PopupLeadsCampania from '../../components/PopupLeadsCampania'
+import AvisosChatbot from '../../components/AvisosChatbot'
 import RetroPendientesPopup from '../../components/RetroPendientesPopup'
 import AnunciosPopup from '../../components/AnunciosPopup'
 import NovedadesPopup from '../../components/NovedadesPopup'
@@ -550,6 +551,8 @@ export default function ProspectadorLayout() {
       <Tabs.Screen name="chat-cliente"       options={{ href: null, title: 'Chat' }} />
       <Tabs.Screen name="videos-marketing"   options={{ href: null, title: 'Videos' }} />
     </Tabs>
+    {/* El chatbot de WhatsApp pasa un cliente que pidió visita, llamada o asesor. */}
+    {!!rolEf && !esAliado && <AvisosChatbot grupo="(prospectador)" margenAbajo={TAB_BAR_HEIGHT + 12} />}
     {/* Valeria en modo personal: solo SU información (valera-ai-equipo). */}
     {!!rolEf && !esAliado && <ValeraAIChatAdmin modo="equipo" />}
     </>

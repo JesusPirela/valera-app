@@ -244,6 +244,25 @@ export const ARTICULOS: Articulo[] = [
     claves: ['mi dia', 'pendientes', 'lista', 'que hago hoy', 'por donde empiezo', 'cola', 'listo', 'urgente', 'dormido', 'sin contacto', 'organizar', 'orden', 'bitacora', 'que hice hoy', 'que hice ayer', 'historial del dia', 'nota del dia', 'resumen del dia'],
   },
   {
+    id: 'avisos-chatbot',
+    titulo: 'Cuando el chatbot de WhatsApp te pasa un cliente',
+    para: PROSPECCION,
+    pantalla: 'Ventana que sale sola en cualquier pantalla',
+    pasos: [
+      'Si un cliente le pide al chatbot de WhatsApp una visita, una llamada o hablar con una persona, te sale sola una ventana con sonido, estés en la pantalla que estés. También te llega una notificación al celular.',
+      'La ventana trae su ficha: qué pidió y cuándo, un resumen de la plática, qué busca (compra o renta, tipo, zonas, presupuesto, forma de pago, recámaras, para cuándo), las propiedades que le interesan y las que le mostró el chatbot (toca un código VR para ver la ficha) y los datos que faltan. Lo que el cliente no dijo aparece como "No lo dijo".',
+      'Toca "Llamar" o "WhatsApp" para contactarlo. El WhatsApp ya lleva un saludo escrito con lo que busca. Con cualquiera de los dos el aviso queda como atendido.',
+      '"Ver conversación" abre la plática que tuvo con el chatbot.',
+      'Si no puedes en ese momento, toca "Cerrar (queda pendiente)": abajo a la izquierda te queda un botón rojo con cuántos clientes te esperan. Tócalo para volver a abrirlos.',
+      'Si te llegan varios, salen todos en la misma ventana, con una pestaña por cliente.',
+    ],
+    despues: 'No es una cita confirmada: el cliente solo dijo qué día y hora le gustaría. Confírmala tú al hablar con él.',
+    errores: [
+      'Si no llamaste ni escribiste desde la ventana, el aviso sigue pendiente aunque lo hayas contactado por fuera: ábrelo y toca "Llamar" o "WhatsApp".',
+    ],
+    claves: ['chatbot', 'bot', 'aviso del chatbot', 'cliente del chatbot', 'quiere una visita', 'quiere que le llame', 'hablar con una persona', 'ventana', 'boton rojo', 'te espera'],
+  },
+  {
     id: 'avisos',
     titulo: 'Avisos: qué significa cada sección y cómo limpiarlos',
     para: PROSPECCION,

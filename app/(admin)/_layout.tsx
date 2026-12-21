@@ -13,6 +13,7 @@ import HeaderBack from '../../components/HeaderBack'
 import BusquedaGlobal from '../../components/BusquedaGlobal'
 import RetroPendientesPopup from '../../components/RetroPendientesPopup'
 import AnunciosPopup from '../../components/AnunciosPopup'
+import AvisosChatbot from '../../components/AvisosChatbot'
 
 const LOGO = require('../../assets/logo-recortado.png')
 
@@ -225,6 +226,7 @@ export default function AdminLayout() {
         ),
       }}
     />
+    <AvisosChatbot grupo="(admin)" />
     {esAdmin === true && <ValeraAIChatAdmin />}
     {esAdmin === false && <ValeraAIChatAdmin modo="equipo" />}
     </View>
