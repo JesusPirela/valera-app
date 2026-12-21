@@ -1,0 +1,352 @@
+// bot-campania — el "cerebro" del bot de WhatsApp para leads de campaña.
+//
+// Hoy solo lo usa el SIMULADOR (app/(admin)/simulador-bot.tsx): no le escribe
+// a nadie, no guarda nada ni crea citas. Recibe la plática hasta ahora y
+// devuelve lo que contestaría el bot, el perfil que lleva armado y, si el
+// cliente aceptó un horario, la cita que se dejaría "por confirmar".
+//
+// Cómo contesta (pensado para modelos gratis, que no siempre usan bien
+// herramientas):
+//   1. Un modelo chico extrae del último mensaje los datos del cliente
+//      (operación, zona, presupuesto…) y los junta con lo que ya se sabía.
+//   2. Con ese perfil, el CÓDIGO busca propiedades reales en el inventario.
+//      La IA nunca busca ni inventa: solo puede mencionar las que se le dan.
+//   3. Un modelo mejor escribe la respuesta como asesora, con esas reglas.
+//   Si la IA falla, contesta un respaldo fijo con la siguiente pregunta.
+//
+// Regla de la casa (igual que Valeria): el bot NUNCA confirma una cita. La
+// propone, y el asesor la confirma por WhatsApp.
+
+import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
+import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+const json = (d: unknown, status = 200) =>
+  new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+
+type Msg = { rol: 'bot' | 'cliente'; texto: string; props?: string[] }
+type Perfil = {
+  nombre?: string | null
+  operacion?: 'venta' | 'renta' | null
+  zona?: string | null
+  presupuesto?: number | null
+  pago?: string | null          // contado, bancario, infonavit, fovissste…
+  recamaras?: number | null
+  tipo?: string | null          // casa, departamento, terreno…
+  cuando?: string | null        // para cuándo lo necesita
+}
+type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null }
+
+const tel10 = (t: string) => (t ?? '').replace(/\D/g, '').slice(-10)
+const dinero = (n: number) =>
+  n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(n % 1_000_000 ? 2 : 0).replace(/\.?0+$/, '')} millones`
+  : n >= 1000 ? `$${Math.round(n / 1000)} mil` : `$${n}`
+
+// ── Fechas en hora de Querétaro ──────────────────────────────────────────
+const TZ = 'America/Mexico_City'
+function hoyMx(): Date {
+  const s = new Date().toLocaleString('en-US', { timeZone: TZ })
+  return new Date(s)
+}
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+function calendario(): string {
+  const h = hoyMx()
+  const out: string[] = []
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(h); d.setDate(h.getDate() + i)
+    out.push(`${i === 0 ? 'hoy' : i === 1 ? 'mañana' : DIAS[d.getDay()]} ${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]} = ${iso(d)}`)
+  }
+  return out.join('\n')
+}
+function fechaLegible(fecha: string, hora: string): string {
+  const [y, m, d] = fecha.split('-').map(Number)
+  const f = new Date(y, m - 1, d)
+  const [hh, mm] = hora.split(':').map(Number)
+  const h12 = hh % 12 || 12
+  return `${DIAS[f.getDay()]} ${d} de ${MESES[m - 1]} a las ${h12}${mm ? `:${String(mm).padStart(2, '0')}` : ''} ${hh < 12 ? 'am' : 'pm'}`
+}
+
+// ── IA ────────────────────────────────────────────────────────────────────
+function ordenar(lista: Proveedor[], orden: RegExp[]): Proveedor[] {
+  const i = (m: string) => { const k = orden.findIndex(r => r.test(m)); return k < 0 ? 99 : k }
+  return lista.filter(p => i(p.modelo) < 99).sort((a, b) => i(a.modelo) - i(b.modelo))
+}
+function sacarJson(txt: string): any | null {
+  const limpio = (txt ?? '').replace(/```json|```/g, '')
+  const a = limpio.indexOf('{'), b = limpio.lastIndexOf('}')
+  if (a < 0 || b <= a) return null
+  try { return JSON.parse(limpio.slice(a, b + 1)) } catch { return null }
+}
+async function pedirJson(orden: RegExp[], system: string, user: string, maxTokens: number, timeoutMs: number)
+  : Promise<{ data: any; modelo: string } | null> {
+  for (const p of ordenar(proveedores(), orden).slice(0, 4)) {
+    const r = await llamarProveedor(p, [{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens, timeoutMs })
+    if (!r.ok) { console.warn('[bot-campania]', p.modelo, r.err); continue }
+    const data = sacarJson(String(r.msg?.content ?? ''))
+    if (data) return { data, modelo: p.modelo }
+  }
+  return null
+}
+
+// Paso 1: datos del cliente. Modelo chico y rápido.
+async function extraer(perfil: Perfil, historial: Msg[], mensaje: string): Promise<Perfil> {
+  const ultimoBot = [...historial].reverse().find(m => m.rol === 'bot')?.texto ?? ''
+  const r = await pedirJson(
+    [/gpt-oss-20b/, /flash-lite/, /gpt-oss-120b/, /llama-3\.3-70b/],
+    `Extraes datos de un cliente inmobiliario (Querétaro, México) de su mensaje de WhatsApp. Devuelve SOLO JSON con las claves que el mensaje diga o confirme; omite las demás:
+{"nombre":string,"operacion":"venta"|"renta","zona":string,"presupuesto":number,"pago":"contado"|"bancario"|"infonavit"|"fovissste"|"cofinavit"|"otro","recamaras":number,"tipo":"casa"|"departamento"|"terreno"|"local"|"oficina","cuando":string}
+"comprar" = venta. Presupuesto en pesos como número ("4 millones" = 4000000, "15 mil al mes" = 15000, "4.5" hablando de casas = 4500000). Si contesta una pregunta del bot con un "sí"/"no", interprétalo según la pregunta.`,
+    `Pregunta anterior del bot: "${ultimoBot.slice(0, 400)}"\nMensaje del cliente: "${mensaje.slice(0, 600)}"`,
+    300, 6000,
+  )
+  const d = r?.data ?? {}
+  const out: Perfil = { ...perfil }
+  // Los modelos chicos "rellenan" datos con un simple "sí". Un dato ya
+  // conocido solo se cambia si el mensaje lo dice de verdad.
+  const m = mensaje.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const nuevo = (k: keyof Perfil) => out[k] == null || out[k] === ''
+  if (typeof d.nombre === 'string' && d.nombre.trim() && (nuevo('nombre') || /llamo|soy|nombre/.test(m))) out.nombre = d.nombre.trim()
+  if ((d.operacion === 'venta' || d.operacion === 'renta') && (nuevo('operacion') || /compr|rent|vend|venta/.test(m))) out.operacion = d.operacion
+  if (typeof d.zona === 'string' && d.zona.trim()) {
+    const z = d.zona.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[\s,()]+/).find((w: string) => w.length >= 4 && w !== 'zona')
+    if (nuevo('zona') || (z && m.includes(z))) out.zona = d.zona.trim()
+  }
+  const pres = Number(d.presupuesto)
+  if (pres > 0 && (nuevo('presupuesto') || /\d|mil|millon|melon/.test(m))) out.presupuesto = pres
+  if (typeof d.pago === 'string' && d.pago) out.pago = d.pago
+  const rec = Number(d.recamaras)
+  if (rec > 0 && rec < 20) out.recamaras = rec
+  if (typeof d.tipo === 'string' && d.tipo) out.tipo = d.tipo
+  if (typeof d.cuando === 'string' && d.cuando) out.cuando = d.cuando
+  return out
+}
+
+// Paso 2: inventario real. Lo hace el código, no la IA.
+// deno-lint-ignore no-explicit-any
+async function buscar(db: any, perfil: Perfil): Promise<Prop[]> {
+  if (!perfil.operacion || !perfil.zona) return []
+  // "Zona sur (Milenio, Mirador, Centro Sur)" no aparece tal cual en ninguna
+  // ficha: se busca cada colonia por separado y se juntan.
+  const terminos = [...new Set([perfil.zona, ...perfil.zona.split(/[(),/]|\s+y\s+|\s+o\s+/i)]
+    .map(s => s.replace(/^\s*zona\s+/i, '').trim()).filter(s => s.length >= 3))]
+  const filas: { codigo: string; titulo: string; precio: string; foto_path: string | null }[] = []
+  for (const z of terminos.slice(0, 6)) {
+    const { data, error } = await db.rpc('propiedades_campana_buscar', {
+      p_zona: z, p_operacion: perfil.operacion, p_tipo: perfil.tipo ?? null,
+      p_presupuesto: perfil.presupuesto ? Math.round(perfil.presupuesto * 1.05) : null,
+    })
+    if (error) { console.warn('[bot-campania] buscar', error.message); continue }
+    for (const f of data ?? []) if (!filas.some(x => x.codigo === f.codigo)) filas.push(f)
+  }
+  if (!filas.length) return []
+  const { data: extra } = await db.from('propiedades')
+    .select('codigo, recamaras, banos, m2, zona').in('codigo', filas.map(f => f.codigo))
+  const porCodigo = new Map((extra ?? []).map((e: any) => [e.codigo, e]))
+  const base = Deno.env.get('SUPABASE_URL')!
+  return filas.slice(0, 3).map(f => {
+    const e: any = porCodigo.get(f.codigo) ?? {}
+    return {
+      codigo: f.codigo, titulo: f.titulo, precio: Number(f.precio),
+      foto: f.foto_path ? `${base}/${f.foto_path}` : null,
+      recamaras: e.recamaras ?? null, banos: e.banos ?? null, m2: e.m2 ?? null, zona: e.zona ?? null,
+    }
+  })
+}
+
+// "¿cuál_es_tu_presupuesto_para_tu_nuevo_hogar?" → "¿Cuál es tu presupuesto para tu nuevo hogar?"
+// "zona_zona_sur_(milenio,_mirador)" → "Zona sur (Milenio, Mirador)"
+function bonito(s: string): string {
+  let t = s.replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
+  t = t.replace(/\b(\w+) \1\b/gi, '$1')                       // "zona zona"
+  t = t.replace(/\$(\d+(?:\.\d+)?)m\b/gi, '$$$1M')              // $2.9m → $2.9M
+  t = t.replace(/\(([^)]*)\)/g, (_m, x: string) => `(${x.replace(/(^|,\s*)([a-záéíóúñ])/g, (_a, p: string, l: string) => p + l.toUpperCase())})`)
+  return t.replace(/^([¿¡]?)([a-záéíóúñ])/, (_a, p: string, l: string) => p + l.toUpperCase())
+}
+function maxMonto(s: string): number | null {
+  const nums = [...s.matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(m|mdp|millones?|k|mil)?\b/gi)].map(m => {
+    const n = Number(m[1]); const u = (m[2] ?? '').toLowerCase()
+    return u.startsWith('m') ? n * 1_000_000 : (u === 'k' || u === 'mil') ? n * 1000 : n
+  }).filter(n => n >= 1000)
+  return nums.length ? Math.max(...nums) : null
+}
+const limpiarCampania = (c: string) =>
+  c.replace(/^PRUEBA · /, '').replace(/\s*\(demo\)$/, '').replace(/^CAMPA[ÑN]A\s+/i, '')
+   .toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase())
+
+function faltante(p: Perfil): string | null {
+  if (!p.operacion) return '¿Lo buscas para comprar o para rentar?'
+  if (!p.zona) return '¿En qué zona de Querétaro te gustaría?'
+  if (!p.presupuesto) return p.operacion === 'renta' ? '¿Cuánto tienes pensado pagar de renta al mes, más o menos?' : '¿Qué presupuesto tienes en mente, más o menos?'
+  if (p.operacion === 'venta' && !p.pago) return '¿Lo comprarías de contado o con crédito (bancario o Infonavit)?'
+  return null
+}
+
+// Paso 3: la respuesta.
+function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][] }): string {
+  const { asesor, campania, perfil, props, nombreCliente, respuestas } = ctx
+  const conocido = Object.entries(perfil).filter(([, v]) => v != null && v !== '')
+    .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ') || 'nada todavía'
+  const inventario = props.length
+    ? props.map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} rec` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}`).join('\n')
+    : '(todavía no hay búsqueda: falta operación y zona, o no hay nada que coincida)'
+  return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. Su asesor es ${asesor}: nómbralo así, nunca "mi asesor".
+
+OBJETIVO: platicar natural, entender qué busca y llevarlo a agendar una visita con ${asesor}.
+Orden sugerido (sin interrogar, una pregunta a la vez): compra o renta → zona → presupuesto → forma de pago (si compra) → mostrar opciones → proponer visita.
+
+ESTILO WHATSAPP:
+- Mensajes cortos (1 a 3 renglones), cálidos, en español de México, tuteando. Máximo 1 emoji.
+- Una sola pregunta por mensaje. Contesta primero lo que el cliente preguntó.
+- No repitas saludos ni te presentes otra vez.
+
+REGLAS FIRMES:
+- Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que ${asesor} se lo confirma.
+- No des asesoría legal, fiscal ni de crédito más allá de lo general.
+- NUNCA confirmes una cita ni digas "te agendo", "quedó agendada" o "confirmada". Cuando el cliente acepte día y hora, di que le apartas ese horario y que ${asesor} se la confirma por este mismo WhatsApp.
+- Si el cliente da algo vago ("en la mañana", "el fin"), ofrece 2 horarios concretos y deja que elija; no elijas tú.
+- Cuando diga "la primera", "la segunda", etc., son las propiedades en el orden en que se le mandaron (ver [Fotos enviadas] en la conversación).
+- Las visitas son de 9:00 a 19:00, lunes a sábado. Propón opciones concretas usando el CALENDARIO.
+- Si pide hablar con una persona, está molesto, o pregunta algo que no puedes resolver: accion "pasar_asesor".
+- Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace ${asesor} en persona.
+- Si no le interesa o pide que no le escriban: despídete amable y accion "no_interesa".
+
+${respuestas.length ? `LO QUE CONTESTÓ EN EL FORMULARIO DEL ANUNCIO (no se lo vuelvas a preguntar):\n${respuestas.map(([k, v]) => `- ${k} ${v}`).join('\n')}\n\n` : ''}LO QUE YA SABEMOS: ${conocido}
+
+INVENTARIO DISPONIBLE (solo estas):
+${inventario}
+
+CALENDARIO:
+${calendario()}
+
+Devuelve SOLO JSON:
+{"mensaje":"lo que le escribes al cliente","mostrar":["VR-..."],"accion":"seguir"|"cita"|"pasar_asesor"|"no_interesa","cita":{"fecha":"YYYY-MM-DD","hora":"HH:MM"}|null}
+- "mostrar": códigos del inventario que le estás mandando en ESTE mensaje (se le envía la foto de cada una). Vacío si no.
+- "accion":"cita" SOLO cuando el cliente ya aceptó un día y hora concretos; llena "cita" con fecha del CALENDARIO y hora en 24 h.`
+}
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  try {
+    // service_role = el servidor (pruebas / otras funciones). El gateway ya
+    // verificó la firma del JWT, así que basta con leer su rol.
+    const rolToken = (() => { try { return JSON.parse(atob((req.headers.get('Authorization') ?? '').split('.')[1] ?? '')).role } catch { return null } })()
+    const quien = rolToken === 'service_role' ? { id: null, role: 'servidor', servidor: true } : await quienLlama(req)
+    if (!quien || quien.role.startsWith('aliado')) return noAutorizado(cors)
+    const staff = quien.servidor || ['admin', 'supervisor', 'gerente'].includes(quien.role)
+
+    const body = await req.json().catch(() => ({}))
+    const telefono = tel10(String(body.telefono ?? ''))
+    const historial: Msg[] = Array.isArray(body.historial) ? body.historial.slice(-30) : []
+    const mensaje = String(body.mensaje ?? '').trim()
+    let perfil: Perfil = body.perfil && typeof body.perfil === 'object' ? body.perfil : {}
+    if (telefono.length !== 10) return json({ error: 'Teléfono inválido (10 dígitos).' }, 400)
+
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+
+    // Cliente: el más reciente con ese teléfono. Solo el staff o su asesor
+    // pueden simular con datos reales de un cliente.
+    const { data: clientes } = await db.from('clientes')
+      .select('id, nombre, telefono, responsable_id, tipo_operacion, zona_busqueda, presupuesto, tipo_credito, created_at')
+      .is('eliminado_at', null).ilike('telefono', `%${telefono.slice(-7)}%`)
+      .order('created_at', { ascending: false }).limit(20)
+    const cliente = (clientes ?? []).find(c => tel10(c.telefono) === telefono) ?? null
+    if (cliente && !staff && cliente.responsable_id !== quien.id) return json({ error: 'Ese cliente no es tuyo.' }, 403)
+
+    const asesorId = cliente?.responsable_id ?? quien.id
+    const { data: asesorP } = asesorId
+      ? await db.from('profiles').select('nombre').eq('id', asesorId).maybeSingle() : { data: null }
+    const asesor = String(asesorP?.nombre ?? 'tu asesor').replace(/^Asesor\s+/i, '')
+
+    let campania: string | null = null
+    if (cliente) {
+      const { data: lc } = await db.from('leads_campania').select('campanias(nombre)').eq('cliente_id', cliente.id).limit(1).maybeSingle()
+      // deno-lint-ignore no-explicit-any
+      campania = (lc as any)?.campanias?.nombre ?? null
+    }
+    if (!campania && typeof body.campania === 'string') campania = body.campania
+    // Lead tal como llega de Facebook (simulación): manda sobre lo de la base.
+    const lead = body.lead && typeof body.lead === 'object' ? body.lead : null
+    const respuestas: [string, string][] = lead?.respuestas && typeof lead.respuestas === 'object'
+      ? Object.entries(lead.respuestas as Record<string, string>).map(([k, v]) => [bonito(k), bonito(String(v))])
+      : []
+    if (lead?.campania) campania = String(lead.campania)
+    const nombreRaw = String(lead?.nombre ?? cliente?.nombre ?? '').trim()
+    const nombreCliente = /prueba|cliente/i.test(nombreRaw) || !nombreRaw ? (perfil.nombre ?? null) : nombreRaw.split(/\s+/)[0]
+    // Modelo a usar (el simulador deja compararlos). 'auto' = el mejor que responda.
+    const elegido = typeof body.modelo === 'string' && body.modelo !== 'auto' ? body.modelo : null
+
+    // Primer mensaje: el que tendría que ser plantilla aprobada por Meta.
+    // Fijo a propósito (en WhatsApp real no se puede improvisar).
+    if (body.inicio) {
+      // Lo que contestó en el formulario ya cuenta como perfil.
+      let p0: Perfil = {}
+      if (respuestas.length) {
+        p0 = await extraer({}, [], respuestas.map(([k, v]) => `${k} ${v}`).join('. '))
+        // Rango "$2M a $2.9M": se busca hasta el tope.
+        const tope = maxMonto(respuestas.filter(([k]) => /presupuesto|precio|cu[aá]nto/i.test(k)).map(([, v]) => v).join(' '))
+        if (tope) p0.presupuesto = tope
+        if (!p0.operacion && (p0.presupuesto ?? 0) > 300_000) p0.operacion = 'venta'
+      }
+      const anuncio = lead?.ad_set ? limpiarCampania(String(lead.ad_set)) : campania ? limpiarCampania(campania) : null
+      const zonaR = respuestas.find(([k]) => /zona|colonia|ubicaci/i.test(k))?.[1]
+      const presR = respuestas.find(([k]) => /presupuesto|precio|cu[aá]nto/i.test(k))?.[1]
+      const vi = [zonaR && `buscas en ${zonaR}`, presR && `con un presupuesto de ${presR}`].filter(Boolean).join(' ')
+      const saludo = `¡Hola${nombreCliente ? ` ${nombreCliente}` : ''}! 👋 Te escribimos del equipo de Valera Real Estate. Vimos que te interesó ${anuncio ? `nuestro anuncio de ${anuncio}` : 'uno de nuestros anuncios'}${vi ? ` y que ${vi}` : ''}. ¿Te compartimos algunas opciones que tenemos disponibles?`
+      return json({ mensajes: [saludo], perfil: p0, propiedades: [], accion: 'seguir', cita: null, plantilla: true, asesor, campania, respuestas, cliente: cliente ? { id: cliente.id, nombre: cliente.nombre } : null })
+    }
+    if (!mensaje) return json({ error: 'Falta el mensaje del cliente.' }, 400)
+
+    // 1) Perfil
+    perfil = await extraer(perfil, historial, mensaje)
+    // 2) Inventario real
+    const props = await buscar(db, perfil)
+    // 3) Respuesta
+    const conversacion = [...historial, { rol: 'cliente', texto: mensaje } as Msg]
+      .map(m => `${m.rol === 'bot' ? 'Valera' : 'Cliente'}: ${m.texto}${m.props?.length ? `\n[Fotos enviadas en ese mensaje, en orden: ${m.props.map((c, i) => `${i + 1}) ${c}`).join(', ')}]` : ''}`).join('\n')
+    const r = await pedirJson(
+      elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
+        : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
+      promptRespuesta({ asesor, campania, perfil, props, nombreCliente, respuestas }),
+      `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
+      700, 9000,
+    )
+
+    let texto = String(r?.data?.mensaje ?? '').trim()
+    let accion = ['seguir', 'cita', 'pasar_asesor', 'no_interesa'].includes(r?.data?.accion) ? r!.data.accion : 'seguir'
+    const codigos: string[] = Array.isArray(r?.data?.mostrar) ? r!.data.mostrar.map(String) : []
+    const mostrar = props.filter(p => codigos.includes(p.codigo))
+
+    // Cita: solo si la fecha es una del calendario y la hora está en horario.
+    let cita: { fecha: string; hora: string; texto: string } | null = null
+    const c = r?.data?.cita
+    if (accion === 'cita' && c && /^\d{4}-\d{2}-\d{2}$/.test(c.fecha) && /^\d{1,2}:\d{2}$/.test(c.hora)) {
+      const hh = Number(c.hora.split(':')[0])
+      const dentro = c.fecha >= iso(hoyMx()) && hh >= 9 && hh <= 19
+      if (dentro) cita = { fecha: c.fecha, hora: c.hora.padStart(5, '0'), texto: fechaLegible(c.fecha, c.hora) }
+    }
+    if (accion === 'cita' && !cita) accion = 'seguir'
+
+    // Respaldo: la IA no contestó. El cliente nunca se queda sin respuesta.
+    if (!texto) {
+      texto = faltante(perfil)
+        ?? (props.length ? `Te comparto algunas opciones que te pueden gustar. ¿Te gustaría visitarlas con ${asesor}?` : `Déjame revisarlo con ${asesor} y te escribe en un momento.`)
+      if (!faltante(perfil) && props.length) mostrar.push(...props.slice(0, 2))
+    }
+
+    return json({
+      mensajes: [texto], perfil, propiedades: mostrar, accion, cita,
+      encontradas: props.length, modelo: r?.modelo ?? 'respaldo', asesor, campania,
+      cliente: cliente ? { id: cliente.id, nombre: cliente.nombre } : null,
+    })
+  } catch (e) {
+    console.error('[bot-campania]', e)
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500)
+  }
+})
