@@ -21,6 +21,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
+import { enviarWA, PLANTILLA_PRIMER_CONTACTO, textoPrimerContacto } from '../_shared/twilio.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -218,6 +219,7 @@ REGLAS FIRMES:
 - Si pide hablar con una persona, está molesto, o pregunta algo que no puedes resolver: accion "pasar_asesor".
 - Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace ${asesor} en persona.
 - Si no le interesa o pide que no le escriban: despídete amable y accion "no_interesa".
+- "BAJA" o "Ahora no": despídete amable (sin insistir) y accion "no_interesa". "Sí, mándalas": mándale opciones del INVENTARIO. "Otra zona": pregúntale qué zona le interesa.
 
 ${respuestas.length ? `LO QUE CONTESTÓ EN EL FORMULARIO DEL ANUNCIO (no se lo vuelvas a preguntar):\n${respuestas.map(([k, v]) => `- ${k} ${v}`).join('\n')}\n\n` : ''}LO QUE YA SABEMOS: ${conocido}
 
@@ -262,6 +264,11 @@ serve(async (req) => {
         return json({ conversacion: { ...conv, respuestas: resp } })
       }
       if (conv.estado === 'asignado') return json({ mensajes: [], estado: 'asignado', aviso: 'Este lead ya está en el CRM de un asesor: el bot ya no le contesta.' })
+      // Una plática REAL (por WhatsApp) solo la mueve el WhatsApp del cliente
+      // (función whatsapp-entrada), nunca alguien escribiendo en el simulador.
+      if (conv.simulacion === false && body.mensaje && !quien.servidor) {
+        return json({ error: 'Esta plática es por WhatsApp de verdad: aquí solo se puede ver.' }, 400)
+      }
     }
 
     const telefono = tel10(String(conv?.telefono ?? body.telefono ?? ''))
@@ -322,6 +329,22 @@ serve(async (req) => {
       const zonaR = respuestas.find(([k]) => /zona|colonia|ubicaci/i.test(k))?.[1]
       const presR = respuestas.find(([k]) => /presupuesto|precio|cu[aá]nto/i.test(k))?.[1]
       const vi = [zonaR && `buscas en ${zonaR}`, presR && `con un presupuesto de ${presR}`].filter(Boolean).join(' ')
+      // Contacto REAL: plantilla aprobada por Meta al WhatsApp del lead.
+      if (conv && body.real) {
+        if (conv.mensajes?.length && conv.simulacion === false) return json({ error: 'El bot ya le escribió por WhatsApp.' }, 400)
+        const zonaCorta = (zonaR ?? '').replace(/\s*\(.*\)\s*$/, '').trim() || 'Querétaro'
+        const zonaTxt = zonaR ?? 'Querétaro'
+        const nom = nombreCliente ?? 'hola'
+        const env = await enviarWA(telefono, { plantilla: PLANTILLA_PRIMER_CONTACTO, variables: { '1': nom, '2': zonaTxt.length > 60 ? zonaCorta : zonaTxt } })
+        if (!env.ok) return json({ error: `No se pudo mandar el WhatsApp: ${env.error}` }, 502)
+        const texto0 = textoPrimerContacto(nom, zonaTxt.length > 60 ? zonaCorta : zonaTxt)
+        await db.from('bot_conversaciones').update({
+          mensajes: [{ rol: 'bot', texto: texto0, sid: env.sid }], perfil: p0, simulacion: false,
+          estado: 'conversando', updated_at: new Date().toISOString(),
+        }).eq('id', conv.id)
+        await db.from('leads_campania').update({ whatsapp_enviado: true, whatsapp_sid: env.sid, whatsapp_enviado_at: new Date().toISOString() }).eq('id', conv.lead_id)
+        return json({ mensajes: [texto0], perfil: p0, propiedades: [], estado: 'conversando', real: true, respuestas })
+      }
       const saludo = `¡Hola${nombreCliente ? ` ${nombreCliente}` : ''}! 👋 Te escribimos del equipo de Valera Real Estate. Vimos que te interesó ${anuncio ? `nuestro anuncio de ${anuncio}` : 'uno de nuestros anuncios'}${vi ? ` y que ${vi}` : ''}. ¿Te compartimos algunas opciones que tenemos disponibles?`
       if (conv) {
         await db.from('bot_conversaciones').update({
@@ -385,6 +408,18 @@ serve(async (req) => {
         perfil, estado, motivo_listo: motivo, cita: cita ?? conv.cita ?? null,
         listo_at: estado === 'listo' ? conv.listo_at ?? ahora : conv.listo_at, updated_at: ahora,
       }).eq('id', conv.id)
+      // Plática real: la respuesta sale por WhatsApp (texto y una foto por
+      // propiedad, con su código y precio).
+      if (conv.simulacion === false) {
+        const env = await enviarWA(telefono, { texto })
+        if (!env.ok) console.warn('[bot-campania] enviar', env.error)
+        for (const pr of mostrar) {
+          if (!pr.foto) continue
+          const pie = `${pr.codigo} · ${pr.titulo}\n${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} rec` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}`
+          const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto })
+          if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
+        }
+      }
       // Asesor automático de la campaña: se le manda en cuanto está listo.
       if (estado === 'listo' && conv.campanias?.bot_asesor_auto) {
         const { error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: conv.campanias.bot_asesor_auto })

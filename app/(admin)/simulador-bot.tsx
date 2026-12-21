@@ -53,12 +53,18 @@ export default function SimuladorBot() {
   const { conv } = useLocalSearchParams<{ conv?: string }>()
   const [lead, setLead] = useState({ nombre: LEAD_EJEMPLO.nombre, telefono: LEAD_EJEMPLO.telefono, campania: LEAD_EJEMPLO.campania, ad: LEAD_EJEMPLO.ad })
 
+  const [real, setReal] = useState(false)
+  const realRef = useRef(false)
   useEffect(() => {
     if (!conv) return
-    setCargando(true)
+    let vivo = true
+    const leer = (primera: boolean) => {
+    if (!primera && !realRef.current) return   // solo las reales se refrescan
+    if (primera) setCargando(true)
     supabase.functions.invoke('bot-campania', { body: { conversacion_id: conv, cargar: true } }).then(({ data }) => {
       const v = data?.conversacion
-      if (v) {
+      if (v && vivo) {
+        setReal(v.simulacion === false); realRef.current = v.simulacion === false
         setLead({ nombre: v.nombre ?? 'Lead', telefono: v.telefono ?? '', campania: v.campanias?.nombre ?? '', ad: v.leads_campania?.ad ?? '' })
         setInfo({ respuestas: v.respuestas })
         setPerfil(v.perfil ?? {})
@@ -67,9 +73,15 @@ export default function SimuladorBot() {
         if (v.estado === 'asignado') setEstado('Ya está en el CRM de un asesor: el bot ya no contesta')
         else if (v.estado === 'listo') setEstado('✅ Listo para asignar a un asesor')
         else if (v.estado === 'no_interesa') setEstado('No le interesa')
+        if (!primera) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80)
       }
-      setCargando(false)
+      if (primera) setCargando(false)
     })
+    }
+    leer(true)
+    // Plática real por WhatsApp: se ve en vivo.
+    const t = setInterval(() => leer(false), 5000)
+    return () => { vivo = false; clearInterval(t) }
   }, [conv])
 
   async function llamar(body: Record<string, unknown>) {
@@ -136,7 +148,7 @@ export default function SimuladorBot() {
           <Text style={s.headerTitle}>🤖 Simulador del bot</Text>
           <Text style={s.headerSub}>{conv ? 'Lead real · la plática se guarda · aún no sale por WhatsApp' : 'Tú eres el cliente · no se envía nada por WhatsApp'}</Text>
         </View>
-        {(!conv || !chat.length) && (
+        {(!conv || (!chat.length && !real)) && (
           <TouchableOpacity style={s.btnHead} onPress={iniciar} disabled={cargando}>
             <Text style={s.btnHeadTxt}>{chat.length ? '↺ Reiniciar' : conv ? '🤖 Contactar' : '▶ Empezar'}</Text>
           </TouchableOpacity>
@@ -193,6 +205,11 @@ export default function SimuladorBot() {
         </View>
       )}
 
+      {real ? (
+        <View style={[s.barra, { backgroundColor: c.card, borderColor: c.border }]}>
+          <Text style={{ color: c.textMute, fontSize: 12, flex: 1, textAlign: 'center' }}>📲 Plática real por WhatsApp · se actualiza sola · aquí solo se ve</Text>
+        </View>
+      ) : (
       <View style={[s.barra, { backgroundColor: c.card, borderColor: c.border }]}>
         <TextInput
           style={[s.input, { color: c.text, borderColor: c.border }]}
@@ -206,6 +223,7 @@ export default function SimuladorBot() {
           <Text style={{ color: '#fff', fontWeight: '800' }}>➤</Text>
         </TouchableOpacity>
       </View>
+      )}
     </KeyboardAvoidingView>
   )
 }

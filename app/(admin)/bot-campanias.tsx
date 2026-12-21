@@ -10,7 +10,7 @@
 // llega solo, en cuanto pasa.
 import { useCallback, useMemo, useState } from 'react'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Modal, Switch, Alert, Platform } from 'react-native'
-import { router, useFocusEffect } from 'expo-router'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 
@@ -39,7 +39,11 @@ const dinero = (n: unknown) => Number(n) > 0 ? `$${Number(n).toLocaleString('es-
 export default function BotCampanias() {
   const c = useColors()
   const [camps, setCamps] = useState<Camp[]>([])
-  const [sel, setSel] = useState<string | null>(null)
+  const { camp: campParam } = useLocalSearchParams<{ camp?: string }>()
+  const [sel, setSel] = useState<string | null>(campParam ?? null)
+  // Conteos por campaña para la lista de campañas (cada una con SUS listas).
+  const [conteos, setConteos] = useState<Record<string, Record<string, number>>>({})
+  const [contactar, setContactar] = useState<Conv | null>(null)
   const [convs, setConvs] = useState<Conv[]>([])
   const [asesores, setAsesores] = useState<Asesor[]>([])
   const [tab, setTab] = useState<'bot' | 'listos' | 'historial'>('bot')
@@ -59,8 +63,16 @@ export default function BotCampanias() {
     setCamps(lista)
     setAsesores(((ps ?? []) as any[]).filter(p => p.nombre?.trim()).map(p => ({ id: p.id, nombre: p.nombre })))
     const bot = lista.filter(x => x.modo_bot)
-    const actual = sel && bot.some(b => b.id === sel) ? sel : bot[0]?.id ?? null
-    setSel(actual)
+    const actual = sel && bot.some(b => b.id === sel) ? sel : null
+    if (sel && !actual) setSel(null)
+    if (bot.length) {
+      const { data: todos } = await supabase.from('bot_conversaciones').select('campania_id, estado').in('campania_id', bot.map(b => b.id))
+      const k: Record<string, Record<string, number>> = {}
+      for (const x of (todos ?? []) as { campania_id: string; estado: string }[]) {
+        k[x.campania_id] ??= {}; k[x.campania_id][x.estado] = (k[x.campania_id][x.estado] ?? 0) + 1
+      }
+      setConteos(k)
+    }
     if (actual) {
       const { data } = await supabase.from('bot_conversaciones')
         .select('id, nombre, telefono, estado, motivo_listo, perfil, cita, mensajes, asignado_a, cliente_id, updated_at, listo_at')
@@ -111,12 +123,12 @@ export default function BotCampanias() {
   return (
     <View style={[s.page, { backgroundColor: c.bg }]}>
       <View style={s.header}>
-        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(admin)/leads-campanias')}>
+        <TouchableOpacity onPress={() => sel ? (setSel(null), setTab('bot'), setElegidos(new Set())) : router.canGoBack() ? router.back() : router.replace('/(admin)/leads-campanias')}>
           <Text style={{ color: '#fff', fontSize: 20 }}>←</Text>
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={s.headerTitle}>🤖 Bot de campañas</Text>
-          <Text style={s.headerSub}>El bot platica primero; los listos van al CRM del asesor</Text>
+          <Text style={s.headerTitle} numberOfLines={1}>🤖 {camp ? camp.nombre : 'Bot de campañas'}</Text>
+          <Text style={s.headerSub}>{camp ? 'Sus leads con el bot, sus listos y su historial' : 'Cada campaña con sus propias listas'}</Text>
         </View>
         <TouchableOpacity style={s.btnHead} onPress={() => router.push('/(admin)/simulador-bot')}>
           <Text style={s.btnHeadTxt}>🧪</Text>
@@ -128,18 +140,34 @@ export default function BotCampanias() {
 
       {cargando ? <ActivityIndicator color={TEAL} style={{ marginTop: 40 }} /> : (
         <>
-          {/* Campañas en modo bot */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.chips}>
-            {camps.filter(x => x.modo_bot).map(x => (
-              <TouchableOpacity key={x.id} onPress={() => { setSel(x.id); setElegidos(new Set()); setCargando(true); setTimeout(cargar, 0) }}
-                style={[s.chip, { backgroundColor: sel === x.id ? TEAL : c.card, borderColor: sel === x.id ? TEAL : c.border }]}>
-                <Text style={{ color: sel === x.id ? '#fff' : c.text, fontWeight: '700', fontSize: 12 }} numberOfLines={1}>{x.nombre}</Text>
-              </TouchableOpacity>
-            ))}
-            {!camps.some(x => x.modo_bot) && (
-              <Text style={{ color: c.textMute, padding: 8 }}>Ninguna campaña está en modo bot. Actívalo en ⚙️.</Text>
-            )}
-          </ScrollView>
+          {/* Lista de campañas en modo bot: cada una abre SUS listas */}
+          {!sel && (
+            <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
+              {!camps.some(x => x.modo_bot) && (
+                <Text style={[s.vacio, { color: c.textMute }]}>Ninguna campaña está en modo bot. Actívalo en ⚙️.</Text>
+              )}
+              {camps.filter(x => x.modo_bot).map(x => {
+                const k = conteos[x.id] ?? {}
+                const n = (e: string) => k[e] ?? 0
+                return (
+                  <TouchableOpacity key={x.id} style={[s.card, { backgroundColor: c.card, borderColor: c.border }]}
+                    onPress={() => { setSel(x.id); setTab(n('listo') ? 'listos' : 'bot'); setElegidos(new Set()); setCargando(true) }}>
+                    <Text style={[s.nombre, { color: c.text }]}>{x.nombre}</Text>
+                    <View style={[s.fila, { gap: 6, marginTop: 4 }]}>
+                      {[['🤖 Con el bot', n('pendiente') + n('conversando'), '#0284c7'], ['✅ Listos', n('listo'), '#16a34a'], ['👤 En CRM', n('asignado'), '#7c3aed'], ['✖ No interesa', n('no_interesa'), '#dc2626']].map(([t2, v, col]) => (
+                        <View key={String(t2)} style={[s.badge, { backgroundColor: String(col) + '22' }]}>
+                          <Text style={{ color: String(col), fontSize: 11, fontWeight: '800' }}>{t2}: {v}</Text>
+                        </View>
+                      ))}
+                    </View>
+                    <Text style={{ color: c.textMute, fontSize: 12, marginTop: 4 }}>
+                      {x.bot_asesor_auto ? `Listos van solos a 👤 ${nombreDe[x.bot_asesor_auto] ?? 'asesor'}` : 'Listos se asignan a mano'}  ›
+                    </Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </ScrollView>
+          )}
 
           {!!camp && (
             <>
@@ -193,7 +221,7 @@ export default function BotCampanias() {
                       {!!ultimo && <Text style={{ color: c.textMute, fontSize: 12 }} numberOfLines={2}>{ultimo.rol === 'bot' ? '🤖' : '💬'} {ultimo.texto}</Text>}
                       <View style={[s.fila, { gap: 8, marginTop: 4 }]}>
                         <TouchableOpacity style={[s.btn, { backgroundColor: v.estado === 'pendiente' ? '#188741' : TEAL }]}
-                          onPress={() => router.push(`/(admin)/simulador-bot?conv=${v.id}`)}>
+                          onPress={() => v.estado === 'pendiente' ? setContactar(v) : router.push(`/(admin)/simulador-bot?conv=${v.id}`)}>
                           <Text style={s.btnTxt}>{v.estado === 'pendiente' ? '🤖 Que el bot lo contacte' : `💬 Ver plática (${v.mensajes?.length ?? 0})`}</Text>
                         </TouchableOpacity>
                         {v.estado === 'listo' && (
@@ -243,6 +271,39 @@ export default function BotCampanias() {
               ))}
             </ScrollView>
             <TouchableOpacity onPress={() => setPicker(null)} style={{ marginTop: 10, alignSelf: 'flex-end' }}>
+              <Text style={{ color: c.textMute, fontWeight: '700' }}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Cómo lo contacta el bot */}
+      <Modal visible={!!contactar} transparent animationType="fade" onRequestClose={() => setContactar(null)}>
+        <View style={s.fondo}>
+          <View style={[s.modal, { backgroundColor: c.card }]}>
+            <Text style={[s.nombre, { color: c.text }]}>¿Cómo contacta el bot a {contactar?.nombre}?</Text>
+            <TouchableOpacity style={[s.btn, { backgroundColor: '#188741', marginTop: 12, paddingVertical: 12 }]} disabled={trabajando}
+              onPress={async () => {
+                if (!contactar) return
+                setTrabajando(true)
+                const { data, error } = await supabase.functions.invoke('bot-campania', { body: { conversacion_id: contactar.id, inicio: true, real: true } })
+                setTrabajando(false)
+                const err = data?.error ?? (error ? error.message : null)
+                if (err) return avisar('No se pudo mandar', err)
+                const id = contactar.id
+                setContactar(null)
+                router.push(`/(admin)/simulador-bot?conv=${id}`)
+              }}>
+              {trabajando ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>📲 Por WhatsApp de verdad</Text>}
+            </TouchableOpacity>
+            <Text style={{ color: c.textMute, fontSize: 11, marginTop: 4 }}>
+              Le llega la plantilla aprobada al {contactar?.telefono} y el bot contesta lo que responda.
+            </Text>
+            <TouchableOpacity style={[s.btn, { backgroundColor: TEAL, marginTop: 12, paddingVertical: 12 }]}
+              onPress={() => { const id = contactar?.id; setContactar(null); router.push(`/(admin)/simulador-bot?conv=${id}`) }}>
+              <Text style={s.btnTxt}>🧪 Simular aquí (no le llega nada)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setContactar(null)} style={{ marginTop: 12, alignSelf: 'flex-end' }}>
               <Text style={{ color: c.textMute, fontWeight: '700' }}>Cancelar</Text>
             </TouchableOpacity>
           </View>
