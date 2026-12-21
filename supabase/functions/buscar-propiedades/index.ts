@@ -137,6 +137,63 @@ async function resolverAsesorDueno(supabase: any, telefonoCliente: string): Prom
   }
 }
 
+type Propiedad = { codigo: string; titulo: string; precio: number | null; recamaras: number | null; banos: number | null }
+
+const BASE_URL = 'https://valeraapp.valerarealestate.com/ficha'
+const MAX_ALTERNATIVAS = 3
+
+function armarFicha(p: Propiedad, asesorWhatsapp: string | null): string {
+  const url = asesorWhatsapp
+    ? `${BASE_URL}/${p.codigo}?t=${encodeURIComponent(asesorWhatsapp)}`
+    : `${BASE_URL}/${p.codigo}`
+  const precio = p.precio != null ? `💰 $${formatearPrecio(p.precio)} MXN` : '💰 Precio a consultar'
+  const detalle = [
+    p.recamaras != null ? `${p.recamaras} rec.` : null,
+    p.banos != null     ? `${p.banos} baños`    : null,
+  ].filter(Boolean).join(' · ')
+  return `🏠 ${p.titulo}\n${precio}\n${detalle}\n🔗 ${url}`
+}
+
+// "departamento" → "departamentos", "local" → "locales"
+function tipoEnPlural(tipo: string): string {
+  const t = tipo.trim().toLowerCase().replace(/_/g, ' ')
+  if (/s$/.test(t)) return t
+  return /[aeiouáéó]$/.test(t) ? `${t}s` : `${t}es`
+}
+
+// Sin resultados exactos: lo más cercano en la MISMA colonia y la MISMA
+// operación, sin filtrar tipo ni precio. Primero las del tipo pedido y, dentro
+// de cada grupo, de menor a mayor precio. Sin colonia o sin operación no se
+// busca (sin operación se mezclarían venta y renta).
+async function buscarAlternativas(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  criterios: { tipo?: string; operacion?: string; colonia?: string },
+): Promise<Propiedad[]> {
+  const colonia = criterios.colonia?.trim()
+  const operacion = criterios.operacion?.trim()
+  if (!colonia || !operacion) return []
+
+  // La RPC ya filtra estado = disponible y es_inventario = false, y da máximo 3.
+  const buscar = async (tipo: string | null): Promise<Propiedad[]> => {
+    const { data, error } = await supabase.rpc('buscar_propiedades_chatbot', {
+      p_colonia: colonia, p_tipo: tipo, p_operacion: operacion,
+      p_precio_min: null, p_precio_max: null, p_orden_asc: true,
+    })
+    if (error) {
+      console.error('[buscar-propiedades] error buscando alternativas:', error)
+      return []
+    }
+    return data ?? []
+  }
+
+  const delTipo = criterios.tipo ? await buscar(criterios.tipo) : []
+  if (delTipo.length >= MAX_ALTERNATIVAS) return delTipo.slice(0, MAX_ALTERNATIVAS)
+  const vistas = new Set(delTipo.map((p) => p.codigo))
+  const resto = (await buscar(null)).filter((p) => !vistas.has(p.codigo))
+  return [...delTipo, ...resto].slice(0, MAX_ALTERNATIVAS)
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -270,28 +327,29 @@ serve(async (req) => {
     }
 
     // 6. Armar mensaje final
-    const BASE_URL = 'https://valeraapp.valerarealestate.com/ficha'
+    const exactas: Propiedad[] = props ?? []
+    const alternativas = exactas.length === 0 ? await buscarAlternativas(supabase, criterios) : []
     let mensajeFinal: string
 
-    if (!props || props.length === 0) {
-      // Sin resultados: avisar al cliente que un asesor lo contactará.
+    if (alternativas.length > 0) {
+      // Sin el intro de Gemini: promete opciones exactas y estas no lo son.
+      const que = criterios.tipo ? tipoEnPlural(criterios.tipo) : 'propiedades'
+      const conPrecio = criterios.precio_min != null || criterios.precio_max != null
+      mensajeFinal = [
+        `No tengo ${que} en ${criterios.colonia!.trim()} ${conPrecio ? 'dentro de ese presupuesto' : 'por ahora'}, ` +
+          'pero esto es lo más cercano que hay en la zona:',
+        ...alternativas.map((p) => armarFicha(p, asesorWhatsapp)),
+        '¿Te interesa alguna o prefieres que busquemos en otra zona?',
+      ].join('\n\n')
+    } else if (exactas.length === 0) {
+      // Sin resultados ni alternativas: avisar al cliente que un asesor lo contactará.
       // Make usará `criterios` (devuelto abajo) para armar el aviso al asesor por email.
       mensajeFinal =
         'Por ahora no tengo propiedades en el inventario que coincidan exactamente con esos criterios 🙏. ' +
         'Le voy a pedir a uno de nuestros asesores que haga una búsqueda personalizada para ti — en breve ' +
         'se pondrá en contacto contigo. ¿Hay algún horario en el que prefieras que te contacten?'
     } else {
-      const fichas = props.map((p) => {
-        const url = asesorWhatsapp
-          ? `${BASE_URL}/${p.codigo}?t=${encodeURIComponent(asesorWhatsapp)}`
-          : `${BASE_URL}/${p.codigo}`
-        const precio = p.precio != null ? `💰 $${formatearPrecio(p.precio)} MXN` : '💰 Precio a consultar'
-        const detalle = [
-          p.recamaras != null ? `${p.recamaras} rec.` : null,
-          p.banos != null     ? `${p.banos} baños`    : null,
-        ].filter(Boolean).join(' · ')
-        return `🏠 ${p.titulo}\n${precio}\n${detalle}\n🔗 ${url}`
-      })
+      const fichas = exactas.map((p) => armarFicha(p, asesorWhatsapp))
       // Si hay [ENVIAR_CONTACTO], el bloque de contacto va AL FINAL, después
       // de las fichas (construirMensajeConContacto lo pega después de `base`).
       mensajeFinal = intro + '\n\n' + fichas.join('\n\n')
@@ -300,9 +358,10 @@ serve(async (req) => {
     const { mensaje: mensajeConContacto, contactoIncluido } = construirMensajeConContacto(mensajeFinal, tieneEnviarContacto, duenoResuelto)
 
     // Siempre devolver criterios para que Make pueda armar el aviso al asesor
-    // cuando cantidad === 0 (filtro: buscado=true AND cantidad=0 AND Sheets(12) devolvió fila).
+    // (filtro: buscado=true AND cantidad=0 AND alternativas=0 AND Sheets(12) devolvió fila).
+    // `cantidad` cuenta SOLO las exactas; con alternativas > 0 no se avisa al asesor.
     return json({
-      buscado: true, cantidad: props?.length ?? 0, mensaje: mensajeConContacto,
+      buscado: true, cantidad: exactas.length, alternativas: alternativas.length, mensaje: mensajeConContacto,
       contacto, asesor_whatsapp: asesorWhatsapp, criterios, contacto_incluido: contactoIncluido,
     })
   } catch (err) {
