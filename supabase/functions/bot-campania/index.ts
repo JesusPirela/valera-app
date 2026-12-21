@@ -124,7 +124,11 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string): Promi
   if (typeof d.pago === 'string' && d.pago) out.pago = d.pago
   const rec = Number(d.recamaras)
   if (rec > 0 && rec < 20) out.recamaras = rec
-  if (typeof d.tipo === 'string' && d.tipo) out.tipo = d.tipo
+  // El tipo lo manda lo que diga el cliente ("¿y departamentos?"), no el modelo.
+  const tipoDicho = /\bdepa(s|rtamentos?)?\b/.test(m) ? 'departamento' : /\bcasas?\b/.test(m) ? 'casa'
+    : /\bterrenos?\b/.test(m) ? 'terreno' : /\blocal(es)?\b/.test(m) ? 'local' : /\boficinas?\b/.test(m) ? 'oficina' : null
+  if (tipoDicho) out.tipo = tipoDicho
+  else if (typeof d.tipo === 'string' && d.tipo && nuevo('tipo')) out.tipo = d.tipo
   if (typeof d.cuando === 'string' && d.cuando) out.cuando = d.cuando
   return out
 }
@@ -324,6 +328,8 @@ serve(async (req) => {
         const tope = maxMonto(respuestas.filter(([k]) => /presupuesto|precio|cu[aá]nto/i.test(k)).map(([, v]) => v).join(' '))
         if (tope) p0.presupuesto = tope
         if (!p0.operacion && (p0.presupuesto ?? 0) > 300_000) p0.operacion = 'venta'
+        // "nuevo hogar" no dice si es casa o depa: que no limite la búsqueda.
+        if (!/\b(casa|depa|departamento|terreno|local|oficina)/i.test(respuestas.map(([, v]) => v).join(' '))) delete p0.tipo
       }
       const anuncio = lead?.ad_set ? limpiarCampania(String(lead.ad_set)) : campania ? limpiarCampania(campania) : null
       const zonaR = respuestas.find(([k]) => /zona|colonia|ubicaci/i.test(k))?.[1]
