@@ -1,12 +1,12 @@
 // Simulador del bot de campañas: platicas como si fueras el cliente y ves
 // qué le contestaría el bot (función bot-campania). No le escribe a nadie,
 // no guarda nada y no crea citas: solo muestra lo que PASARÍA.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, ActivityIndicator,
   Image, KeyboardAvoidingView, Platform,
 } from 'react-native'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 
@@ -48,10 +48,33 @@ export default function SimuladorBot() {
   const [cita, setCita] = useState<string | null>(null)
   const [estado, setEstado] = useState<string | null>(null)
   const scroll = useRef<ScrollView>(null)
+  // Con ?conv= es un lead real de una campaña en modo bot: la plática se
+  // guarda. Sin él, es el lead de ejemplo y no se guarda nada.
+  const { conv } = useLocalSearchParams<{ conv?: string }>()
+  const [lead, setLead] = useState({ nombre: LEAD_EJEMPLO.nombre, telefono: LEAD_EJEMPLO.telefono, campania: LEAD_EJEMPLO.campania, ad: LEAD_EJEMPLO.ad })
+
+  useEffect(() => {
+    if (!conv) return
+    setCargando(true)
+    supabase.functions.invoke('bot-campania', { body: { conversacion_id: conv, cargar: true } }).then(({ data }) => {
+      const v = data?.conversacion
+      if (v) {
+        setLead({ nombre: v.nombre ?? 'Lead', telefono: v.telefono ?? '', campania: v.campanias?.nombre ?? '', ad: v.leads_campania?.ad ?? '' })
+        setInfo({ respuestas: v.respuestas })
+        setPerfil(v.perfil ?? {})
+        setChat((v.mensajes ?? []).map((m: any) => ({ rol: m.rol, texto: m.texto, nota: m.props?.length ? `📷 ${m.props.join(', ')}` : undefined })))
+        if (v.cita?.texto) setCita(v.cita.texto)
+        if (v.estado === 'asignado') setEstado('Ya está en el CRM de un asesor: el bot ya no contesta')
+        else if (v.estado === 'listo') setEstado('✅ Listo para asignar a un asesor')
+        else if (v.estado === 'no_interesa') setEstado('No le interesa')
+      }
+      setCargando(false)
+    })
+  }, [conv])
 
   async function llamar(body: Record<string, unknown>) {
     const { data, error } = await supabase.functions.invoke('bot-campania', {
-      body: { telefono: '4428679083', lead: LEAD_EJEMPLO, modelo, ...body },
+      body: conv ? { conversacion_id: conv, modelo, ...body } : { telefono: '4428679083', lead: LEAD_EJEMPLO, modelo, ...body },
     })
     if (error || data?.error) throw new Error(data?.error ?? error?.message ?? 'Error')
     return data
@@ -85,9 +108,12 @@ export default function SimuladorBot() {
       })
       setPerfil(d.perfil ?? {})
       const nota = [d.modelo, d.encontradas != null ? `${d.encontradas} propiedades encontradas` : null].filter(Boolean).join(' · ')
+      if (d.aviso) { setEstado(d.aviso); setChat(antes); return }
       setChat(prev => [...prev, { rol: 'bot', texto: d.mensajes[0], props: d.propiedades, nota }])
       if (d.cita) setCita(d.cita.texto)
-      if (d.accion === 'pasar_asesor') setEstado(`Se le pasaría a ${d.asesor} (el bot se calla)`)
+      if (d.estado === 'asignado') setEstado(`✅ Listo y enviado al CRM de ${d.asignadoA}`)
+      else if (d.estado === 'listo') setEstado(`✅ Listo (${d.motivo === 'cita' ? 'con cita propuesta' : d.motivo === 'pidio_asesor' ? 'pidió asesor' : 'perfilado'}): ya aparece en "Listos" para asignarlo`)
+      else if (d.accion === 'pasar_asesor') setEstado(`Se le pasaría a ${d.asesor} (el bot se calla)`)
       else if (d.accion === 'no_interesa') setEstado('Se marcaría como "no le interesa"')
     } catch (e) {
       setChat(prev => [...prev, { rol: 'bot', texto: `⚠️ ${e instanceof Error ? e.message : e}` }])
@@ -108,17 +134,19 @@ export default function SimuladorBot() {
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={s.headerTitle}>🤖 Simulador del bot</Text>
-          <Text style={s.headerSub}>Tú eres el cliente · no se envía nada por WhatsApp</Text>
+          <Text style={s.headerSub}>{conv ? 'Lead real · la plática se guarda · aún no sale por WhatsApp' : 'Tú eres el cliente · no se envía nada por WhatsApp'}</Text>
         </View>
-        <TouchableOpacity style={s.btnHead} onPress={iniciar} disabled={cargando}>
-          <Text style={s.btnHeadTxt}>{chat.length ? '↺ Reiniciar' : '▶ Empezar'}</Text>
-        </TouchableOpacity>
+        {(!conv || !chat.length) && (
+          <TouchableOpacity style={s.btnHead} onPress={iniciar} disabled={cargando}>
+            <Text style={s.btnHeadTxt}>{chat.length ? '↺ Reiniciar' : conv ? '🤖 Contactar' : '▶ Empezar'}</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* El lead tal como llega de Facebook */}
       <View style={[s.lead, { backgroundColor: c.card, borderColor: c.border }]}>
-        <Text style={[s.leadTit, { color: c.text }]}>📥 Lead: {LEAD_EJEMPLO.nombre} · 442 867 9083</Text>
-        <Text style={[s.leadTxt, { color: c.textMute }]}>{LEAD_EJEMPLO.campania} · {LEAD_EJEMPLO.ad}</Text>
+        <Text style={[s.leadTit, { color: c.text }]}>📥 Lead: {lead.nombre} · {lead.telefono}</Text>
+        <Text style={[s.leadTxt, { color: c.textMute }]}>{lead.campania}{lead.ad ? ` · ${lead.ad}` : ''}</Text>
         {(info.respuestas ?? []).map(([k, v]) => (
           <Text key={k} style={[s.leadTxt, { color: c.textMute }]}>• {k} <Text style={{ color: c.text }}>{v}</Text></Text>
         ))}
@@ -135,7 +163,7 @@ export default function SimuladorBot() {
 
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 8 }}>
         {!chat.length && !cargando && (
-          <Text style={[s.vacio, { color: c.textMute }]}>Toca "▶ Empezar" para que el bot le escriba primero a Jesus, como pasaría al llegar el lead.</Text>
+          <Text style={[s.vacio, { color: c.textMute }]}>{conv ? 'Toca "🤖 Contactar" para que el bot le escriba primero, como pasaría al llegar el lead.' : 'Toca "▶ Empezar" para que el bot le escriba primero a Jesus, como pasaría al llegar el lead.'}</Text>
         )}
         {chat.map((b, i) => (
           <View key={i} style={{ alignItems: b.rol === 'cliente' ? 'flex-end' : 'flex-start' }}>
@@ -169,7 +197,7 @@ export default function SimuladorBot() {
         <TextInput
           style={[s.input, { color: c.text, borderColor: c.border }]}
           value={texto} onChangeText={setTexto}
-          placeholder={chat.length ? 'Escribe como si fueras Jesus…' : 'Primero toca ▶ Empezar'}
+          placeholder={chat.length ? `Escribe como si fueras ${lead.nombre.split(' ')[0]}…` : 'Primero el bot le escribe'}
           placeholderTextColor={c.textMute}
           editable={!!chat.length}
           onSubmitEditing={enviar} blurOnSubmit={false} returnKeyType="send"

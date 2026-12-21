@@ -57,7 +57,7 @@ serve(async (req) => {
       if (notifs.length) await db.from('notificaciones').insert(notifs)
     }
     // Mapa meta_id → {id, asignado_a}
-    const { data: camps } = await db.from('campanias').select('id, meta_id, nombre, asignado_a')
+    const { data: camps } = await db.from('campanias').select('id, meta_id, nombre, asignado_a, modo_bot')
     const porMeta = new Map((camps ?? []).map((c: any) => [c.meta_id, c]))
 
     // ── 2) Leads: solo de campañas ACTIVE o ya asignadas ──────────
@@ -71,7 +71,7 @@ serve(async (req) => {
       const camp = porMeta.get(c.id)
       if (!camp) continue
       const activa = c.effective_status === 'ACTIVE'
-      if (!activa && !camp.asignado_a) {
+      if (!activa && !camp.asignado_a && !camp.modo_bot) {
         porCampania.push({ campania: c.name, estado: c.effective_status, objetivo: c.objective ?? '?', destinos: '-', anuncios: 0, vistos: 0, nuevos: 0, revisada: false })
         continue   // pausada y sin asignar → saltar
       }
@@ -92,6 +92,17 @@ serve(async (req) => {
       const nuevos = insertados ?? []
       nuevosTotal += nuevos.length
       porCampania[porCampania.length - 1].nuevos = nuevos.length
+
+      // Campaña en MODO BOT: los leads no van a ningún asesor todavía. Se
+      // quedan con el bot (bot_conversaciones) hasta que estén perfilados o
+      // con cita; ahí se asignan (a mano o al asesor automático).
+      if (camp.modo_bot && nuevos.length) {
+        await db.from('bot_conversaciones').upsert(nuevos.map((n: any) => ({
+          lead_id: n.id, campania_id: camp.id, nombre: (n.nombre || '').trim() || 'Lead Facebook', telefono: n.telefono || '',
+        })), { onConflict: 'lead_id', ignoreDuplicates: true })
+        await db.from('leads_campania').update({ estado: 'por_atender' }).in('id', nuevos.map((n: any) => n.id))
+        continue
+      }
 
       // Si la campaña está asignada, cada lead nuevo → cliente + notificación push.
       // (WhatsApp al prospectador queda pendiente; su número ya vive en profiles.telefono.)

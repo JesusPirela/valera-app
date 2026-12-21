@@ -162,7 +162,7 @@ export default function LeadsCampanias() {
           <Text style={s.headerTitle}>📢 Leads de campañas</Text>
           <Text style={s.headerSub}>Facebook · asigna una campaña a un asesor</Text>
         </View>
-        <TouchableOpacity style={s.syncBtn} onPress={() => router.push('/(admin)/simulador-bot')}>
+        <TouchableOpacity style={s.syncBtn} onPress={() => router.push('/(admin)/bot-campanias')}>
           <Text style={s.syncBtnTxt}>🤖</Text>
         </TouchableOpacity>
         <TouchableOpacity style={s.syncBtn} onPress={sincronizar} disabled={sincronizando}>

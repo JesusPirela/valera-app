@@ -209,6 +209,8 @@ ESTILO WHATSAPP:
 REGLAS FIRMES:
 - Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que ${asesor} se lo confirma.
 - No des asesoría legal, fiscal ni de crédito más allá de lo general.
+- No afirmes que una propiedad acepta Infonavit, Fovissste o algún crédito: eso no viene en los datos; di que ${asesor} lo confirma.
+- "cuando" del perfil es para cuándo necesita mudarse o comprar, no la fecha de la visita.
 - NUNCA confirmes una cita ni digas "te agendo", "quedó agendada" o "confirmada". Cuando el cliente acepte día y hora, di que le apartas ese horario y que ${asesor} se la confirma por este mismo WhatsApp.
 - Si el cliente da algo vago ("en la mañana", "el fin"), ofrece 2 horarios concretos y deja que elija; no elijas tú.
 - Cuando diga "la primera", "la segunda", etc., son las propiedades en el orden en que se le mandaron (ver [Fotos enviadas] en la conversación).
@@ -242,13 +244,32 @@ serve(async (req) => {
     const staff = quien.servidor || ['admin', 'supervisor', 'gerente'].includes(quien.role)
 
     const body = await req.json().catch(() => ({}))
-    const telefono = tel10(String(body.telefono ?? ''))
-    const historial: Msg[] = Array.isArray(body.historial) ? body.historial.slice(-30) : []
-    const mensaje = String(body.mensaje ?? '').trim()
-    let perfil: Perfil = body.perfil && typeof body.perfil === 'object' ? body.perfil : {}
-    if (telefono.length !== 10) return json({ error: 'Teléfono inválido (10 dígitos).' }, 400)
-
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+
+    // Conversación guardada (lead de una campaña en modo bot). Sin ella, el
+    // simulador libre: no se guarda nada.
+    // deno-lint-ignore no-explicit-any
+    let conv: any = null
+    if (typeof body.conversacion_id === 'string') {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const { data } = await db.from('bot_conversaciones')
+        .select('*, leads_campania(nombre, telefono, ad_set, ad, extra), campanias(nombre, bot_asesor_auto)')
+        .eq('id', body.conversacion_id).maybeSingle()
+      if (!data) return json({ error: 'No existe esa conversación.' }, 404)
+      conv = data
+      if (body.cargar) {
+        const resp = Object.entries((conv.leads_campania?.extra ?? {}) as Record<string, string>).map(([k, v]) => [bonito(k), bonito(String(v))])
+        return json({ conversacion: { ...conv, respuestas: resp } })
+      }
+      if (conv.estado === 'asignado') return json({ mensajes: [], estado: 'asignado', aviso: 'Este lead ya está en el CRM de un asesor: el bot ya no le contesta.' })
+    }
+
+    const telefono = tel10(String(conv?.telefono ?? body.telefono ?? ''))
+    const historial: Msg[] = conv ? (conv.mensajes ?? []).slice(-30)
+      : Array.isArray(body.historial) ? body.historial.slice(-30) : []
+    const mensaje = String(body.mensaje ?? '').trim()
+    let perfil: Perfil = conv ? (conv.perfil ?? {}) : body.perfil && typeof body.perfil === 'object' ? body.perfil : {}
+    if (telefono.length !== 10) return json({ error: 'Teléfono inválido (10 dígitos).' }, 400)
 
     // Cliente: el más reciente con ese teléfono. Solo el staff o su asesor
     // pueden simular con datos reales de un cliente.
@@ -256,13 +277,14 @@ serve(async (req) => {
       .select('id, nombre, telefono, responsable_id, tipo_operacion, zona_busqueda, presupuesto, tipo_credito, created_at')
       .is('eliminado_at', null).ilike('telefono', `%${telefono.slice(-7)}%`)
       .order('created_at', { ascending: false }).limit(20)
-    const cliente = (clientes ?? []).find(c => tel10(c.telefono) === telefono) ?? null
+    const cliente = conv ? null : (clientes ?? []).find(c => tel10(c.telefono) === telefono) ?? null
     if (cliente && !staff && cliente.responsable_id !== quien.id) return json({ error: 'Ese cliente no es tuyo.' }, 403)
 
-    const asesorId = cliente?.responsable_id ?? quien.id
+    // En modo bot todavía no hay asesor (salvo el automático de la campaña).
+    const asesorId = conv ? conv.campanias?.bot_asesor_auto ?? null : cliente?.responsable_id ?? quien.id
     const { data: asesorP } = asesorId
       ? await db.from('profiles').select('nombre').eq('id', asesorId).maybeSingle() : { data: null }
-    const asesor = String(asesorP?.nombre ?? 'tu asesor').replace(/^Asesor\s+/i, '')
+    const asesor = asesorP?.nombre ? String(asesorP.nombre).replace(/^Asesor\s+/i, '') : 'uno de nuestros asesores'
 
     let campania: string | null = null
     if (cliente) {
@@ -272,7 +294,9 @@ serve(async (req) => {
     }
     if (!campania && typeof body.campania === 'string') campania = body.campania
     // Lead tal como llega de Facebook (simulación): manda sobre lo de la base.
-    const lead = body.lead && typeof body.lead === 'object' ? body.lead : null
+    const lead = conv
+      ? { nombre: conv.nombre, campania: conv.campanias?.nombre, ad_set: conv.leads_campania?.ad_set, respuestas: conv.leads_campania?.extra ?? {} }
+      : body.lead && typeof body.lead === 'object' ? body.lead : null
     const respuestas: [string, string][] = lead?.respuestas && typeof lead.respuestas === 'object'
       ? Object.entries(lead.respuestas as Record<string, string>).map(([k, v]) => [bonito(k), bonito(String(v))])
       : []
@@ -299,7 +323,13 @@ serve(async (req) => {
       const presR = respuestas.find(([k]) => /presupuesto|precio|cu[aá]nto/i.test(k))?.[1]
       const vi = [zonaR && `buscas en ${zonaR}`, presR && `con un presupuesto de ${presR}`].filter(Boolean).join(' ')
       const saludo = `¡Hola${nombreCliente ? ` ${nombreCliente}` : ''}! 👋 Te escribimos del equipo de Valera Real Estate. Vimos que te interesó ${anuncio ? `nuestro anuncio de ${anuncio}` : 'uno de nuestros anuncios'}${vi ? ` y que ${vi}` : ''}. ¿Te compartimos algunas opciones que tenemos disponibles?`
-      return json({ mensajes: [saludo], perfil: p0, propiedades: [], accion: 'seguir', cita: null, plantilla: true, asesor, campania, respuestas, cliente: cliente ? { id: cliente.id, nombre: cliente.nombre } : null })
+      if (conv) {
+        await db.from('bot_conversaciones').update({
+          mensajes: [{ rol: 'bot', texto: saludo }], perfil: p0,
+          estado: conv.estado === 'pendiente' ? 'conversando' : conv.estado, updated_at: new Date().toISOString(),
+        }).eq('id', conv.id)
+      }
+      return json({ mensajes: [saludo], perfil: p0, propiedades: [], accion: 'seguir', cita: null, plantilla: true, asesor, campania, respuestas, estado: conv ? 'conversando' : null, cliente: cliente ? { id: cliente.id, nombre: cliente.nombre } : null })
     }
     if (!mensaje) return json({ error: 'Falta el mensaje del cliente.' }, 400)
 
@@ -340,7 +370,31 @@ serve(async (req) => {
       if (!faltante(perfil) && props.length) mostrar.push(...props.slice(0, 2))
     }
 
+    // Guardar y ver si ya está LISTO para un asesor.
+    let estado: string | null = null, motivo: string | null = null, asignadoA: string | null = null
+    if (conv) {
+      estado = conv.estado === 'pendiente' ? 'conversando' : conv.estado
+      motivo = conv.motivo_listo ?? null
+      if (accion === 'no_interesa') estado = 'no_interesa'
+      else if (accion === 'cita' && cita) { estado = 'listo'; motivo = 'cita' }
+      else if (accion === 'pasar_asesor') { estado = 'listo'; motivo = motivo ?? 'pidio_asesor' }
+      else if (!faltante(perfil) && estado === 'conversando') { estado = 'listo'; motivo = 'perfilado' }
+      const ahora = new Date().toISOString()
+      await db.from('bot_conversaciones').update({
+        mensajes: [...historial, { rol: 'cliente', texto: mensaje }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo) }],
+        perfil, estado, motivo_listo: motivo, cita: cita ?? conv.cita ?? null,
+        listo_at: estado === 'listo' ? conv.listo_at ?? ahora : conv.listo_at, updated_at: ahora,
+      }).eq('id', conv.id)
+      // Asesor automático de la campaña: se le manda en cuanto está listo.
+      if (estado === 'listo' && conv.campanias?.bot_asesor_auto) {
+        const { error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: conv.campanias.bot_asesor_auto })
+        if (error) console.warn('[bot-campania] asignar', error.message)
+        else { estado = 'asignado'; asignadoA = asesor }
+      }
+    }
+
     return json({
+      estado, motivo, asignadoA,
       mensajes: [texto], perfil, propiedades: mostrar, accion, cita,
       encontradas: props.length, modelo: r?.modelo ?? 'respaldo', asesor, campania,
       cliente: cliente ? { id: cliente.id, nombre: cliente.nombre } : null,
