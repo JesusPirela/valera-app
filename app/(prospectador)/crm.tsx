@@ -1950,8 +1950,9 @@ export default function CRM() {
             <Text style={s.accesoTxt} numberOfLines={1}>🏡 Propietarios</Text>
           </TouchableOpacity>
         )}
-        {/* Admin y supervisor lo ven siempre: ahí está la comparación de campañas. */}
-        {(totalCampania > 0 || ((userRole === 'admin' || userRole === 'supervisor') && !soloLectura)) && (
+        {/* Siempre visible: aunque hoy no tenga leads, ahí ve sus campañas y sus
+            resultados (cada quien las suyas; admin/supervisor todas). */}
+        {!esAliado(userRole) && (
           <TouchableOpacity
             style={[s.acceso, { backgroundColor: '#7c3aed' }]}
             onPress={() => router.push(`/(prospectador)/leads-campania${verUid ? `?verUid=${verUid}` : ''}`)}
