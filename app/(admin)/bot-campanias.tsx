@@ -19,7 +19,7 @@ type Camp = { id: string; nombre: string; estado: string | null; modo_bot: boole
 type Conv = {
   id: string; nombre: string | null; telefono: string | null; estado: string; motivo_listo: string | null
   perfil: Record<string, unknown>; cita: { texto?: string } | null; mensajes: { rol: string; texto: string }[]
-  asignado_a: string | null; cliente_id: string | null; updated_at: string; listo_at: string | null
+  asignado_a: string | null; cliente_id: string | null; updated_at: string; listo_at: string | null; simulacion: boolean
 }
 type Asesor = { id: string; nombre: string }
 
@@ -75,7 +75,7 @@ export default function BotCampanias() {
     }
     if (actual) {
       const { data } = await supabase.from('bot_conversaciones')
-        .select('id, nombre, telefono, estado, motivo_listo, perfil, cita, mensajes, asignado_a, cliente_id, updated_at, listo_at')
+        .select('id, nombre, telefono, estado, motivo_listo, perfil, cita, mensajes, asignado_a, cliente_id, updated_at, listo_at, simulacion')
         .eq('campania_id', actual).order('updated_at', { ascending: false })
       setConvs((data ?? []) as Conv[])
     } else setConvs([])
@@ -222,8 +222,13 @@ export default function BotCampanias() {
                       <View style={[s.fila, { gap: 8, marginTop: 4 }]}>
                         <TouchableOpacity style={[s.btn, { backgroundColor: v.estado === 'pendiente' ? '#188741' : TEAL }]}
                           onPress={() => v.estado === 'pendiente' ? setContactar(v) : router.push(`/(admin)/simulador-bot?conv=${v.id}`)}>
-                          <Text style={s.btnTxt}>{v.estado === 'pendiente' ? '🤖 Que el bot lo contacte' : `💬 Ver plática (${v.mensajes?.length ?? 0})`}</Text>
+                          <Text style={s.btnTxt}>{v.estado === 'pendiente' ? '🤖 Que el bot lo contacte' : `💬 ${v.simulacion ? 'Simulación' : 'Plática'} (${v.mensajes?.length ?? 0})`}</Text>
                         </TouchableOpacity>
+                        {v.estado !== 'pendiente' && v.simulacion && !v.asignado_a && v.estado !== 'no_interesa' && (
+                          <TouchableOpacity style={[s.btn, { backgroundColor: '#188741' }]} onPress={() => setContactar(v)}>
+                            <Text style={s.btnTxt}>📲 Contactar por WhatsApp</Text>
+                          </TouchableOpacity>
+                        )}
                         {v.estado === 'listo' && (
                           <TouchableOpacity style={[s.btn, { backgroundColor: '#7c3aed' }]} onPress={() => { setElegidos(new Set([v.id])); setPicker('asignar') }}>
                             <Text style={s.btnTxt}>👤 Asignar</Text>
