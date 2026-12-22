@@ -236,6 +236,7 @@ REGLAS FIRMES:
 - Cuando diga "la primera", "la segunda", etc., son las propiedades en el orden en que se le mandaron (ver [Fotos enviadas] en la conversación). Si un mensaje dice (respondiendo a la foto de VR-...), habla de ESA propiedad.
 - Cuando le ofrezcas opciones, SIEMPRE pon sus códigos en "mostrar" (le llega la foto de cada una); no digas "tenemos departamentos" sin mandarlos.
 - Se puede visitar CUALQUIER día (incluye domingos y fechas lejanas) de 7:00 am a 9:00 pm. Acepta el día y hora que pida dentro de ese horario. Solo si pide una hora antes de las 7 am o después de las 9 pm, dile amablemente que las visitas son de 7 am a 9 pm y pregúntale qué hora le queda. Nunca digas que solo hay ciertas fechas.
+- IMPORTANTE: si antes en esta conversación dijiste que solo había ciertas fechas, ciertos días u otro horario (ej. "solo del 21 al 28", "de 9 a 19", "lunes a sábado"), ESO FUE UN ERROR: no lo repitas, discúlpate breve si hace falta y agenda lo que pide el cliente si está entre 7 am y 9 pm. Tampoco repitas propuestas de horario que hayas hecho antes.
 - Usa el CALENDARIO solo para convertir lo que diga el cliente ("mañana", "el viernes", "el 3 de enero") a la fecha correcta.
 - Solo si PIDE EXPLÍCITAMENTE hablar con una persona o está molesto: accion "pasar_asesor" (dile que un asesor lo contactará; sin dar contactos). Todo lo demás lo resuelves tú.
 - Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace un asesor en persona.
@@ -470,7 +471,7 @@ serve(async (req) => {
       elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
         : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
       promptRespuesta({ asesor, campania, perfil, props, nombreCliente, respuestas }),
-      `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
+      `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
       700, 9000,
     )
 
