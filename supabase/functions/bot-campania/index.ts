@@ -274,31 +274,55 @@ serve(async (req) => {
     // Uno o muchos ("toda la pantalla"). Cada uno ya es cliente de su asesor:
     // la plática se liga a ese cliente y, cuando el bot lo deja listo, se le
     // actualiza la ficha y se le avisa al asesor (no se crea otro cliente).
-    if (Array.isArray(body.contactar_clientes)) {
+    // contactar_leads: lo mismo pero por id del lead de la campaña (desde la
+    // pantalla del bot, donde se ven todos los leads de cada campaña).
+    if (Array.isArray(body.contactar_clientes) || Array.isArray(body.contactar_leads)) {
       if (!quien.servidor && quien.role !== 'admin') return json({ error: 'Solo un admin puede mandar leads al bot.' }, 403)
-      const ids = body.contactar_clientes.map(String).slice(0, 30)
-      const { data: clis } = await db.from('clientes').select('id, nombre, telefono, responsable_id').in('id', ids).is('eliminado_at', null)
       const res = { enviados: 0, yaContactados: 0, sinCampania: 0, errores: [] as string[] }
+      type Item = { lead_id: string; campania_id: string; nombre: string; telefono: string; cliente_id: string | null; asesor: string | null }
+      const items: Item[] = []
+      if (Array.isArray(body.contactar_clientes)) {
+        const ids = body.contactar_clientes.map(String).slice(0, 30)
+        const { data: clis } = await db.from('clientes').select('id, nombre, telefono, responsable_id').in('id', ids).is('eliminado_at', null)
+        for (const cl of clis ?? []) {
+          if (!staff && cl.responsable_id !== quien.id) continue
+          const { data: lc } = await db.from('leads_campania').select('id, campania_id').eq('cliente_id', cl.id)
+            .order('created_at', { ascending: false }).limit(1).maybeSingle()
+          if (!lc) { res.sinCampania++; continue }
+          items.push({ lead_id: lc.id, campania_id: lc.campania_id, nombre: cl.nombre, telefono: cl.telefono, cliente_id: cl.id, asesor: cl.responsable_id })
+        }
+      } else {
+        const ids = body.contactar_leads.map(String).slice(0, 30)
+        const { data: lcs } = await db.from('leads_campania').select('id, campania_id, nombre, telefono, cliente_id').in('id', ids)
+        const cids = (lcs ?? []).map(l => l.cliente_id).filter(Boolean)
+        const { data: clis } = cids.length
+          ? await db.from('clientes').select('id, nombre, telefono, responsable_id').in('id', cids).is('eliminado_at', null)
+          : { data: [] as { id: string; nombre: string; telefono: string; responsable_id: string | null }[] }
+        const porId = new Map((clis ?? []).map(c => [c.id, c]))
+        for (const l of lcs ?? []) {
+          const cl = l.cliente_id ? porId.get(l.cliente_id) : undefined
+          const tel = cl?.telefono || l.telefono
+          if (!tel) { res.errores.push(`${l.nombre ?? 'Lead'}: sin teléfono`); continue }
+          items.push({ lead_id: l.id, campania_id: l.campania_id, nombre: cl?.nombre || l.nombre || 'Cliente', telefono: tel,
+            cliente_id: cl?.id ?? null, asesor: cl?.responsable_id ?? null })
+        }
+      }
       const convIds: { id: string; nombre: string }[] = []
-      for (const cl of clis ?? []) {
-        if (!staff && cl.responsable_id !== quien.id) continue
-        const { data: lc } = await db.from('leads_campania').select('id, campania_id').eq('cliente_id', cl.id)
-          .order('created_at', { ascending: false }).limit(1).maybeSingle()
-        if (!lc) { res.sinCampania++; continue }
-        const { data: ex } = await db.from('bot_conversaciones').select('id, simulacion, mensajes').eq('lead_id', lc.id).maybeSingle()
+      for (const it of items) {
+        const { data: ex } = await db.from('bot_conversaciones').select('id, simulacion, mensajes').eq('lead_id', it.lead_id).maybeSingle()
         if (ex && ex.simulacion === false && (ex.mensajes?.length ?? 0) > 0) { res.yaContactados++; continue }
         let id = ex?.id as string | undefined
         if (id) {
-          await db.from('bot_conversaciones').update({ cliente_id: cl.id, asignado_a: cl.responsable_id, mensajes: [], estado: 'pendiente' }).eq('id', id)
+          await db.from('bot_conversaciones').update({ cliente_id: it.cliente_id, asignado_a: it.asesor, mensajes: [], estado: 'pendiente' }).eq('id', id)
         } else {
           const { data: nuevo, error } = await db.from('bot_conversaciones').insert({
-            lead_id: lc.id, campania_id: lc.campania_id, nombre: cl.nombre, telefono: cl.telefono,
-            cliente_id: cl.id, asignado_a: cl.responsable_id,
+            lead_id: it.lead_id, campania_id: it.campania_id, nombre: it.nombre, telefono: it.telefono,
+            cliente_id: it.cliente_id, asignado_a: it.asesor,
           }).select('id').single()
-          if (error || !nuevo) { res.errores.push(`${cl.nombre}: ${error?.message ?? 'no se pudo'}`); continue }
+          if (error || !nuevo) { res.errores.push(`${it.nombre}: ${error?.message ?? 'no se pudo'}`); continue }
           id = nuevo.id
         }
-        convIds.push({ id: id!, nombre: cl.nombre })
+        convIds.push({ id: id!, nombre: it.nombre })
       }
       // El primer contacto de cada uno es el mismo de siempre (plantilla), de 5 en 5.
       const yo = `${Deno.env.get('SUPABASE_URL')}/functions/v1/bot-campania`

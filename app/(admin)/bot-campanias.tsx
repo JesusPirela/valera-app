@@ -2,6 +2,8 @@
 //
 // Una campaña en MODO BOT no reparte sus leads al llegar: primero los platica
 // el bot. Aquí se ve, por campaña:
+//   · 📋 Leads      — todos los leads de la campaña que aún no tienen bot:
+//                    se eligen (uno, varios o todos) y el bot los contacta.
 //   · Con el bot   — leads que el bot no ha contactado o con los que platica.
 //   · ✅ Listos     — perfilados / con cita propuesta / pidieron asesor: se
 //                    asignan a un asesor y le llegan a su CRM.
@@ -22,6 +24,7 @@ type Conv = {
   asignado_a: string | null; cliente_id: string | null; updated_at: string; listo_at: string | null; simulacion: boolean; bot_pausado?: boolean
 }
 type Asesor = { id: string; nombre: string }
+type LeadC = { id: string; nombre: string | null; telefono: string | null; cliente_id: string | null; lead_created_at: string | null; ad_set: string | null; cli?: { estado: string | null; responsable_id: string | null } }
 
 const ESTADO: Record<string, { txt: string; color: string }> = {
   pendiente: { txt: 'Sin contactar', color: '#64748b' },
@@ -46,7 +49,10 @@ export default function BotCampanias() {
   const [contactar, setContactar] = useState<Conv | null>(null)
   const [convs, setConvs] = useState<Conv[]>([])
   const [asesores, setAsesores] = useState<Asesor[]>([])
-  const [tab, setTab] = useState<'bot' | 'listos' | 'historial'>('bot')
+  const [tab, setTab] = useState<'leads' | 'bot' | 'listos' | 'historial'>('bot')
+  const [leads, setLeads] = useState<LeadC[]>([])
+  const [leadsSel, setLeadsSel] = useState<Set<string>>(new Set())
+  const [mandando, setMandando] = useState(false)
   const [cargando, setCargando] = useState(true)
   const [config, setConfig] = useState(false)
   const [elegidos, setElegidos] = useState<Set<string>>(new Set())
@@ -74,10 +80,23 @@ export default function BotCampanias() {
     }
     if (actual) {
       const { data } = await supabase.from('bot_conversaciones')
-        .select('id, nombre, telefono, estado, motivo_listo, perfil, cita, mensajes, asignado_a, cliente_id, updated_at, listo_at, simulacion, bot_pausado')
+        .select('id, lead_id, nombre, telefono, estado, motivo_listo, perfil, cita, mensajes, asignado_a, cliente_id, updated_at, listo_at, simulacion, bot_pausado')
         .eq('campania_id', actual).order('updated_at', { ascending: false })
       setConvs((data ?? []) as Conv[])
-    } else setConvs([])
+      // Leads de la campaña que todavía no tienen plática con el bot.
+      const conBotIds = new Set(((data ?? []) as { lead_id?: string }[]).map(x => x.lead_id))
+      const { data: ls } = await supabase.from('leads_campania')
+        .select('id, nombre, telefono, cliente_id, lead_created_at, ad_set')
+        .eq('campania_id', actual).order('lead_created_at', { ascending: false }).limit(1000)
+      const sinBot = ((ls ?? []) as LeadC[]).filter(l => !conBotIds.has(l.id))
+      const cids = sinBot.map(l => l.cliente_id).filter(Boolean) as string[]
+      const cli: Record<string, { estado: string | null; responsable_id: string | null }> = {}
+      for (let i = 0; i < cids.length; i += 200) {
+        const { data: cs2 } = await supabase.from('clientes').select('id, estado, responsable_id').in('id', cids.slice(i, i + 200))
+        for (const x of (cs2 ?? []) as any[]) cli[x.id] = { estado: x.estado, responsable_id: x.responsable_id }
+      }
+      setLeads(sinBot.map(l => ({ ...l, cli: l.cliente_id ? cli[l.cliente_id] : undefined })))
+    } else { setConvs([]); setLeads([]) }
     setCargando(false)
   }, [sel])
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
@@ -117,6 +136,26 @@ export default function BotCampanias() {
     }
     cargar()
   }
+  async function mandarAlBot(ids: string[]) {
+    if (!ids.length) return
+    const msg = `El bot le va a escribir por WhatsApp a ${ids.length} lead${ids.length === 1 ? '' : 's'} (primer mensaje con la plantilla). ¿Seguro?`
+    const ok = Platform.OS === 'web' ? window.confirm(msg)
+      : await new Promise<boolean>(r => Alert.alert('Mandar al bot', msg, [{ text: 'Cancelar', style: 'cancel', onPress: () => r(false) }, { text: 'Sí, mandar', onPress: () => r(true) }]))
+    if (!ok) return
+    setMandando(true)
+    const tot = { enviados: 0, yaContactados: 0, errores: [] as string[] }
+    for (let i = 0; i < ids.length; i += 25) {
+      const { data, error } = await supabase.functions.invoke('bot-campania', { body: { contactar_leads: ids.slice(i, i + 25) } })
+      if (error || data?.error) { tot.errores.push(data?.error ?? error?.message ?? 'Error'); break }
+      tot.enviados += data.enviados ?? 0; tot.yaContactados += data.yaContactados ?? 0; tot.errores.push(...(data.errores ?? []))
+    }
+    setMandando(false); setLeadsSel(new Set())
+    avisar(tot.enviados ? `🤖 El bot ya les escribió a ${tot.enviados}` : 'No se mandó ninguno',
+      [tot.yaContactados ? `${tot.yaContactados} ya tenían plática con el bot.` : '', tot.errores.length ? `Errores: ${tot.errores.slice(0, 3).join(' · ')}` : '', tot.enviados ? 'Los ves en la pestaña 🤖 Con el bot.' : ''].filter(Boolean).join('\n'))
+    if (tot.enviados) setTab('bot')
+    cargar()
+  }
+  const alternarLead = (id: string) => setLeadsSel(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   const alternar = (id: string) => setElegidos(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   return (
@@ -155,7 +194,7 @@ export default function BotCampanias() {
                 const n = (e: string) => k[e] ?? 0
                 return (
                   <TouchableOpacity key={x.id} style={[s.card, { backgroundColor: c.card, borderColor: c.border }]}
-                    onPress={() => { setSel(x.id); setTab(n('listo') ? 'listos' : 'bot'); setElegidos(new Set()); setCargando(true) }}>
+                    onPress={() => { setSel(x.id); setTab(n('listo') ? 'listos' : (n('pendiente') + n('conversando')) ? 'bot' : 'leads'); setElegidos(new Set()); setLeadsSel(new Set()); setCargando(true) }}>
                     <View style={[s.fila, { gap: 6 }]}>
                       <Text style={[s.nombre, { color: c.text, flexShrink: 1 }]} numberOfLines={1}>{x.nombre}</Text>
                       {x.estado === 'ACTIVE' && <Text style={{ color: '#16a34a', fontSize: 11, fontWeight: '800' }}>● Activa</Text>}
@@ -186,7 +225,7 @@ export default function BotCampanias() {
               </TouchableOpacity>
 
               <View style={s.tabs}>
-                {([['bot', `🤖 Con el bot (${conBot.length})`], ['listos', `✅ Listos (${listos.length})`], ['historial', `📜 Historial (${convs.length})`]] as const).map(([k, txt]) => (
+                {([['leads', `📋 Leads (${leads.length})`], ['bot', `🤖 Con el bot (${conBot.length})`], ['listos', `✅ Listos (${listos.length})`], ['historial', `📜 Historial (${convs.length})`]] as const).map(([k, txt]) => (
                   <TouchableOpacity key={k} onPress={() => setTab(k)}
                     style={[s.tab, { backgroundColor: tab === k ? TEAL : c.card, borderColor: tab === k ? TEAL : c.border }]}>
                     <Text style={{ color: tab === k ? '#fff' : c.textMute, fontWeight: '800', fontSize: 12 }}>{txt}</Text>
@@ -194,7 +233,43 @@ export default function BotCampanias() {
                 ))}
               </View>
 
-              <ScrollView contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: 90 }}>
+              {tab === 'leads' && (
+                <ScrollView contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: 90 }}>
+                  {!leads.length ? (
+                    <Text style={[s.vacio, { color: c.textMute }]}>Todos los leads de esta campaña ya tienen plática con el bot (o no hay leads).</Text>
+                  ) : (
+                    <View style={[s.fila, { gap: 8, flexWrap: 'wrap' }]}>
+                      <TouchableOpacity style={[s.btn, { backgroundColor: '#475569' }]}
+                        onPress={() => setLeadsSel(leadsSel.size === leads.length ? new Set() : new Set(leads.map(l => l.id)))}>
+                        <Text style={s.btnTxt}>{leadsSel.size === leads.length ? '☐ Quitar todos' : `☑ Elegir todos (${leads.length})`}</Text>
+                      </TouchableOpacity>
+                      <Text style={{ color: c.textMute, fontSize: 12, flex: 1 }}>Elige uno, varios o todos y el bot les escribe por WhatsApp. Si ya son clientes de un asesor, la plática se liga a su ficha y le avisa cuando quedan listos.</Text>
+                    </View>
+                  )}
+                  {leads.map(l => {
+                    const on = leadsSel.has(l.id)
+                    return (
+                      <View key={l.id} style={[s.card, s.fila, { backgroundColor: c.card, borderColor: on ? '#16a34a' : c.border, gap: 10 }]}>
+                        <TouchableOpacity onPress={() => alternarLead(l.id)}>
+                          <Text style={{ fontSize: 20, color: on ? '#16a34a' : c.textMute }}>{on ? '☑' : '☐'}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={{ flex: 1 }} onPress={() => alternarLead(l.id)}>
+                          <Text style={[s.nombre, { color: c.text }]} numberOfLines={1}>{l.nombre || 'Sin nombre'}</Text>
+                          <Text style={{ color: c.textMute, fontSize: 12 }} numberOfLines={1}>
+                            {[l.telefono, l.lead_created_at ? new Date(l.lead_created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : null,
+                              l.cli?.responsable_id ? `👤 ${nombreDe[l.cli.responsable_id] ?? 'asesor'}` : 'Sin asesor', l.cli?.estado?.replace(/_/g, ' ')].filter(Boolean).join(' · ')}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[s.btn, { backgroundColor: '#188741' }]} disabled={mandando} onPress={() => mandarAlBot([l.id])}>
+                          <Text style={s.btnTxt}>🤖 Contactar</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )
+                  })}
+                </ScrollView>
+              )}
+
+              {tab !== 'leads' && <ScrollView contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: 90 }}>
                 {!lista.length && (
                   <Text style={[s.vacio, { color: c.textMute }]}>
                     {tab === 'bot' ? 'No hay leads con el bot ahora.' : tab === 'listos' ? 'Todavía no hay leads listos. Aparecen aquí cuando el bot los perfila o les propone cita.' : 'Sin pláticas todavía.'}
@@ -251,7 +326,13 @@ export default function BotCampanias() {
                     </View>
                   )
                 })}
-              </ScrollView>
+              </ScrollView>}
+
+              {tab === 'leads' && leadsSel.size > 0 && (
+                <TouchableOpacity style={[s.flotante, { backgroundColor: '#188741' }]} onPress={() => mandarAlBot([...leadsSel])} disabled={mandando}>
+                  {mandando ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>🤖 Que el bot contacte a {leadsSel.size}</Text>}
+                </TouchableOpacity>
+              )}
 
               {tab === 'listos' && elegidos.size > 0 && (
                 <TouchableOpacity style={s.flotante} onPress={() => setPicker('asignar')} disabled={trabajando}>
