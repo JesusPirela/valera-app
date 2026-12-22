@@ -473,6 +473,14 @@ export default function LeadsCampania() {
           </View>
         )}
 
+        {/* La nota, a la vista (tocarla la edita) */}
+        {!!l.notas && (
+          <TouchableOpacity style={styles.mNotaVisible} onPress={() => setNotaModal({ id: l.id, nombre: l.nombre, value: l.notas ?? '' })} activeOpacity={0.75}>
+            <Ionicons name="document-text" size={14} color="#92400e" />
+            <Text style={styles.mNotaTxt} numberOfLines={3}>{l.notas}</Text>
+          </TouchableOpacity>
+        )}
+
         {tab === 'activos' ? (
           <>
             <View style={styles.mBotones}>
@@ -482,7 +490,7 @@ export default function LeadsCampania() {
               {bot
                 ? <Redondo icon="chatbubbles" color="#7c3aed" txt={bot.pausado ? 'Tomada' : 'Bot'} punto onPress={() => router.push(`/(prospectador)/platica-bot?conv=${bot.id}` as any)} />
                 : <Redondo icon="sparkles" color="#7c3aed" txt="Bot" onPress={() => contactarConBot([l.id], l.nombre)} off={!esAdmin || soloLectura || !!botEnviando} />}
-              <Redondo icon="create-outline" color="#b45309" txt="Nota" punto={!!l.notas} onPress={() => setNotaModal({ id: l.id, nombre: l.nombre, value: l.notas ?? '' })} />
+              <Redondo icon="create-outline" color="#b45309" txt="Nota" onPress={() => setNotaModal({ id: l.id, nombre: l.nombre, value: l.notas ?? '' })} />
             </View>
 
             <View style={[styles.mFila, { gap: 8, flexWrap: 'wrap', rowGap: 10 }]}>
@@ -496,13 +504,17 @@ export default function LeadsCampania() {
                   <Text style={[styles.mPillTxt, { color: l.respuesta_cliente === false ? '#fff' : c.text }]}>No</Text>
                 </TouchableOpacity>
               </View>
-              <View style={{ flex: 1 }} />
+            </View>
+
+            {/* Sacarlo de esta lista: o es un cliente que busca, o es un propietario */}
+            <View style={[styles.mFila, { gap: 8 }]}>
               <TouchableOpacity style={[styles.mMandar, { backgroundColor: '#7c3aed' }]} onPress={() => enviarACrm(l)} activeOpacity={0.85}>
-                <Ionicons name="arrow-redo" size={14} color="#fff" />
-                <Text style={styles.mMandarTxt}>Clientes</Text>
+                <Ionicons name="person-add" size={15} color="#fff" />
+                <Text style={styles.mMandarTxt} numberOfLines={1}>A mis clientes</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.mMandarIcono, { backgroundColor: '#8a5a1f' }]} onPress={() => setAPropietario(l)} activeOpacity={0.85} accessibilityLabel="Mandar a propietarios">
-                <Ionicons name="home" size={16} color="#fff" />
+              <TouchableOpacity style={[styles.mMandar, { backgroundColor: '#8a5a1f' }]} onPress={() => setAPropietario(l)} activeOpacity={0.85}>
+                <Ionicons name="home" size={15} color="#fff" />
+                <Text style={styles.mMandarTxt} numberOfLines={1}>Es propietario</Text>
               </TouchableOpacity>
             </View>
           </>
@@ -913,7 +925,9 @@ const styles = StyleSheet.create({
   mPill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8, minHeight: 38, justifyContent: 'center' },
   mPillTxt: { fontSize: 13, fontWeight: '800' },
   mNota: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
-  mMandar: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 999, paddingHorizontal: 14, height: 40 },
+  mMandar: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 999, paddingHorizontal: 10, height: 44 },
+  mNotaVisible: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', backgroundColor: '#fef3c7', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 9 },
+  mNotaTxt: { color: '#78350f', fontSize: 13, lineHeight: 18, flex: 1 },
   mMandarTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
   mOrden: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
   mBotones: { flexDirection: 'row', justifyContent: 'space-between' },
