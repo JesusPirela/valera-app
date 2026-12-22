@@ -1094,6 +1094,19 @@ export default function CRM() {
   // sacan del CRM normal. El asesor puede "mandar" un lead a su CRM normal: al
   // hacerlo se marca enviado_crm=true y entonces SÍ aparece en el CRM normal
   // (además de quedar en el Historial del apartado de campaña).
+  // Chats del bot que le tocan (sus campañas o sus leads). El botón sale
+  // solo si tiene alguno (o es admin/supervisor/gerente).
+  const { data: chatsBot } = useQuery({
+    queryKey: ['chats-bot-resumen'],
+    enabled: !esAliado(userRole),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data } = await supabase.functions.invoke('bot-campania', { body: { listar: true } })
+      const chats = ((data?.chats ?? []) as { sinLeer?: boolean; simulacion?: boolean }[]).filter(x => !x.simulacion)
+      return { total: chats.length, sinLeer: chats.filter(x => x.sinLeer).length }
+    },
+  })
   const leadsCampania = useMemo(
     () => clientes.filter(c => c.es_lead_campania && !c.enviado_crm
       && (!uidCampania || c.responsable_id === uidCampania)),
@@ -1948,6 +1961,17 @@ export default function CRM() {
             onPress={() => router.push('/(admin)/propietarios')}
           >
             <Text style={s.accesoTxt} numberOfLines={1}>🏡 Propietarios</Text>
+          </TouchableOpacity>
+        )}
+        {!esAliado(userRole) && ((chatsBot?.total ?? 0) > 0 || ['admin', 'supervisor', 'gerente'].includes(userRole ?? '')) && (
+          <TouchableOpacity
+            style={[s.acceso, { backgroundColor: '#00a884' }]}
+            onPress={() => router.push('/(prospectador)/chats-bot')}
+          >
+            <Text style={s.accesoTxt} numberOfLines={1}>💬 Chats bot</Text>
+            {(chatsBot?.sinLeer ?? 0) > 0 && (
+              <View style={s.accesoBadge}><Text style={s.accesoBadgeTxt}>{chatsBot!.sinLeer}</Text></View>
+            )}
           </TouchableOpacity>
         )}
         {/* Siempre visible: aunque hoy no tenga leads, ahí ve sus campañas y sus

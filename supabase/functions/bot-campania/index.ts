@@ -30,7 +30,7 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
+type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
 type Perfil = {
   nombre?: string | null
   operacion?: 'venta' | 'renta' | null
@@ -169,10 +169,17 @@ async function buscar(db: any, perfil: Perfil): Promise<Prop[]> {
 // Datos de propiedades que ya se le mandaron (para que el bot las siga
 // reconociendo aunque la búsqueda nueva traiga otras).
 // deno-lint-ignore no-explicit-any
-async function datosDe(db: any, codigos: string[]): Promise<Prop[]> {
+// conFoto: solo para pintar el chat en la app (la foto puede ser webp, que
+// WhatsApp no acepta; por eso el bot no la usa para mandar).
+async function datosDe(db: any, codigos: string[], conFoto = false): Promise<Prop[]> {
   if (!codigos.length) return []
-  const { data } = await db.from('propiedades').select('codigo, titulo, precio, recamaras, banos, m2, zona, caracteristicas_texto, descripcion_corta').in('codigo', codigos)
-  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: e.zona, extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
+  const { data } = await db.from('propiedades').select('id, codigo, titulo, precio, recamaras, banos, m2, zona, caracteristicas_texto, descripcion_corta').in('codigo', codigos)
+  const fotos: Record<string, string> = {}
+  if (conFoto && data?.length) {
+    const { data: im } = await db.from('propiedad_imagenes').select('propiedad_id, url, thumb_url, orden').in('propiedad_id', data.map((e: any) => e.id)).order('orden')
+    for (const x of (im ?? []) as any[]) fotos[x.propiedad_id] ??= x.thumb_url || x.url
+  }
+  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: fotos[e.id] ?? null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: e.zona, extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
 }
 
 // "¿cuál_es_tu_presupuesto_para_tu_nuevo_hogar?" → "¿Cuál es tu presupuesto para tu nuevo hogar?"
@@ -257,6 +264,26 @@ Devuelve SOLO JSON:
 - "accion":"cita" SOLO cuando el cliente ya aceptó un día y hora concretos; llena "cita" con fecha del CALENDARIO, hora en 24 h y los códigos de las propiedades que va a visitar.`
 }
 
+// Aviso por WhatsApp al asesor cuando le llega a su CRM un lead que el bot ya
+// perfiló. Usa la plantilla aprobada "Se te asignó un nuevo lead en tu CRM"
+// (TWILIO_CONTENT_SID). Las variables no pueden llevar saltos de línea.
+// deno-lint-ignore no-explicit-any
+async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?: string | null; telefono?: string | null; perfil?: any; cita?: any }, citaTxt?: string | null) {
+  try {
+    const plantilla = Deno.env.get('TWILIO_CONTENT_SID')
+    if (!asesorId || !plantilla) return
+    const { data: pf } = await db.from('profiles').select('telefono').eq('id', asesorId).maybeSingle()
+    const tel = String(pf?.telefono ?? '').replace(/\D/g, '').slice(-10)
+    if (tel.length !== 10) return
+    const p = conv.perfil ?? {}
+    const cita = citaTxt ?? conv.cita?.texto ?? null
+    const datos = [p.operacion === 'renta' ? 'Renta' : p.operacion ? 'Compra' : null, p.zona, p.presupuesto ? dinero(p.presupuesto) : null, p.pago, p.recamaras ? `${p.recamaras} recámaras` : null].filter(Boolean).join(' · ')
+    const extra = (`🤖 Perfilado por el bot${datos ? `: ${datos}` : ''}.` + (cita ? ` 📅 Cita por confirmar: ${cita}.` : '')).replace(/\s+/g, ' ').slice(0, 300)
+    const env = await enviarWA(tel, { plantilla, variables: { '1': conv.nombre || 'Cliente', '2': String(conv.telefono ?? '').replace(/\D/g, '').slice(-10) || 's/n', '3': extra } })
+    if (!env.ok) console.warn('[bot-campania] aviso asesor', env.error)
+  } catch (e) { console.warn('[bot-campania] aviso asesor', e) }
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
@@ -269,6 +296,43 @@ serve(async (req) => {
 
     const body = await req.json().catch(() => ({}))
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+
+    // ── Lista de chats del bot que le tocan a quien pregunta ──
+    // Staff: todos. Los demás: los que se les asignaron o los de SUS campañas.
+    if (body.listar) {
+      let q = db.from('bot_conversaciones')
+        .select('id, nombre, telefono, estado, motivo_listo, cita, perfil, mensajes, updated_at, simulacion, bot_pausado, campania_id, asignado_a, cliente_id, campanias(nombre)')
+        .order('updated_at', { ascending: false }).limit(500)
+      if (!staff) {
+        const { data: mias } = await db.from('campanias').select('id').eq('asignado_a', quien.id)
+        const ids = (mias ?? []).map((x: { id: string }) => x.id)
+        q = ids.length ? q.or(`asignado_a.eq.${quien.id},campania_id.in.(${ids.join(',')})`) : q.eq('asignado_a', quien.id)
+      }
+      const { data, error } = await q
+      if (error) return json({ error: error.message }, 400)
+      // deno-lint-ignore no-explicit-any
+      return json({ chats: (data ?? []).map((v: any) => {
+        const ms = Array.isArray(v.mensajes) ? v.mensajes : []
+        const u = ms[ms.length - 1]
+        return { ...v, mensajes: undefined, campania: v.campanias?.nombre ?? null, campanias: undefined,
+          total: ms.length, ultimo: u ? { rol: u.rol, texto: String(u.texto ?? '').slice(0, 160) } : null,
+          sinLeer: u?.rol === 'cliente' }
+      }) })
+    }
+
+    // ── Asignar leads listos a un asesor (le llegan a su CRM + WhatsApp) ──
+    if (body.asignar && typeof body.asignar.asesor === 'string' && Array.isArray(body.asignar.ids)) {
+      if (!staff) return json({ error: 'Solo admin o supervisor asignan.' }, 403)
+      let ok = 0; const errores: string[] = []
+      for (const id of body.asignar.ids.map(String).slice(0, 100)) {
+        const { error } = await db.rpc('bot_asignar', { p_conv: id, p_asesor: body.asignar.asesor })
+        if (error) { errores.push(error.message); continue }
+        ok++
+        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita').eq('id', id).maybeSingle()
+        if (cv) await avisarAsesorWA(db, body.asignar.asesor, cv)
+      }
+      return json({ ok, errores })
+    }
 
     // ── Que el bot contacte a estos clientes (leads de campaña del CRM) ──
     // Uno o muchos ("toda la pantalla"). Cada uno ya es cliente de su asesor:
@@ -344,11 +408,11 @@ serve(async (req) => {
     let conv: any = null
     if (typeof body.conversacion_id === 'string') {
       const { data } = await db.from('bot_conversaciones')
-        .select('*, leads_campania(nombre, telefono, ad_set, ad, extra), campanias(nombre, bot_asesor_auto)')
+        .select('*, leads_campania(nombre, telefono, ad_set, ad, extra), campanias(nombre, bot_asesor_auto, asignado_a)')
         .eq('id', body.conversacion_id).maybeSingle()
       if (!data) return json({ error: 'No existe esa conversación.' }, 404)
       // Staff, o el asesor al que ya se le asignó (para que él siga la plática).
-      if (!staff && data.asignado_a !== quien.id) return json({ error: 'Solo admin, supervisor o su asesor.' }, 403)
+      if (!staff && data.asignado_a !== quien.id && data.campanias?.asignado_a !== quien.id) return json({ error: 'Solo admin, supervisor o su asesor.' }, 403)
       conv = data
 
       // ✋ Tomar / 🤖 devolver la plática.
@@ -371,7 +435,7 @@ serve(async (req) => {
             : `No se pudo mandar: ${env.error}` }, 400)
         }
         const { data: yo } = quien.id ? await db.from('profiles').select('nombre').eq('id', quien.id).maybeSingle() : { data: null }
-        const msgs = [...(conv.mensajes ?? []), { rol: 'asesor', por: yo?.nombre ?? 'Equipo', texto, sid: env.sid }]
+        const msgs = [...(conv.mensajes ?? []), { rol: 'asesor', por: yo?.nombre ?? 'Equipo', texto, sid: env.sid, at: new Date().toISOString() }]
         // Escribir a mano pausa al bot (si no, el bot contestaría encima).
         await db.from('bot_conversaciones').update({
           mensajes: msgs, bot_pausado: true, pausado_por: conv.pausado_por ?? quien.id,
@@ -381,7 +445,10 @@ serve(async (req) => {
       }
       if (body.cargar) {
         const resp = Object.entries((conv.leads_campania?.extra ?? {}) as Record<string, string>).map(([k, v]) => [bonito(k), bonito(String(v))])
-        return json({ conversacion: { ...conv, respuestas: resp } })
+        // Las fichas de las propiedades que se le mandaron (para pintar las fotos en el chat).
+        const codigos = [...new Set(((conv.mensajes ?? []) as Msg[]).flatMap(m => m.props ?? []))]
+        const fichas = codigos.length ? await datosDe(db, codigos.slice(-30), true) : []
+        return json({ conversacion: { ...conv, respuestas: resp }, fichas })
       }
       if (conv.estado === 'asignado') return json({ mensajes: [], estado: 'asignado', aviso: 'Este lead ya está en el CRM de un asesor: el bot ya no le contesta.' })
       if (conv.bot_pausado && body.mensaje) return json({ mensajes: [], estado: conv.estado, aviso: 'El bot está pausado: una persona tomó esta plática.' })
@@ -462,7 +529,7 @@ serve(async (req) => {
         if (!env.ok) return json({ error: `No se pudo mandar el WhatsApp: ${env.error}` }, 502)
         const texto0 = textoPrimerContacto(nom, zonaTxt.length > 60 ? zonaCorta : zonaTxt)
         await db.from('bot_conversaciones').update({
-          mensajes: [{ rol: 'bot', texto: texto0, sid: env.sid }], perfil: p0, simulacion: false,
+          mensajes: [{ rol: 'bot', texto: texto0, sid: env.sid, at: new Date().toISOString() }], perfil: p0, simulacion: false,
           estado: 'conversando', updated_at: new Date().toISOString(),
         }).eq('id', conv.id)
         await db.from('leads_campania').update({ whatsapp_enviado: true, whatsapp_sid: env.sid, whatsapp_enviado_at: new Date().toISOString() }).eq('id', conv.lead_id)
@@ -471,7 +538,7 @@ serve(async (req) => {
       const saludo = `¡Hola${nombreCliente ? ` ${nombreCliente}` : ''}! 👋 Te escribimos del equipo de Valera Real Estate. Vimos que te interesó ${anuncio ? `nuestro anuncio de ${anuncio}` : 'uno de nuestros anuncios'}${vi ? ` y que ${vi}` : ''}. ¿Te compartimos algunas opciones que tenemos disponibles?`
       if (conv) {
         await db.from('bot_conversaciones').update({
-          mensajes: [{ rol: 'bot', texto: saludo }], perfil: p0,
+          mensajes: [{ rol: 'bot', texto: saludo, at: new Date().toISOString() }], perfil: p0,
           estado: conv.estado === 'pendiente' ? 'conversando' : conv.estado, updated_at: new Date().toISOString(),
         }).eq('id', conv.id)
       }
@@ -536,7 +603,7 @@ serve(async (req) => {
       else if (accion === 'pasar_asesor') { estado = 'listo'; motivo = motivo ?? 'pidio_asesor' }
       else if (!faltante(perfil) && estado === 'conversando') { estado = 'listo'; motivo = 'perfilado' }
       const ahora = new Date().toISOString()
-      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, ...(ref ? { ref } : {}) }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo) }]
+      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}) }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString() }]
       const fotos: { sid: string; codigo: string }[] = []
       await db.from('bot_conversaciones').update({
         mensajes: nuevosMsgs,
@@ -584,6 +651,7 @@ serve(async (req) => {
             mensaje: `${conv.nombre ?? 'Tu lead'}${citaTxt ? ` quiere visitar: ${citaTxt}. Confírmale por WhatsApp.` : ' ya está perfilado. Escríbele.'}`,
             accion_url: `/(prospectador)/detalle-cliente?id=${conv.cliente_id}`, leida: false, push_enviado: false,
           })
+          await avisarAsesorWA(db, conv.asignado_a, { nombre: conv.nombre, telefono: conv.telefono, perfil }, citaTxt)
         }
         await db.from('bot_conversaciones').update({ estado: 'asignado', asignado_at: new Date().toISOString() }).eq('id', conv.id)
         estado = 'asignado'; asignadoA = asesor
@@ -592,7 +660,10 @@ serve(async (req) => {
       else if (estado === 'listo' && conv.campanias?.bot_asesor_auto) {
         const { error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: conv.campanias.bot_asesor_auto })
         if (error) console.warn('[bot-campania] asignar', error.message)
-        else { estado = 'asignado'; asignadoA = asesor }
+        else {
+          estado = 'asignado'; asignadoA = asesor
+          await avisarAsesorWA(db, conv.campanias.bot_asesor_auto, { nombre: conv.nombre, telefono: conv.telefono, perfil }, cita?.texto ?? conv.cita?.texto)
+        }
       }
     }
 
