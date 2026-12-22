@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, Platform,
-  Linking, ActivityIndicator, RefreshControl, Modal, TextInput, Alert,
+  Linking, ActivityIndicator, RefreshControl, Modal, TextInput, Alert, useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -135,6 +135,8 @@ export default function LeadsCampania() {
   const [sort, setSort] = useState<Sort>({ col: 'ingreso', dir: 'desc' })
   const [busqueda, setBusqueda] = useState('')
   const [tab, setTab] = useState<'activos' | 'historial' | 'campanias'>('activos')
+  // En celular cada lead es una tarjeta (la tabla no cabe); en compu, la tabla.
+  const movil = useWindowDimensions().width < 760
   const [notaModal, setNotaModal] = useState<{ id: string; nombre: string; value: string } | null>(null)
   const [guardandoNota, setGuardandoNota] = useState(false)
 
@@ -430,6 +432,116 @@ export default function LeadsCampania() {
     )
   }
 
+  // ── Tarjeta de un lead (celular) ─────────────────────────────────────
+  const irDetalle = (l: Lead) => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)
+  const tarjetaMovil = (l: Lead) => {
+    const sem = semaforo(l)
+    const resp = otrasRespuestas(l)
+    const bot = convsBot[l.id]
+    const datos = [prettyZona(l.zona_busqueda), prettyPresu(l.presupuesto)].filter(x => x && x !== '—')
+    return (
+      <View key={l.id} style={[styles.mCard, { backgroundColor: c.card, borderColor: c.border }]}>
+        <TouchableOpacity activeOpacity={0.7} onPress={() => irDetalle(l)} style={{ gap: 6 }}>
+          <View style={styles.mFila}>
+            <View style={[styles.mAvatar, { backgroundColor: sem.color + '26' }]}>
+              <Text style={{ color: sem.color, fontWeight: '900', fontSize: 15 }}>
+                {(l.nombre ?? '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('')}
+              </Text>
+              <View style={[styles.mSem, { backgroundColor: sem.color, borderColor: c.card }]} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[styles.mNombre, { color: c.text }]} numberOfLines={1}>{l.nombre}</Text>
+              <Text style={[styles.mSub, { color: c.textMute }]} numberOfLines={1}>{l.telefono} · {fechaIngreso(l.created_at)}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={c.textMute} />
+          </View>
+          {datos.length > 0 && (
+            <View style={[styles.mFila, { flexWrap: 'wrap', gap: 6 }]}>
+              {datos.map(d => (
+                <View key={d} style={[styles.mChip, { backgroundColor: c.bg }]}><Text style={[styles.mChipTxt, { color: c.textSub }]} numberOfLines={1}>{d}</Text></View>
+              ))}
+            </View>
+          )}
+          {resp.length > 0 && (
+            <View style={[styles.mResp, { backgroundColor: c.bg }]}>
+              {resp.slice(0, 3).map(x => (
+                <Text key={x.pregunta} style={[styles.mSub, { color: c.textSub }]} numberOfLines={2}>
+                  <Text style={{ color: c.textMute }}>{x.pregunta} </Text>{x.valor}
+                </Text>
+              ))}
+            </View>
+          )}
+        </TouchableOpacity>
+
+        {tab === 'activos' ? (
+          <>
+            {/* Contactar: botones grandes, del tamaño del dedo */}
+            <View style={[styles.mFila, { gap: 8 }]}>
+              <TouchableOpacity style={[styles.mAccion, { backgroundColor: '#16a34a1f' }]} onPress={() => contactarWhatsApp(l)} activeOpacity={0.75}>
+                <Ionicons name="logo-whatsapp" size={20} color="#16a34a" />
+                <Text style={[styles.mAccionTxt, { color: '#16a34a' }]}>WhatsApp</Text>
+                <Text style={[styles.mCuenta, { color: '#16a34a' }]}>{l.wa_count ?? 0}/{META}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.mAccion, { backgroundColor: '#2563eb1f' }]} onPress={() => contactarLlamada(l)} activeOpacity={0.75}>
+                <Ionicons name="call" size={19} color="#2563eb" />
+                <Text style={[styles.mAccionTxt, { color: '#2563eb' }]}>Llamar</Text>
+                <Text style={[styles.mCuenta, { color: '#2563eb' }]}>{l.call_count ?? 0}/{META}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.mAccion, { backgroundColor: '#0f766e1f' }, soloLectura && { opacity: 0.4 }]} onPress={() => setContactoManual(l)} disabled={soloLectura} activeOpacity={0.75}>
+                <Ionicons name="checkmark-circle" size={20} color="#0f766e" />
+                <Text style={[styles.mAccionTxt, { color: '#0f766e' }]}>Ya lo contacté</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.mFila, { gap: 8, flexWrap: 'wrap' }]}>
+              <Text style={[styles.mSub, { color: c.textMute }]}>¿Te contestó?</Text>
+              <TouchableOpacity style={[styles.mPill, { borderColor: c.border }, l.respuesta_cliente === true && { backgroundColor: '#16a34a', borderColor: '#16a34a' }]} onPress={() => marcarRespuesta(l, true)}>
+                <Text style={[styles.mPillTxt, { color: l.respuesta_cliente === true ? '#fff' : c.text }]}>Sí</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.mPill, { borderColor: c.border }, l.respuesta_cliente === false && { backgroundColor: '#dc2626', borderColor: '#dc2626' }]} onPress={() => marcarRespuesta(l, false)}>
+                <Text style={[styles.mPillTxt, { color: l.respuesta_cliente === false ? '#fff' : c.text }]}>No</Text>
+              </TouchableOpacity>
+              <View style={{ flex: 1 }} />
+              {bot ? (
+                <TouchableOpacity style={[styles.mPill, { backgroundColor: '#7c3aed1f', borderColor: '#7c3aed55' }]} onPress={() => router.push(`/(prospectador)/platica-bot?conv=${bot.id}` as any)}>
+                  <Text style={[styles.mPillTxt, { color: '#7c3aed' }]}>{bot.pausado ? '✋ Tomada' : BOT_TXT[bot.estado] ?? bot.estado} ›</Text>
+                </TouchableOpacity>
+              ) : esAdmin && !soloLectura ? (
+                <TouchableOpacity style={[styles.mPill, { backgroundColor: '#7c3aed', borderColor: '#7c3aed' }]} disabled={!!botEnviando} onPress={() => contactarConBot([l.id], l.nombre)}>
+                  <Text style={[styles.mPillTxt, { color: '#fff' }]}>🤖 Que lo contacte el bot</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            <TouchableOpacity style={[styles.mNota, { backgroundColor: c.bg }]} onPress={() => setNotaModal({ id: l.id, nombre: l.nombre, value: l.notas ?? '' })} activeOpacity={0.7}>
+              <Ionicons name="create-outline" size={15} color={l.notas ? c.textMute : '#7c3aed'} />
+              <Text style={[styles.mSub, { color: l.notas ? c.textSub : '#7c3aed', flex: 1, fontWeight: l.notas ? '400' : '700' }]} numberOfLines={2}>{l.notas || 'Agregar nota'}</Text>
+            </TouchableOpacity>
+
+            <View style={[styles.mFila, { gap: 8 }]}>
+              <TouchableOpacity style={[styles.mMandar, { backgroundColor: '#7c3aed' }]} onPress={() => enviarACrm(l)} activeOpacity={0.85}>
+                <Ionicons name="arrow-redo" size={15} color="#fff" />
+                <Text style={styles.mMandarTxt}>A clientes</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.mMandar, { backgroundColor: '#8a5a1f' }]} onPress={() => setAPropietario(l)} activeOpacity={0.85}>
+                <Ionicons name="home" size={15} color="#fff" />
+                <Text style={styles.mMandarTxt}>A propietarios</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        ) : (
+          <View style={[styles.mFila, { gap: 10 }]}>
+            <Text style={styles.enviadoTxt}>✓ En tu CRM</Text>
+            {l.enviado_crm_at ? <Text style={[styles.mSub, { color: c.textMute, flex: 1 }]}>{fechaCorta(l.enviado_crm_at)}</Text> : <View style={{ flex: 1 }} />}
+            <TouchableOpacity style={[styles.mPill, { borderColor: c.border }]} onPress={() => regresarACampania(l)}>
+              <Text style={[styles.mPillTxt, { color: c.text }]}>Deshacer</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    )
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: c.bg }]}>
       {soloLectura && (
@@ -440,7 +552,7 @@ export default function LeadsCampania() {
         <View style={styles.subRow}>
           <Text style={[styles.sub, { color: c.textMute }]}>
             {tab === 'activos'
-              ? `${activos.length} por atender · toca un encabezado para ordenar`
+              ? (movil ? `${activos.length} por atender · los más nuevos arriba` : `${activos.length} por atender · toca un encabezado para ordenar`)
               : tab === 'campanias'
                 ? 'Qué campaña funcionó mejor · toca una para ver sus leads'
                 : `${historial.length} enviados a tu CRM normal`}
@@ -456,13 +568,13 @@ export default function LeadsCampania() {
         {/* Pestañas: activos (por atender) / historial (ya enviados al CRM) */}
         <View style={styles.tabs}>
           <TouchableOpacity style={[styles.tabBtn, tab === 'activos' && styles.tabBtnOn]} onPress={() => setTab('activos')} activeOpacity={0.8}>
-            <Text style={[styles.tabTxt, { color: tab === 'activos' ? '#fff' : c.textMute }]}>Por atender ({activos.length})</Text>
+            <Text style={[styles.tabTxt, { color: tab === 'activos' ? '#fff' : c.textMute }]} numberOfLines={1}>{movil ? `Por atender · ${activos.length}` : `Por atender (${activos.length})`}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.tabBtn, tab === 'historial' && styles.tabBtnOn]} onPress={() => setTab('historial')} activeOpacity={0.8}>
-            <Text style={[styles.tabTxt, { color: tab === 'historial' ? '#fff' : c.textMute }]}>Enviados al CRM ({historial.length})</Text>
+            <Text style={[styles.tabTxt, { color: tab === 'historial' ? '#fff' : c.textMute }]} numberOfLines={1}>{movil ? `En CRM · ${historial.length}` : `Enviados al CRM (${historial.length})`}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.tabBtn, tab === 'campanias' && styles.tabBtnOn]} onPress={() => setTab('campanias')} activeOpacity={0.8}>
-            <Text style={[styles.tabTxt, { color: tab === 'campanias' ? '#fff' : c.textMute }]}>📊 Por campaña</Text>
+            <Text style={[styles.tabTxt, { color: tab === 'campanias' ? '#fff' : c.textMute }]} numberOfLines={1}>{movil ? '📊 Campañas' : '📊 Por campaña'}</Text>
           </TouchableOpacity>
         </View>
 
@@ -471,7 +583,7 @@ export default function LeadsCampania() {
             <Ionicons name="search-outline" size={16} color={c.textMute} style={{ marginRight: 8 }} />
             <TextInput
               style={[styles.searchInput, { color: c.text }]}
-              placeholder="Buscar por nombre, teléfono, zona o presupuesto…"
+              placeholder={movil ? 'Buscar nombre, teléfono, zona…' : 'Buscar por nombre, teléfono, zona o presupuesto…'}
               placeholderTextColor={c.textMute}
               value={busqueda}
               onChangeText={setBusqueda}
@@ -495,11 +607,24 @@ export default function LeadsCampania() {
               : <Text style={styles.enviarTxt}>🤖 Que el bot contacte a todos ({sinBot.length})</Text>}
           </TouchableOpacity>
         )}
+        {movil && leads.length > 0 && tab !== 'campanias' && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 10 }}>
+            {([['ingreso', 'Recientes'], ['nombre', 'Nombre'], ['presupuesto', 'Presupuesto'], ['zona', 'Zona']] as [SortCol, string][]).map(([k, t]) => {
+              const on = sort.col === k
+              return (
+                <TouchableOpacity key={k} onPress={() => toggleSort(k)}
+                  style={[styles.mOrden, { borderColor: on ? '#7c3aed' : c.border, backgroundColor: on ? '#7c3aed1f' : 'transparent' }]}>
+                  <Text style={{ color: on ? '#7c3aed' : c.textMute, fontWeight: '700', fontSize: 12 }}>{t}{on ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</Text>
+                </TouchableOpacity>
+              )
+            })}
+          </ScrollView>
+        )}
         {leads.length > 0 && tab === 'activos' && (
-          <View style={styles.legend}>
-            <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#22c55e' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>Nuevo / atendido</Text></View>
-            <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#f59e0b' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>+20 min sin atender</Text></View>
-            <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#ef4444' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>+1 h sin atender</Text></View>
+          <View style={[styles.legend, movil && { gap: 10, marginTop: 8 }]}>
+            <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#22c55e' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>{movil ? 'Nuevo' : 'Nuevo / atendido'}</Text></View>
+            <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#f59e0b' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>{movil ? '+20 min' : '+20 min sin atender'}</Text></View>
+            <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#ef4444' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>{movil ? '+1 h' : '+1 h sin atender'}</Text></View>
           </View>
         )}
       </View>
@@ -522,6 +647,16 @@ export default function LeadsCampania() {
           contentContainerStyle={styles.vScrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onPull} />}
         >
+          {movil ? (
+            <View style={{ paddingHorizontal: 12, paddingTop: 4, gap: 12 }}>
+              {ordenados.length === 0 && (
+                <Text style={[styles.emptyTxt, { color: c.textMute, textAlign: 'center', marginTop: 24 }]}>
+                  {busqueda ? `Sin resultados para “${busqueda}”.` : tab === 'activos' ? 'No tienes leads por atender 🎉' : 'Aún no has enviado ninguno a tu CRM normal.'}
+                </Text>
+              )}
+              {ordenados.map(tarjetaMovil)}
+            </View>
+          ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.hScrollContent}>
             <View style={[styles.tableCard, { borderColor: c.border, backgroundColor: c.card }]}>
               {/* Encabezado — orden: Nombre · Teléfono · Zona · Presupuesto */}
@@ -683,6 +818,7 @@ export default function LeadsCampania() {
               ))}
             </View>
           </ScrollView>
+          )}
         </ScrollView>
       )}
 
@@ -778,7 +914,26 @@ export default function LeadsCampania() {
 }
 
 const styles = StyleSheet.create({
-  botTodos: { backgroundColor: '#7c3aed', borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 10 },
+  botTodos: { backgroundColor: '#7c3aed', borderRadius: 999, paddingVertical: 12, alignItems: 'center', marginTop: 10 },
+  // Celular
+  mCard: { borderWidth: 1, borderRadius: 24, padding: 14, gap: 12, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
+  mFila: { flexDirection: 'row', alignItems: 'center' },
+  mAvatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  mSem: { position: 'absolute', right: -1, bottom: -1, width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
+  mNombre: { fontSize: 17, fontWeight: '800' },
+  mSub: { fontSize: 13, lineHeight: 18 },
+  mChip: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, maxWidth: '100%' },
+  mChipTxt: { fontSize: 12, fontWeight: '600' },
+  mResp: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, gap: 3 },
+  mAccion: { flex: 1, borderRadius: 18, paddingVertical: 10, alignItems: 'center', gap: 2, minHeight: 68, justifyContent: 'center' },
+  mAccionTxt: { fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  mCuenta: { fontSize: 10, fontWeight: '700', opacity: 0.8 },
+  mPill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8, minHeight: 38, justifyContent: 'center' },
+  mPillTxt: { fontSize: 13, fontWeight: '800' },
+  mNota: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
+  mMandar: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 999, paddingVertical: 12 },
+  mMandarTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  mOrden: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
   container: { flex: 1 },
   roBanner: { backgroundColor: '#1a6470', paddingVertical: 9, paddingHorizontal: 14, alignItems: 'center' },
   roBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
@@ -789,7 +944,7 @@ const styles = StyleSheet.create({
   limpiarBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#f3e8ff', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
   limpiarTxt: { fontSize: 12, fontWeight: '800', color: '#7c3aed' },
   tabs: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  tabBtn: { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center', backgroundColor: 'rgba(124,58,237,0.10)' },
+  tabBtn: { flex: 1, paddingVertical: 10, paddingHorizontal: 6, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(124,58,237,0.10)' },
   tabBtnOn: { backgroundColor: '#7c3aed' },
   tabTxt: { fontSize: 13, fontWeight: '800' },
   enviarBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#7c3aed', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
@@ -801,7 +956,7 @@ const styles = StyleSheet.create({
   enviadoTxt: { fontSize: 13, fontWeight: '800', color: '#16a34a' },
   enviadoFecha: { fontSize: 11 },
   deshacerTxt: { fontSize: 12, fontWeight: '700', color: '#7c3aed', textDecorationLine: 'underline' },
-  searchWrap: { flexDirection: 'row', alignItems: 'center', marginTop: 10, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: Platform.OS === 'web' ? 10 : 8 },
+  searchWrap: { flexDirection: 'row', alignItems: 'center', marginTop: 10, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: Platform.OS === 'web' ? 10 : 8 },
   searchInput: { flex: 1, fontSize: 15, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } as any : {}) },
   vScrollContent: { paddingBottom: 40 },
   hScrollContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 16, paddingBottom: 24 },
