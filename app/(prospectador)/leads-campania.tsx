@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, Platform,
-  Linking, ActivityIndicator, RefreshControl, Modal, TextInput,
+  Linking, ActivityIndicator, RefreshControl, Modal, TextInput, Alert,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -202,6 +202,43 @@ export default function LeadsCampania() {
     return arr
   }, [activos, historial, tab, sort, busqueda])
 
+  // ── Bot de campañas: que el bot contacte a uno o a toda la lista ──────
+  // (antes había una regla de "24 h sin que marques que contestó"; ahora el
+  // bot solo escribe cuando alguien lo pide aquí).
+  const idsVisibles = useMemo(() => ordenados.map(l => l.id), [ordenados])
+  const { data: convsBot = {}, refetch: refetchBot } = useQuery<Record<string, { id: string; estado: string; pausado: boolean }>>({
+    queryKey: ['bot-convs-leads', idsVisibles.join(',')],
+    enabled: idsVisibles.length > 0,
+    queryFn: async () => {
+      const { data } = await supabase.from('bot_conversaciones').select('id, cliente_id, estado, simulacion, bot_pausado, mensajes')
+        .in('cliente_id', idsVisibles.slice(0, 300)).eq('simulacion', false)
+      const m: Record<string, { id: string; estado: string; pausado: boolean }> = {}
+      for (const v of (data ?? []) as any[]) if ((v.mensajes?.length ?? 0) > 0) m[v.cliente_id] = { id: v.id, estado: v.estado, pausado: !!v.bot_pausado }
+      return m
+    },
+  })
+  const [botEnviando, setBotEnviando] = useState<string | null>(null)
+  const sinBot = useMemo(() => ordenados.filter(l => !convsBot[l.id]), [ordenados, convsBot])
+  const avisarBot = (t: string, m: string) => Platform.OS === 'web' ? window.alert(`${t}\n\n${m}`) : Alert.alert(t, m)
+  async function contactarConBot(ids: string[], etiqueta: string) {
+    const ok = Platform.OS === 'web'
+      ? window.confirm(`¿Que el bot le escriba por WhatsApp a ${etiqueta}?`)
+      : await new Promise<boolean>(res => Alert.alert('Bot de campañas', `¿Que el bot le escriba por WhatsApp a ${etiqueta}?`, [{ text: 'Cancelar', style: 'cancel', onPress: () => res(false) }, { text: 'Sí, mándalo', onPress: () => res(true) }]))
+    if (!ok) return
+    let enviados = 0, ya = 0; const errores: string[] = []
+    for (let i = 0; i < ids.length; i += 25) {
+      setBotEnviando(`${Math.min(i + 25, ids.length)}/${ids.length}`)
+      const { data, error } = await supabase.functions.invoke('bot-campania', { body: { contactar_clientes: ids.slice(i, i + 25) } })
+      if (error || data?.error) { errores.push(data?.error ?? error?.message); break }
+      enviados += data.enviados ?? 0; ya += data.yaContactados ?? 0; errores.push(...(data.errores ?? []))
+    }
+    setBotEnviando(null); refetchBot()
+    avisarBot(enviados ? `🤖 El bot ya le escribió a ${enviados}` : 'No se mandó ninguno',
+      [ya ? `${ya} ya tenían plática con el bot.` : '', errores.length ? `Errores: ${errores.slice(0, 3).join(' · ')}` : '',
+       enviados ? 'Cuando contesten, el bot los perfila y les agenda; te avisamos y se actualiza su ficha.' : ''].filter(Boolean).join('\n'))
+  }
+  const BOT_TXT: Record<string, string> = { pendiente: '⏳ Enviando', conversando: '💬 Platicando', listo: '✅ Listo', asignado: '✅ Te lo pasó', no_interesa: '✖ No le interesa', sin_respuesta: '… Sin respuesta' }
+
   function toggleSort(col: SortCol) {
     setSort(prev => prev.col === col
       ? { col, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
@@ -298,8 +335,8 @@ export default function LeadsCampania() {
 
   // Confirmación manual de respuesta — ni WhatsApp personal ni llamada pasan
   // por Twilio, así que no hay forma de detectarlo solo. Si en 24h nadie
-  // marca "Sí" aquí, el chatbot entra en acción (ver cron
-  // revisar-respuesta-campania).
+  // marca "Sí" aquí, no pasa nada solo: el bot entra cuando alguien toca
+  // "🤖 Contactar" o "Que el bot contacte a todos".
   function marcarRespuesta(l: Lead, respondio: boolean) {
     patchLead(l.id, { respuesta_cliente: respondio })
   }
@@ -439,6 +476,14 @@ export default function LeadsCampania() {
           </View>
         )}
 
+        {tab === 'activos' && sinBot.length > 0 && (
+          <TouchableOpacity style={styles.botTodos} disabled={!!botEnviando}
+            onPress={() => contactarConBot(sinBot.map(l => l.id), `${sinBot.length} lead${sinBot.length === 1 ? '' : 's'}${busqueda ? ' (los de esta búsqueda)' : ''}`)}>
+            {botEnviando
+              ? <Text style={styles.enviarTxt}>🤖 Mandando… {botEnviando}</Text>
+              : <Text style={styles.enviarTxt}>🤖 Que el bot contacte a todos ({sinBot.length})</Text>}
+          </TouchableOpacity>
+        )}
         {leads.length > 0 && tab === 'activos' && (
           <View style={styles.legend}>
             <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#22c55e' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>Nuevo / atendido</Text></View>
@@ -480,6 +525,7 @@ export default function LeadsCampania() {
                 <View style={[styles.th, { width: 88 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Llamar</Text></View>
                 <View style={[styles.th, { width: 152 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Ya lo contacté</Text></View>
                 <View style={[styles.th, { width: 130 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>¿Te contestó?</Text></View>
+                <View style={[styles.th, { width: 150 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>🤖 Bot</Text></View>
                 <View style={[styles.th, { width: 150 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Notas</Text></View>
                 <View style={[styles.th, { width: 160 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>{tab === 'activos' ? 'Mandar al CRM' : 'Enviado'}</Text></View>
               </View>
@@ -562,6 +608,21 @@ export default function LeadsCampania() {
                         <Text style={[styles.respBtnTxt, l.respuesta_cliente === false && { color: '#fff' }]}>No</Text>
                       </TouchableOpacity>
                     </View>
+                  </View>
+                  <View style={[styles.td, { width: 150, alignItems: 'center' }]}>
+                    {convsBot[l.id] ? (
+                      <TouchableOpacity onPress={() => router.push(`/(prospectador)/platica-bot?conv=${convsBot[l.id].id}` as any)}>
+                        <Text style={[styles.tdTxt, { color: '#7c3aed', fontWeight: '700', textAlign: 'center' }]}>
+                          {convsBot[l.id].pausado ? '✋ Tomada' : BOT_TXT[convsBot[l.id].estado] ?? convsBot[l.id].estado}
+                        </Text>
+                        <Text style={{ color: c.textMute, fontSize: 10, textAlign: 'center' }}>ver plática</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <TouchableOpacity style={[styles.enviarBtn, { backgroundColor: '#7c3aed' }]} disabled={!!botEnviando}
+                        onPress={() => contactarConBot([l.id], l.nombre)} activeOpacity={0.85}>
+                        <Text style={styles.enviarTxt}>🤖 Contactar</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                   <View style={[styles.td, { width: 150 }]}>
                     <TouchableOpacity
@@ -704,6 +765,7 @@ export default function LeadsCampania() {
 }
 
 const styles = StyleSheet.create({
+  botTodos: { backgroundColor: '#7c3aed', borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 10 },
   container: { flex: 1 },
   roBanner: { backgroundColor: '#1a6470', paddingVertical: 9, paddingHorizontal: 14, alignItems: 'center' },
   roBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },

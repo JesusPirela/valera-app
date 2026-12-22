@@ -86,7 +86,7 @@ serve(async (req) => {
         await db.from('notificaciones').insert({
           user_id: aQuien, tipo: 'lead_caliente', cliente_id: conv.cliente_id ?? null,
           titulo: `💬 ${conv.nombre ?? 'Tu lead'} te escribió`, mensaje: texto.slice(0, 180),
-          accion_url: `/(admin)/simulador-bot?conv=${conv.id}`, leida: false, push_enviado: false,
+          accion_url: `/(prospectador)/platica-bot?conv=${conv.id}`, leida: false, push_enviado: false,
         })
       }
       return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
