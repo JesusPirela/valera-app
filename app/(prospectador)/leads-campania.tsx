@@ -576,6 +576,11 @@ export default function LeadsCampania() {
           </View>
         )}
 
+        {esAdmin && tab === 'activos' && ordenados.length > 0 && sinBot.length === 0 && (
+          <View style={[styles.botTodos, { backgroundColor: 'rgba(124,58,237,0.12)' }]}>
+            <Text style={[styles.enviarTxt, { color: '#7c3aed' }]}>🤖 Todos ya están con el bot</Text>
+          </View>
+        )}
         {esAdmin && tab === 'activos' && sinBot.length > 0 && (
           <TouchableOpacity style={styles.botTodos} disabled={!!botEnviando}
             onPress={() => contactarConBot(sinBot.map(l => l.id), `${sinBot.length} lead${sinBot.length === 1 ? '' : 's'}${busqueda ? ' (los de esta búsqueda)' : ''}`)}>
