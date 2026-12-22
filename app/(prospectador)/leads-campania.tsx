@@ -218,6 +218,17 @@ export default function LeadsCampania() {
     },
   })
   const [botEnviando, setBotEnviando] = useState<string | null>(null)
+  // Mandar leads al bot es solo de admins.
+  const { data: esAdmin = false } = useQuery({
+    queryKey: ['soy-admin'],
+    staleTime: 10 * 60 * 1000,
+    queryFn: async () => {
+      const { data: { user } } = await getUsuarioActual()
+      if (!user) return false
+      const { data } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
+      return data?.role === 'admin'
+    },
+  })
   const sinBot = useMemo(() => ordenados.filter(l => !convsBot[l.id]), [ordenados, convsBot])
   const avisarBot = (t: string, m: string) => Platform.OS === 'web' ? window.alert(`${t}\n\n${m}`) : Alert.alert(t, m)
   async function contactarConBot(ids: string[], etiqueta: string) {
@@ -476,7 +487,7 @@ export default function LeadsCampania() {
           </View>
         )}
 
-        {tab === 'activos' && sinBot.length > 0 && (
+        {esAdmin && tab === 'activos' && sinBot.length > 0 && (
           <TouchableOpacity style={styles.botTodos} disabled={!!botEnviando}
             onPress={() => contactarConBot(sinBot.map(l => l.id), `${sinBot.length} lead${sinBot.length === 1 ? '' : 's'}${busqueda ? ' (los de esta búsqueda)' : ''}`)}>
             {botEnviando
@@ -617,6 +628,8 @@ export default function LeadsCampania() {
                         </Text>
                         <Text style={{ color: c.textMute, fontSize: 10, textAlign: 'center' }}>ver plática</Text>
                       </TouchableOpacity>
+                    ) : !esAdmin ? (
+                      <Text style={[styles.tdTxt, { color: c.textMute }]}>—</Text>
                     ) : (
                       <TouchableOpacity style={[styles.enviarBtn, { backgroundColor: '#7c3aed' }]} disabled={!!botEnviando}
                         onPress={() => contactarConBot([l.id], l.nombre)} activeOpacity={0.85}>

@@ -272,6 +272,7 @@ serve(async (req) => {
     // la plática se liga a ese cliente y, cuando el bot lo deja listo, se le
     // actualiza la ficha y se le avisa al asesor (no se crea otro cliente).
     if (Array.isArray(body.contactar_clientes)) {
+      if (!quien.servidor && quien.role !== 'admin') return json({ error: 'Solo un admin puede mandar leads al bot.' }, 403)
       const ids = body.contactar_clientes.map(String).slice(0, 30)
       const { data: clis } = await db.from('clientes').select('id, nombre, telefono, responsable_id').in('id', ids).is('eliminado_at', null)
       const res = { enviados: 0, yaContactados: 0, sinCampania: 0, errores: [] as string[] }
