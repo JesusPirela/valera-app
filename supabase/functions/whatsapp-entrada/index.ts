@@ -55,7 +55,7 @@ serve(async (req) => {
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const { data: convs } = await db.from('bot_conversaciones')
-      .select('id, telefono, estado').eq('simulacion', false)
+      .select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').eq('simulacion', false)
       .ilike('telefono', `%${de.slice(-7)}%`).order('updated_at', { ascending: false }).limit(10)
     const conv = (convs ?? []).find(c => tel10(c.telefono) === de)
     if (!conv) return prueba ? decide('make: sin conversación', { de, convs }) : aMake(raw, tipo)
@@ -70,13 +70,29 @@ serve(async (req) => {
       return aMake(raw, tipo)
     }
 
-    // Ya con un asesor (o descartado): el bot no se mete, y Make tampoco.
-    if (!['conversando', 'listo'].includes(conv.estado)) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
-
     // Texto del cliente; un botón de respuesta rápida llega como texto también.
     const texto = String(params.ButtonText || params.Body || '').trim()
       || (Number(params.NumMedia ?? 0) > 0 ? '(mandó una foto o audio)' : '')
     if (!texto) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
+
+    // Una persona tomó la plática, o ya está con su asesor: el bot no
+    // contesta (ni Make). Se guarda el mensaje y se le avisa a esa persona.
+    if (conv.bot_pausado || conv.estado === 'asignado') {
+      await db.from('bot_conversaciones').update({
+        mensajes: [...(conv.mensajes ?? []), { rol: 'cliente', texto, sid: params.MessageSid }], updated_at: new Date().toISOString(),
+      }).eq('id', conv.id)
+      const aQuien = conv.pausado_por ?? conv.asignado_a
+      if (aQuien) {
+        await db.from('notificaciones').insert({
+          user_id: aQuien, tipo: 'lead_caliente', cliente_id: conv.cliente_id ?? null,
+          titulo: `💬 ${conv.nombre ?? 'Tu lead'} te escribió`, mensaje: texto.slice(0, 180),
+          accion_url: `/(admin)/simulador-bot?conv=${conv.id}`, leida: false, push_enviado: false,
+        })
+      }
+      return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
+    }
+    // Descartado o sin interés: tampoco contesta nadie.
+    if (!['conversando', 'listo'].includes(conv.estado)) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
 
     // Se le contesta a Twilio YA y el bot trabaja en segundo plano: si Twilio
     // espera más de ~15 s, da el mensaje por perdido y se lo manda a Make.

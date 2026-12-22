@@ -19,7 +19,7 @@ type Camp = { id: string; nombre: string; estado: string | null; modo_bot: boole
 type Conv = {
   id: string; nombre: string | null; telefono: string | null; estado: string; motivo_listo: string | null
   perfil: Record<string, unknown>; cita: { texto?: string } | null; mensajes: { rol: string; texto: string }[]
-  asignado_a: string | null; cliente_id: string | null; updated_at: string; listo_at: string | null; simulacion: boolean
+  asignado_a: string | null; cliente_id: string | null; updated_at: string; listo_at: string | null; simulacion: boolean; bot_pausado?: boolean
 }
 type Asesor = { id: string; nombre: string }
 
@@ -75,7 +75,7 @@ export default function BotCampanias() {
     }
     if (actual) {
       const { data } = await supabase.from('bot_conversaciones')
-        .select('id, nombre, telefono, estado, motivo_listo, perfil, cita, mensajes, asignado_a, cliente_id, updated_at, listo_at, simulacion')
+        .select('id, nombre, telefono, estado, motivo_listo, perfil, cita, mensajes, asignado_a, cliente_id, updated_at, listo_at, simulacion, bot_pausado')
         .eq('campania_id', actual).order('updated_at', { ascending: false })
       setConvs((data ?? []) as Conv[])
     } else setConvs([])
@@ -214,6 +214,7 @@ export default function BotCampanias() {
                           <Text style={{ color: e.color, fontSize: 11, fontWeight: '800' }}>{e.txt}</Text>
                         </View>
                       </View>
+                      {!!v.bot_pausado && <Text style={{ color: '#7c3aed', fontSize: 12, fontWeight: '800' }}>✋ Una persona tomó la plática (el bot no contesta)</Text>}
                       {!!v.motivo_listo && <Text style={{ color: '#16a34a', fontSize: 12, fontWeight: '700' }}>{MOTIVO[v.motivo_listo]}</Text>}
                       {!!datos && <Text style={{ color: c.text, fontSize: 12 }}>🧾 {datos}</Text>}
                       {!!v.cita?.texto && <Text style={{ color: '#b45309', fontSize: 12 }}>📅 Cita propuesta (sin confirmar): {v.cita.texto}</Text>}

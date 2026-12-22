@@ -13,7 +13,7 @@ import { useColors } from '../../lib/ThemeContext'
 const TEAL = '#1a6470'
 
 type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null }
-type Burbuja = { rol: 'bot' | 'cliente'; texto: string; props?: Prop[]; nota?: string }
+type Burbuja = { rol: 'bot' | 'cliente' | 'asesor'; texto: string; props?: Prop[]; nota?: string }
 
 // Así llega un lead de Facebook (mismo formato que leads_campania.extra).
 const LEAD_EJEMPLO = {
@@ -54,6 +54,8 @@ export default function SimuladorBot() {
   const [lead, setLead] = useState({ nombre: LEAD_EJEMPLO.nombre, telefono: LEAD_EJEMPLO.telefono, campania: LEAD_EJEMPLO.campania, ad: LEAD_EJEMPLO.ad })
 
   const [real, setReal] = useState(false)
+  const [pausado, setPausado] = useState(false)
+  const [mio, setMio] = useState('')
   const realRef = useRef(false)
   useEffect(() => {
     if (!conv) return
@@ -65,10 +67,11 @@ export default function SimuladorBot() {
       const v = data?.conversacion
       if (v && vivo) {
         setReal(v.simulacion === false); realRef.current = v.simulacion === false
+        setPausado(!!v.bot_pausado)
         setLead({ nombre: v.nombre ?? 'Lead', telefono: v.telefono ?? '', campania: v.campanias?.nombre ?? '', ad: v.leads_campania?.ad ?? '' })
         setInfo({ respuestas: v.respuestas })
         setPerfil(v.perfil ?? {})
-        setChat((v.mensajes ?? []).map((m: any) => ({ rol: m.rol, texto: m.texto, nota: m.props?.length ? `📷 ${m.props.join(', ')}` : undefined })))
+        setChat((v.mensajes ?? []).map((m: any) => ({ rol: m.rol, texto: m.texto, nota: m.rol === 'asesor' ? `👤 ${m.por ?? 'Equipo'}` : m.props?.length ? `📷 ${m.props.join(', ')}` : undefined })))
         if (v.cita?.texto) setCita(v.cita.texto)
         if (v.estado === 'asignado') setEstado('Ya está en el CRM de un asesor: el bot ya no contesta')
         else if (v.estado === 'listo') setEstado('✅ Listo para asignar a un asesor')
@@ -90,6 +93,27 @@ export default function SimuladorBot() {
     })
     if (error || data?.error) throw new Error(data?.error ?? error?.message ?? 'Error')
     return data
+  }
+
+  async function pausar(v: boolean) {
+    if (!conv) return
+    setCargando(true)
+    const { data, error } = await supabase.functions.invoke('bot-campania', { body: { conversacion_id: conv, pausar: v } })
+    setCargando(false)
+    if (error || data?.error) return setEstado(`⚠️ ${data?.error ?? error?.message}`)
+    setPausado(v)
+    setEstado(v ? '✋ Tomaste la plática: el bot ya no le contesta. Escríbele abajo.' : '🤖 El bot retomó la plática.')
+  }
+  async function mandarMio() {
+    const msg = mio.trim()
+    if (!msg || !conv || cargando) return
+    setCargando(true)
+    const { data, error } = await supabase.functions.invoke('bot-campania', { body: { conversacion_id: conv, humano: msg } })
+    setCargando(false)
+    if (error || data?.error) return setEstado(`⚠️ ${data?.error ?? error?.message}`)
+    setMio(''); setPausado(true)
+    setChat(prev => [...prev, { rol: 'asesor', texto: msg, nota: '👤 Tú' }])
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80)
   }
 
   async function iniciar() {
@@ -179,8 +203,8 @@ export default function SimuladorBot() {
         )}
         {chat.map((b, i) => (
           <View key={i} style={{ alignItems: b.rol === 'cliente' ? 'flex-end' : 'flex-start' }}>
-            <View style={[s.burbuja, b.rol === 'cliente' ? s.cliente : { backgroundColor: c.card, borderColor: c.border, borderWidth: 1 }]}>
-              <Text style={{ color: b.rol === 'cliente' ? '#0b2b1a' : c.text, fontSize: 14 }}>{b.texto}</Text>
+            <View style={[s.burbuja, b.rol === 'cliente' ? s.cliente : b.rol === 'asesor' ? s.asesor : { backgroundColor: c.card, borderColor: c.border, borderWidth: 1 }]}>
+              <Text style={{ color: b.rol === 'cliente' ? '#0b2b1a' : b.rol === 'asesor' ? '#1e1b4b' : c.text, fontSize: 14 }}>{b.texto}</Text>
             </View>
             {b.props?.map(p => (
               <View key={p.codigo} style={[s.prop, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -206,8 +230,29 @@ export default function SimuladorBot() {
       )}
 
       {real ? (
-        <View style={[s.barra, { backgroundColor: c.card, borderColor: c.border }]}>
-          <Text style={{ color: c.textMute, fontSize: 12, flex: 1, textAlign: 'center' }}>📲 Plática real por WhatsApp · se actualiza sola · aquí solo se ve</Text>
+        <View style={[s.barraReal, { backgroundColor: c.card, borderColor: c.border }]}>
+          {pausado ? (
+            <>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <TextInput
+                  style={[s.input, { color: c.text, borderColor: c.border }]}
+                  value={mio} onChangeText={setMio} multiline
+                  placeholder={`Escríbele a ${lead.nombre.split(' ')[0]} por WhatsApp…`} placeholderTextColor={c.textMute}
+                />
+                <TouchableOpacity style={[s.enviar, { opacity: mio.trim() && !cargando ? 1 : 0.5 }]} onPress={mandarMio} disabled={!mio.trim() || cargando}>
+                  <Text style={{ color: '#fff', fontWeight: '800' }}>➤</Text>
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity onPress={() => pausar(false)} disabled={cargando} style={{ alignSelf: 'center', paddingTop: 6 }}>
+                <Text style={{ color: TEAL, fontWeight: '800', fontSize: 12 }}>🤖 Devolver la plática al bot</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity style={[s.tomar]} onPress={() => pausar(true)} disabled={cargando}>
+              <Text style={{ color: '#fff', fontWeight: '800' }}>✋ Tomar la plática (el bot deja de contestar)</Text>
+            </TouchableOpacity>
+          )}
+          <Text style={{ color: c.textMute, fontSize: 10, textAlign: 'center', marginTop: 4 }}>📲 Plática real por WhatsApp · se actualiza sola</Text>
         </View>
       ) : (
       <View style={[s.barra, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -243,12 +288,15 @@ const s = StyleSheet.create({
   vacio: { textAlign: 'center', marginTop: 30, paddingHorizontal: 20 },
   burbuja: { maxWidth: '85%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
   cliente: { backgroundColor: '#d9fdd3' },
+  asesor: { backgroundColor: '#e0e7ff' },
   prop: { width: 230, borderRadius: 12, borderWidth: 1, padding: 8, marginTop: 6, gap: 2 },
   propFoto: { width: '100%', height: 120, borderRadius: 8, marginBottom: 4, backgroundColor: '#0002' },
   propTit: { fontSize: 13, fontWeight: '700' },
   nota: { fontSize: 10, marginTop: 2, marginHorizontal: 4 },
   panel: { marginHorizontal: 12, padding: 8, borderRadius: 10, borderWidth: 1, gap: 2 },
   panelTxt: { fontSize: 12 },
+  barraReal: { padding: 10, borderTopWidth: 1 },
+  tomar: { backgroundColor: '#7c3aed', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   barra: { flexDirection: 'row', gap: 8, padding: 10, borderTopWidth: 1, alignItems: 'center' },
   input: { flex: 1, borderWidth: 1, borderRadius: 20, paddingHorizontal: 14, paddingVertical: Platform.OS === 'web' ? 10 : 8, fontSize: 14 },
   enviar: { backgroundColor: '#188741', width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },

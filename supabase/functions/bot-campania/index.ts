@@ -30,7 +30,7 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente'; texto: string; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
+type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
 type Perfil = {
   nombre?: string | null
   operacion?: 'venta' | 'renta' | null
@@ -272,17 +272,48 @@ serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     let conv: any = null
     if (typeof body.conversacion_id === 'string') {
-      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
       const { data } = await db.from('bot_conversaciones')
         .select('*, leads_campania(nombre, telefono, ad_set, ad, extra), campanias(nombre, bot_asesor_auto)')
         .eq('id', body.conversacion_id).maybeSingle()
       if (!data) return json({ error: 'No existe esa conversación.' }, 404)
+      // Staff, o el asesor al que ya se le asignó (para que él siga la plática).
+      if (!staff && data.asignado_a !== quien.id) return json({ error: 'Solo admin, supervisor o su asesor.' }, 403)
       conv = data
+
+      // ✋ Tomar / 🤖 devolver la plática.
+      if (typeof body.pausar === 'boolean') {
+        await db.from('bot_conversaciones').update({
+          bot_pausado: body.pausar, pausado_por: body.pausar ? quien.id : null,
+          pausado_at: body.pausar ? new Date().toISOString() : null, updated_at: new Date().toISOString(),
+        }).eq('id', conv.id)
+        return json({ ok: true, pausado: body.pausar })
+      }
+      // Una persona le escribe al cliente desde el número del bot.
+      if (typeof body.humano === 'string' && body.humano.trim()) {
+        if (conv.simulacion !== false) return json({ error: 'Esta plática es de simulación: no hay WhatsApp al cual escribir.' }, 400)
+        const texto = body.humano.trim().slice(0, 1500)
+        const env = await enviarWA(String(conv.telefono), { texto })
+        if (!env.ok) {
+          const fuera = /63016|24/.test(env.error ?? '')
+          return json({ error: fuera
+            ? 'WhatsApp no deja escribirle texto libre: pasaron más de 24 h desde su último mensaje. Hay que esperar a que él escriba, o mandarle una plantilla aprobada.'
+            : `No se pudo mandar: ${env.error}` }, 400)
+        }
+        const { data: yo } = quien.id ? await db.from('profiles').select('nombre').eq('id', quien.id).maybeSingle() : { data: null }
+        const msgs = [...(conv.mensajes ?? []), { rol: 'asesor', por: yo?.nombre ?? 'Equipo', texto, sid: env.sid }]
+        // Escribir a mano pausa al bot (si no, el bot contestaría encima).
+        await db.from('bot_conversaciones').update({
+          mensajes: msgs, bot_pausado: true, pausado_por: conv.pausado_por ?? quien.id,
+          pausado_at: conv.pausado_at ?? new Date().toISOString(), updated_at: new Date().toISOString(),
+        }).eq('id', conv.id)
+        return json({ ok: true })
+      }
       if (body.cargar) {
         const resp = Object.entries((conv.leads_campania?.extra ?? {}) as Record<string, string>).map(([k, v]) => [bonito(k), bonito(String(v))])
         return json({ conversacion: { ...conv, respuestas: resp } })
       }
       if (conv.estado === 'asignado') return json({ mensajes: [], estado: 'asignado', aviso: 'Este lead ya está en el CRM de un asesor: el bot ya no le contesta.' })
+      if (conv.bot_pausado && body.mensaje) return json({ mensajes: [], estado: conv.estado, aviso: 'El bot está pausado: una persona tomó esta plática.' })
       // Una plática REAL (por WhatsApp) solo la mueve el WhatsApp del cliente
       // (función whatsapp-entrada), nunca alguien escribiendo en el simulador.
       if (conv.simulacion === false && body.mensaje && !quien.servidor) {
@@ -388,7 +419,7 @@ serve(async (req) => {
     const props = [...nuevas, ...(await datosDe(db, yaEnviadas.slice(-8)))]
     // 3) Respuesta
     const conversacion = [...historial, { rol: 'cliente', texto: mensaje, ref: ref ?? undefined } as Msg]
-      .map(m => `${m.rol === 'bot' ? 'Valera' : 'Cliente'}${m.ref ? ` (respondiendo a la foto de ${m.ref})` : ''}: ${m.texto}${m.props?.length ? `\n[Fotos enviadas en ese mensaje, en orden: ${m.props.map((c, i) => `${i + 1}) ${c}`).join(', ')}]` : ''}`).join('\n')
+      .map(m => `${m.rol === 'bot' ? 'Valera' : m.rol === 'asesor' ? `Valera (${m.por ?? 'asesor'})` : 'Cliente'}${m.ref ? ` (respondiendo a la foto de ${m.ref})` : ''}: ${m.texto}${m.props?.length ? `\n[Fotos enviadas en ese mensaje, en orden: ${m.props.map((c, i) => `${i + 1}) ${c}`).join(', ')}]` : ''}`).join('\n')
     const r = await pedirJson(
       elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
         : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
