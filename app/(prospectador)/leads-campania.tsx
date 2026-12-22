@@ -436,96 +436,73 @@ export default function LeadsCampania() {
   const irDetalle = (l: Lead) => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)
   const tarjetaMovil = (l: Lead) => {
     const sem = semaforo(l)
-    const resp = otrasRespuestas(l)
     const bot = convsBot[l.id]
     const datos = [prettyZona(l.zona_busqueda), prettyPresu(l.presupuesto)].filter(x => x && x !== '—')
+    // Botón redondo de icono con una palabra abajo (como los de una app de celular).
+    const Redondo = ({ icon, color, txt, onPress, badge, punto, off }: { icon: any; color: string; txt: string; onPress: () => void; badge?: string; punto?: boolean; off?: boolean }) => (
+      <TouchableOpacity style={[styles.mBtn, off && { opacity: 0.4 }]} onPress={onPress} disabled={off} activeOpacity={0.7}>
+        <View style={[styles.mCirculo, { backgroundColor: color + '1f' }]}>
+          <Ionicons name={icon} size={22} color={color} />
+          {!!badge && <View style={[styles.mBadge, { backgroundColor: color }]}><Text style={styles.mBadgeTxt}>{badge}</Text></View>}
+          {punto && <View style={[styles.mPunto, { backgroundColor: color, borderColor: c.card }]} />}
+        </View>
+        <Text style={[styles.mBtnTxt, { color: c.textMute }]} numberOfLines={1}>{txt}</Text>
+      </TouchableOpacity>
+    )
     return (
       <View key={l.id} style={[styles.mCard, { backgroundColor: c.card, borderColor: c.border }]}>
-        <TouchableOpacity activeOpacity={0.7} onPress={() => irDetalle(l)} style={{ gap: 6 }}>
-          <View style={styles.mFila}>
-            <View style={[styles.mAvatar, { backgroundColor: sem.color + '26' }]}>
-              <Text style={{ color: sem.color, fontWeight: '900', fontSize: 15 }}>
-                {(l.nombre ?? '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('')}
-              </Text>
-              <View style={[styles.mSem, { backgroundColor: sem.color, borderColor: c.card }]} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[styles.mNombre, { color: c.text }]} numberOfLines={1}>{l.nombre}</Text>
-              <Text style={[styles.mSub, { color: c.textMute }]} numberOfLines={1}>{l.telefono} · {fechaIngreso(l.created_at)}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={c.textMute} />
+        <TouchableOpacity activeOpacity={0.7} onPress={() => irDetalle(l)} style={styles.mFila}>
+          <View style={[styles.mAvatar, { backgroundColor: sem.color + '26' }]}>
+            <Text style={{ color: sem.color, fontWeight: '900', fontSize: 15 }}>
+              {(l.nombre ?? '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('')}
+            </Text>
+            <View style={[styles.mSem, { backgroundColor: sem.color, borderColor: c.card }]} />
           </View>
-          {datos.length > 0 && (
-            <View style={[styles.mFila, { flexWrap: 'wrap', gap: 6 }]}>
-              {datos.map(d => (
-                <View key={d} style={[styles.mChip, { backgroundColor: c.bg }]}><Text style={[styles.mChipTxt, { color: c.textSub }]} numberOfLines={1}>{d}</Text></View>
-              ))}
-            </View>
-          )}
-          {resp.length > 0 && (
-            <View style={[styles.mResp, { backgroundColor: c.bg }]}>
-              {resp.slice(0, 3).map(x => (
-                <Text key={x.pregunta} style={[styles.mSub, { color: c.textSub }]} numberOfLines={2}>
-                  <Text style={{ color: c.textMute }}>{x.pregunta} </Text>{x.valor}
-                </Text>
-              ))}
-            </View>
-          )}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.mNombre, { color: c.text }]} numberOfLines={1}>{l.nombre}</Text>
+            <Text style={[styles.mSub, { color: c.textMute }]} numberOfLines={1}>{fechaIngreso(l.created_at)}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={c.textMute} />
         </TouchableOpacity>
+
+        {datos.length > 0 && (
+          <View style={[styles.mFila, { gap: 6 }]}>
+            {datos.map(d => (
+              <View key={d} style={[styles.mChip, { backgroundColor: c.bg, flexShrink: 1 }]}><Text style={[styles.mChipTxt, { color: c.textSub }]} numberOfLines={1}>{d}</Text></View>
+            ))}
+          </View>
+        )}
 
         {tab === 'activos' ? (
           <>
-            {/* Contactar: botones grandes, del tamaño del dedo */}
-            <View style={[styles.mFila, { gap: 8 }]}>
-              <TouchableOpacity style={[styles.mAccion, { backgroundColor: '#16a34a1f' }]} onPress={() => contactarWhatsApp(l)} activeOpacity={0.75}>
-                <Ionicons name="logo-whatsapp" size={20} color="#16a34a" />
-                <Text style={[styles.mAccionTxt, { color: '#16a34a' }]}>WhatsApp</Text>
-                <Text style={[styles.mCuenta, { color: '#16a34a' }]}>{l.wa_count ?? 0}/{META}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.mAccion, { backgroundColor: '#2563eb1f' }]} onPress={() => contactarLlamada(l)} activeOpacity={0.75}>
-                <Ionicons name="call" size={19} color="#2563eb" />
-                <Text style={[styles.mAccionTxt, { color: '#2563eb' }]}>Llamar</Text>
-                <Text style={[styles.mCuenta, { color: '#2563eb' }]}>{l.call_count ?? 0}/{META}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.mAccion, { backgroundColor: '#0f766e1f' }, soloLectura && { opacity: 0.4 }]} onPress={() => setContactoManual(l)} disabled={soloLectura} activeOpacity={0.75}>
-                <Ionicons name="checkmark-circle" size={20} color="#0f766e" />
-                <Text style={[styles.mAccionTxt, { color: '#0f766e' }]}>Ya lo contacté</Text>
-              </TouchableOpacity>
+            <View style={styles.mBotones}>
+              <Redondo icon="logo-whatsapp" color="#16a34a" txt="WhatsApp" badge={`${l.wa_count ?? 0}/${META}`} onPress={() => contactarWhatsApp(l)} />
+              <Redondo icon="call" color="#2563eb" txt="Llamar" badge={`${l.call_count ?? 0}/${META}`} onPress={() => contactarLlamada(l)} />
+              <Redondo icon="checkmark-done" color="#0f766e" txt="Contacté" onPress={() => setContactoManual(l)} off={soloLectura} />
+              {bot
+                ? <Redondo icon="chatbubbles" color="#7c3aed" txt={bot.pausado ? 'Tomada' : 'Bot'} punto onPress={() => router.push(`/(prospectador)/platica-bot?conv=${bot.id}` as any)} />
+                : <Redondo icon="sparkles" color="#7c3aed" txt="Bot" onPress={() => contactarConBot([l.id], l.nombre)} off={!esAdmin || soloLectura || !!botEnviando} />}
+              <Redondo icon="create-outline" color="#b45309" txt="Nota" punto={!!l.notas} onPress={() => setNotaModal({ id: l.id, nombre: l.nombre, value: l.notas ?? '' })} />
             </View>
 
-            <View style={[styles.mFila, { gap: 8, flexWrap: 'wrap' }]}>
-              <Text style={[styles.mSub, { color: c.textMute }]}>¿Te contestó?</Text>
-              <TouchableOpacity style={[styles.mPill, { borderColor: c.border }, l.respuesta_cliente === true && { backgroundColor: '#16a34a', borderColor: '#16a34a' }]} onPress={() => marcarRespuesta(l, true)}>
-                <Text style={[styles.mPillTxt, { color: l.respuesta_cliente === true ? '#fff' : c.text }]}>Sí</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.mPill, { borderColor: c.border }, l.respuesta_cliente === false && { backgroundColor: '#dc2626', borderColor: '#dc2626' }]} onPress={() => marcarRespuesta(l, false)}>
-                <Text style={[styles.mPillTxt, { color: l.respuesta_cliente === false ? '#fff' : c.text }]}>No</Text>
-              </TouchableOpacity>
+            <View style={[styles.mFila, { gap: 8, flexWrap: 'wrap', rowGap: 10 }]}>
+              {/* ¿Contestó? como un solo control redondo */}
+              <View style={[styles.mSegmento, { borderColor: c.border }]}>
+                <Text style={[styles.mSegTxt, { color: c.textMute }]}>¿Contestó?</Text>
+                <TouchableOpacity style={[styles.mSeg, l.respuesta_cliente === true && { backgroundColor: '#16a34a' }]} onPress={() => marcarRespuesta(l, true)}>
+                  <Text style={[styles.mPillTxt, { color: l.respuesta_cliente === true ? '#fff' : c.text }]}>Sí</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.mSeg, l.respuesta_cliente === false && { backgroundColor: '#dc2626' }]} onPress={() => marcarRespuesta(l, false)}>
+                  <Text style={[styles.mPillTxt, { color: l.respuesta_cliente === false ? '#fff' : c.text }]}>No</Text>
+                </TouchableOpacity>
+              </View>
               <View style={{ flex: 1 }} />
-              {bot ? (
-                <TouchableOpacity style={[styles.mPill, { backgroundColor: '#7c3aed1f', borderColor: '#7c3aed55' }]} onPress={() => router.push(`/(prospectador)/platica-bot?conv=${bot.id}` as any)}>
-                  <Text style={[styles.mPillTxt, { color: '#7c3aed' }]}>{bot.pausado ? '✋ Tomada' : BOT_TXT[bot.estado] ?? bot.estado} ›</Text>
-                </TouchableOpacity>
-              ) : esAdmin && !soloLectura ? (
-                <TouchableOpacity style={[styles.mPill, { backgroundColor: '#7c3aed', borderColor: '#7c3aed' }]} disabled={!!botEnviando} onPress={() => contactarConBot([l.id], l.nombre)}>
-                  <Text style={[styles.mPillTxt, { color: '#fff' }]}>🤖 Que lo contacte el bot</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-
-            <TouchableOpacity style={[styles.mNota, { backgroundColor: c.bg }]} onPress={() => setNotaModal({ id: l.id, nombre: l.nombre, value: l.notas ?? '' })} activeOpacity={0.7}>
-              <Ionicons name="create-outline" size={15} color={l.notas ? c.textMute : '#7c3aed'} />
-              <Text style={[styles.mSub, { color: l.notas ? c.textSub : '#7c3aed', flex: 1, fontWeight: l.notas ? '400' : '700' }]} numberOfLines={2}>{l.notas || 'Agregar nota'}</Text>
-            </TouchableOpacity>
-
-            <View style={[styles.mFila, { gap: 8 }]}>
               <TouchableOpacity style={[styles.mMandar, { backgroundColor: '#7c3aed' }]} onPress={() => enviarACrm(l)} activeOpacity={0.85}>
-                <Ionicons name="arrow-redo" size={15} color="#fff" />
-                <Text style={styles.mMandarTxt}>A clientes</Text>
+                <Ionicons name="arrow-redo" size={14} color="#fff" />
+                <Text style={styles.mMandarTxt}>Clientes</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.mMandar, { backgroundColor: '#8a5a1f' }]} onPress={() => setAPropietario(l)} activeOpacity={0.85}>
-                <Ionicons name="home" size={15} color="#fff" />
-                <Text style={styles.mMandarTxt}>A propietarios</Text>
+              <TouchableOpacity style={[styles.mMandarIcono, { backgroundColor: '#8a5a1f' }]} onPress={() => setAPropietario(l)} activeOpacity={0.85} accessibilityLabel="Mandar a propietarios">
+                <Ionicons name="home" size={16} color="#fff" />
               </TouchableOpacity>
             </View>
           </>
@@ -533,7 +510,7 @@ export default function LeadsCampania() {
           <View style={[styles.mFila, { gap: 10 }]}>
             <Text style={styles.enviadoTxt}>✓ En tu CRM</Text>
             {l.enviado_crm_at ? <Text style={[styles.mSub, { color: c.textMute, flex: 1 }]}>{fechaCorta(l.enviado_crm_at)}</Text> : <View style={{ flex: 1 }} />}
-            <TouchableOpacity style={[styles.mPill, { borderColor: c.border }]} onPress={() => regresarACampania(l)}>
+            <TouchableOpacity style={[styles.mSiNo, { borderColor: c.border }]} onPress={() => regresarACampania(l)}>
               <Text style={[styles.mPillTxt, { color: c.text }]}>Deshacer</Text>
             </TouchableOpacity>
           </View>
@@ -549,7 +526,7 @@ export default function LeadsCampania() {
       )}
       <View style={styles.headerBar}>
         <Text style={[styles.title, { color: c.text }]}>📣 Leads de campaña</Text>
-        <View style={styles.subRow}>
+        {!movil && <View style={styles.subRow}>
           <Text style={[styles.sub, { color: c.textMute }]}>
             {tab === 'activos'
               ? (movil ? `${activos.length} por atender · los más nuevos arriba` : `${activos.length} por atender · toca un encabezado para ordenar`)
@@ -563,7 +540,7 @@ export default function LeadsCampania() {
               <Text style={styles.limpiarTxt}>Limpiar orden</Text>
             </TouchableOpacity>
           )}
-        </View>
+        </View>}
 
         {/* Pestañas: activos (por atender) / historial (ya enviados al CRM) */}
         <View style={styles.tabs}>
@@ -604,7 +581,7 @@ export default function LeadsCampania() {
             onPress={() => contactarConBot(sinBot.map(l => l.id), `${sinBot.length} lead${sinBot.length === 1 ? '' : 's'}${busqueda ? ' (los de esta búsqueda)' : ''}`)}>
             {botEnviando
               ? <Text style={styles.enviarTxt}>🤖 Mandando… {botEnviando}</Text>
-              : <Text style={styles.enviarTxt}>🤖 Que el bot contacte a todos ({sinBot.length})</Text>}
+              : <Text style={styles.enviarTxt}>{movil ? `🤖 Bot a todos (${sinBot.length})` : `🤖 Que el bot contacte a todos (${sinBot.length})`}</Text>}
           </TouchableOpacity>
         )}
         {movil && leads.length > 0 && tab !== 'campanias' && (
@@ -620,8 +597,8 @@ export default function LeadsCampania() {
             })}
           </ScrollView>
         )}
-        {leads.length > 0 && tab === 'activos' && (
-          <View style={[styles.legend, movil && { gap: 10, marginTop: 8 }]}>
+        {!movil && leads.length > 0 && tab === 'activos' && (
+          <View style={styles.legend}>
             <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#22c55e' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>{movil ? 'Nuevo' : 'Nuevo / atendido'}</Text></View>
             <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#f59e0b' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>{movil ? '+20 min' : '+20 min sin atender'}</Text></View>
             <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#ef4444' }]} /><Text style={[styles.legendTxt, { color: c.textMute }]}>{movil ? '+1 h' : '+1 h sin atender'}</Text></View>
@@ -931,14 +908,26 @@ const styles = StyleSheet.create({
   mPill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8, minHeight: 38, justifyContent: 'center' },
   mPillTxt: { fontSize: 13, fontWeight: '800' },
   mNota: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
-  mMandar: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 999, paddingVertical: 12 },
+  mMandar: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 999, paddingHorizontal: 14, height: 40 },
   mMandarTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
   mOrden: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
+  mBotones: { flexDirection: 'row', justifyContent: 'space-between' },
+  mBtn: { alignItems: 'center', gap: 4, width: 60 },
+  mCirculo: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' },
+  mBtnTxt: { fontSize: 11, fontWeight: '700' },
+  mBadge: { position: 'absolute', top: -5, right: -9, borderRadius: 999, paddingHorizontal: 5, paddingVertical: 1 },
+  mBadgeTxt: { color: '#fff', fontSize: 9, fontWeight: '900' },
+  mPunto: { position: 'absolute', top: 1, right: 1, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
+  mSegmento: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 999, padding: 3, gap: 2 },
+  mSegTxt: { fontSize: 12, fontWeight: '700', paddingHorizontal: 8 },
+  mSeg: { borderRadius: 999, paddingHorizontal: 12, height: 32, justifyContent: 'center' },
+  mSiNo: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, height: 36, justifyContent: 'center' },
+  mMandarIcono: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   container: { flex: 1 },
   roBanner: { backgroundColor: '#1a6470', paddingVertical: 9, paddingHorizontal: 14, alignItems: 'center' },
   roBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 13 },
   headerBar: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, width: '100%', maxWidth: 1052, alignSelf: 'center' },
-  title: { fontSize: 20, fontWeight: '800' },
+  title: { fontSize: 22, fontWeight: '900' },
   subRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, gap: 10, flexWrap: 'wrap' },
   sub: { fontSize: 12, flex: 1 },
   limpiarBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#f3e8ff', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
