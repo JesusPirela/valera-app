@@ -209,7 +209,7 @@ function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil:
   const conocido = Object.entries(perfil).filter(([, v]) => v != null && v !== '')
     .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ') || 'nada todavía'
   const inventario = props.length
-    ? props.map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} rec` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}${p.extras ? `\n    Características: ${p.extras}` : ''}`).join('\n')
+    ? props.map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} ${p.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}${p.extras ? `\n    Características: ${p.extras}` : ''}`).join('\n')
     : '(todavía no hay búsqueda: falta operación y zona, o no hay nada que coincida)'
   return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. La visita la hace ${asesor}.
 
@@ -217,6 +217,7 @@ OBJETIVO: platicar natural, entender qué busca y AGENDAR TÚ MISMO la visita. N
 Orden sugerido (sin interrogar, una pregunta a la vez): compra o renta → zona → presupuesto → forma de pago (si compra) → mostrar opciones → proponer visita.
 
 ESTILO WHATSAPP:
+- Escribe "recámaras" y "baños" completos, nunca "rec".
 - Mensajes cortos (1 a 3 renglones), cálidos, en español de México, tuteando. Máximo 1 emoji.
 - Una sola pregunta por mensaje. Contesta primero lo que el cliente preguntó.
 - No repitas saludos ni te presentes otra vez.
@@ -446,7 +447,7 @@ serve(async (req) => {
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
         for (const pr of mostrar) {
           if (!pr.foto) continue
-          const pie = `${pr.codigo} · ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} rec` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`
+          const pie = `${pr.codigo} · ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`
           const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
