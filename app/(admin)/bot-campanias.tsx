@@ -62,11 +62,10 @@ export default function BotCampanias() {
     const lista = (cs ?? []) as Camp[]
     setCamps(lista)
     setAsesores(((ps ?? []) as any[]).filter(p => p.nombre?.trim()).map(p => ({ id: p.id, nombre: p.nombre })))
-    const bot = lista.filter(x => x.modo_bot)
-    const actual = sel && bot.some(b => b.id === sel) ? sel : null
+    const actual = sel && lista.some(b => b.id === sel) ? sel : null
     if (sel && !actual) setSel(null)
-    if (bot.length) {
-      const { data: todos } = await supabase.from('bot_conversaciones').select('campania_id, estado').in('campania_id', bot.map(b => b.id))
+    {
+      const { data: todos } = await supabase.from('bot_conversaciones').select('campania_id, estado')
       const k: Record<string, Record<string, number>> = {}
       for (const x of (todos ?? []) as { campania_id: string; estado: string }[]) {
         k[x.campania_id] ??= {}; k[x.campania_id][x.estado] = (k[x.campania_id][x.estado] ?? 0) + 1
@@ -143,16 +142,24 @@ export default function BotCampanias() {
           {/* Lista de campañas en modo bot: cada una abre SUS listas */}
           {!sel && (
             <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
-              {!camps.some(x => x.modo_bot) && (
-                <Text style={[s.vacio, { color: c.textMute }]}>Ninguna campaña está en modo bot. Actívalo en ⚙️.</Text>
+              {!camps.length && (
+                <Text style={[s.vacio, { color: c.textMute }]}>Todavía no hay campañas.</Text>
               )}
-              {camps.filter(x => x.modo_bot).map(x => {
+              {/* Todas las campañas: primero las que tienen leads con el bot o el bot
+                  automático prendido, luego las activas y al final las demás. */}
+              {[...camps].sort((a, b) => {
+                const peso = (x: Camp) => (conteos[x.id] || x.modo_bot ? 0 : x.estado === 'ACTIVE' ? 1 : 2)
+                return peso(a) - peso(b)
+              }).map(x => {
                 const k = conteos[x.id] ?? {}
                 const n = (e: string) => k[e] ?? 0
                 return (
                   <TouchableOpacity key={x.id} style={[s.card, { backgroundColor: c.card, borderColor: c.border }]}
                     onPress={() => { setSel(x.id); setTab(n('listo') ? 'listos' : 'bot'); setElegidos(new Set()); setCargando(true) }}>
-                    <Text style={[s.nombre, { color: c.text }]}>{x.nombre}</Text>
+                    <View style={[s.fila, { gap: 6 }]}>
+                      <Text style={[s.nombre, { color: c.text, flexShrink: 1 }]} numberOfLines={1}>{x.nombre}</Text>
+                      {x.estado === 'ACTIVE' && <Text style={{ color: '#16a34a', fontSize: 11, fontWeight: '800' }}>● Activa</Text>}
+                    </View>
                     <View style={[s.fila, { gap: 6, marginTop: 4 }]}>
                       {[['🤖 Con el bot', n('pendiente') + n('conversando'), '#0284c7'], ['✅ Listos', n('listo'), '#16a34a'], ['👤 En CRM', n('asignado'), '#7c3aed'], ['✖ No interesa', n('no_interesa'), '#dc2626']].map(([t2, v, col]) => (
                         <View key={String(t2)} style={[s.badge, { backgroundColor: String(col) + '22' }]}>
@@ -161,7 +168,7 @@ export default function BotCampanias() {
                       ))}
                     </View>
                     <Text style={{ color: c.textMute, fontSize: 12, marginTop: 4 }}>
-                      {x.bot_asesor_auto ? `Listos van solos a 👤 ${nombreDe[x.bot_asesor_auto] ?? 'asesor'}` : 'Listos se asignan a mano'}  ›
+                      {x.modo_bot ? '🤖 Bot automático con leads nuevos' : 'Bot automático apagado (⚙️)'} · {x.bot_asesor_auto ? `Listos van solos a 👤 ${nombreDe[x.bot_asesor_auto] ?? 'asesor'}` : 'Listos se asignan a mano'}  ›
                     </Text>
                   </TouchableOpacity>
                 )
