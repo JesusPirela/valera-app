@@ -63,7 +63,7 @@ function toolsPara(p: Proveedor, tools: any[] | undefined): any[] | undefined {
 
 export async function llamarProveedor(
   p: Proveedor, messages: unknown[], opts: { tools?: any[]; maxTokens?: number; timeoutMs?: number } = {},
-): Promise<{ ok: boolean; msg?: any; err?: string }> {
+): Promise<{ ok: boolean; msg?: any; err?: string; uso?: { entrada: number; salida: number } }> {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 45_000)
   try {
@@ -87,7 +87,11 @@ export async function llamarProveedor(
     if (!res.ok) return { ok: false, err: `${res.status} ${(json?.error?.message ?? json?.errors?.[0]?.message ?? txt).toString().slice(0, 220)}` }
     const msg = json?.choices?.[0]?.message ?? json?.result?.choices?.[0]?.message
     if (!msg) return { ok: false, err: 'respuesta sin mensaje' }
-    return { ok: true, msg }
+    // Tokens que gastó (para el medidor de consumo). Todos los proveedores
+    // compatibles con OpenAI lo mandan en usage.
+    const u = json?.usage ?? json?.result?.usage
+    const uso = u ? { entrada: Number(u.prompt_tokens ?? u.input_tokens ?? 0), salida: Number(u.completion_tokens ?? u.output_tokens ?? 0) } : undefined
+    return { ok: true, msg, uso }
   } catch (e) {
     return { ok: false, err: e instanceof Error ? e.message : String(e) }
   } finally {

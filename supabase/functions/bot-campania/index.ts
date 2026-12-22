@@ -30,7 +30,7 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
+type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
 type Perfil = {
   nombre?: string | null
   operacion?: 'venta' | 'renta' | null
@@ -85,11 +85,20 @@ function sacarJson(txt: string): any | null {
   if (a < 0 || b <= a) return null
   try { return JSON.parse(limpio.slice(a, b + 1)) } catch { return null }
 }
-async function pedirJson(orden: RegExp[], system: string, user: string, maxTokens: number, timeoutMs: number)
+// Tokens gastados en una petición (todas las llamadas a la IA que hizo).
+type Uso = { entrada: number; salida: number; llamadas: number }
+const usoNuevo = (): Uso => ({ entrada: 0, salida: 0, llamadas: 0 })
+async function pedirJson(orden: RegExp[], system: string, user: string, maxTokens: number, timeoutMs: number, uso?: Uso)
   : Promise<{ data: any; modelo: string } | null> {
   for (const p of ordenar(proveedores(), orden).slice(0, 4)) {
     const r = await llamarProveedor(p, [{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens, timeoutMs })
     if (!r.ok) { console.warn('[bot-campania]', p.modelo, r.err); continue }
+    if (uso) {
+      // Si el proveedor no lo dice, se estima (~4 letras por token).
+      uso.entrada += r.uso?.entrada || Math.round((system.length + user.length) / 4)
+      uso.salida += r.uso?.salida || Math.round(String(r.msg?.content ?? '').length / 4)
+      uso.llamadas++
+    }
     const data = sacarJson(String(r.msg?.content ?? ''))
     if (data) return { data, modelo: p.modelo }
   }
@@ -97,7 +106,7 @@ async function pedirJson(orden: RegExp[], system: string, user: string, maxToken
 }
 
 // Paso 1: datos del cliente. Modelo chico y rápido.
-async function extraer(perfil: Perfil, historial: Msg[], mensaje: string): Promise<Perfil> {
+async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: Uso): Promise<Perfil> {
   const ultimoBot = [...historial].reverse().find(m => m.rol === 'bot')?.texto ?? ''
   const r = await pedirJson(
     [/gpt-oss-20b/, /flash-lite/, /gpt-oss-120b/, /llama-3\.3-70b/],
@@ -105,7 +114,7 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string): Promi
 {"nombre":string,"operacion":"venta"|"renta","zona":string,"presupuesto":number,"pago":"contado"|"bancario"|"infonavit"|"fovissste"|"cofinavit"|"otro","recamaras":number,"tipo":"casa"|"departamento"|"terreno"|"local"|"oficina","cuando":string}
 "comprar" = venta. Presupuesto en pesos como número ("4 millones" = 4000000, "15 mil al mes" = 15000, "4.5" hablando de casas = 4500000). Si contesta una pregunta del bot con un "sí"/"no", interprétalo según la pregunta.`,
     `Pregunta anterior del bot: "${ultimoBot.slice(0, 400)}"\nMensaje del cliente: "${mensaje.slice(0, 600)}"`,
-    300, 6000,
+    300, 6000, uso,
   )
   const d = r?.data ?? {}
   const out: Perfil = { ...perfil }
@@ -318,6 +327,52 @@ serve(async (req) => {
           total: ms.length, ultimo: u ? { rol: u.rol, texto: String(u.texto ?? '').slice(0, 160) } : null,
           sinLeer: u?.rol === 'cliente' }
       }) })
+    }
+
+    // ── Medidor de consumo de la IA, por mes ──
+    // Cada respuesta del bot guarda los tokens que gastó (ia.entrada/salida).
+    // Las respuestas de antes del medidor no los tienen: se cuentan con un
+    // promedio y se marcan como estimadas.
+    if (body.uso_ia) {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const hoy = hoyMx()
+      const mes = typeof body.uso_ia === 'string' && /^\d{4}-\d{2}$/.test(body.uso_ia) ? body.uso_ia : iso(hoy).slice(0, 7)
+      const [y, m] = mes.split('-').map(Number)
+      const desde = new Date(Date.UTC(y, m - 1, 1)).toISOString()
+      const { data, error } = await db.from('bot_conversaciones').select('id, simulacion, mensajes, updated_at, campanias(nombre)').gte('updated_at', desde).limit(5000)
+      if (error) return json({ error: error.message }, 400)
+      const PROM = { entrada: 4000, salida: 300 }
+      const tot = { respuestas: 0, estimadas: 0, entrada: 0, salida: 0, pláticas: 0, reales: 0 }
+      const porCamp: Record<string, { respuestas: number; entrada: number; salida: number }> = {}
+      const porModelo: Record<string, number> = {}
+      const porDia: Record<string, { entrada: number; salida: number }> = {}
+      // deno-lint-ignore no-explicit-any
+      for (const cv of (data ?? []) as any[]) {
+        const ms = (Array.isArray(cv.mensajes) ? cv.mensajes : []) as Msg[]
+        let conto = false
+        ms.forEach((mm, i) => {
+          if (mm.rol !== 'bot' || i === 0) return     // el primero es la plantilla, no IA
+          const fecha = mm.at ?? cv.updated_at
+          if (String(fecha).slice(0, 7) !== mes) return
+          const e = mm.ia?.entrada ?? PROM.entrada, sa = mm.ia?.salida ?? PROM.salida
+          tot.respuestas++; tot.entrada += e; tot.salida += sa
+          if (!mm.ia) tot.estimadas++
+          const cn = cv.campanias?.nombre ?? 'Sin campaña'
+          porCamp[cn] ??= { respuestas: 0, entrada: 0, salida: 0 }
+          porCamp[cn].respuestas++; porCamp[cn].entrada += e; porCamp[cn].salida += sa
+          const mo = mm.ia?.modelo ?? 'antes del medidor'
+          porModelo[mo] = (porModelo[mo] ?? 0) + 1
+          const d = String(fecha).slice(0, 10)
+          porDia[d] ??= { entrada: 0, salida: 0 }
+          porDia[d].entrada += e; porDia[d].salida += sa
+          conto = true
+        })
+        if (conto) { tot.pláticas++; if (cv.simulacion === false) tot.reales++ }
+      }
+      // Cuántos días del mes van (para proyectar el mes completo).
+      const diasMes = new Date(y, m, 0).getDate()
+      const diasVan = mes === iso(hoy).slice(0, 7) ? hoy.getDate() : diasMes
+      return json({ mes, diasMes, diasVan, total: tot, porCampania: porCamp, porModelo, porDia })
     }
 
     // ── Asignar leads listos a un asesor (le llegan a su CRM + WhatsApp) ──
@@ -550,7 +605,8 @@ serve(async (req) => {
     const fotosEnviadas = historial.flatMap(m => m.fotos ?? [])
     const ref = typeof body.respondio_a === 'string' ? fotosEnviadas.find(f => f.sid === body.respondio_a)?.codigo ?? null : null
     // 1) Perfil
-    perfil = await extraer(perfil, historial, mensaje)
+    const uso = usoNuevo()
+    perfil = await extraer(perfil, historial, mensaje, uso)
     // 2) Inventario real: búsqueda nueva + las que ya se le mandaron
     const nuevas = await buscar(db, perfil)
     const yaEnviadas = [...new Set(historial.flatMap(m => m.props ?? []))].filter(c => !nuevas.some(n => n.codigo === c))
@@ -563,7 +619,7 @@ serve(async (req) => {
         : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
       promptRespuesta({ asesor, campania, perfil, props, nombreCliente, respuestas }),
       `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
-      700, 9000,
+      700, 9000, uso,
     )
 
     let texto = String(r?.data?.mensaje ?? '').trim()
@@ -603,7 +659,7 @@ serve(async (req) => {
       else if (accion === 'pasar_asesor') { estado = 'listo'; motivo = motivo ?? 'pidio_asesor' }
       else if (!faltante(perfil) && estado === 'conversando') { estado = 'listo'; motivo = 'perfilado' }
       const ahora = new Date().toISOString()
-      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}) }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString() }]
+      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}) }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString(), ia: { modelo: r?.modelo ?? 'respaldo', entrada: uso.entrada, salida: uso.salida } }]
       const fotos: { sid: string; codigo: string }[] = []
       await db.from('bot_conversaciones').update({
         mensajes: nuevosMsgs,
@@ -670,7 +726,7 @@ serve(async (req) => {
     return json({
       estado, motivo, asignadoA,
       mensajes: [texto], perfil, propiedades: mostrar, accion, cita,
-      encontradas: props.length, modelo: r?.modelo ?? 'respaldo', asesor, campania,
+      encontradas: props.length, modelo: r?.modelo ?? 'respaldo', asesor, campania, uso,
       cliente: cliente ? { id: cliente.id, nombre: cliente.nombre } : null,
     })
   } catch (e) {

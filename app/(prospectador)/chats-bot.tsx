@@ -3,7 +3,7 @@
 // supervisor y gerente ven todas. Tocar una abre la plática (en vivo), desde
 // donde se puede abrir el WhatsApp del cliente o tomar la plática.
 import { useCallback, useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, TextInput, RefreshControl } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, TextInput, RefreshControl, useWindowDimensions } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { abrirWhatsApp } from '../../lib/abrir-whatsapp'
@@ -44,6 +44,7 @@ export default function ChatsBot() {
   const [filtro, setFiltro] = useState<typeof FILTROS[number]['k']>('todos')
   const [verSim, setVerSim] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const angosto = useWindowDimensions().width < 520
 
   const cargar = useCallback(async () => {
     const { data, error: e } = await supabase.functions.invoke('bot-campania', { body: { listar: true } })
@@ -77,10 +78,10 @@ export default function ChatsBot() {
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={s.titulo}>Chats del bot</Text>
-          <Text style={s.sub}>{sinLeer ? `${sinLeer} sin leer · ` : ''}Pláticas por WhatsApp de tus campañas</Text>
+          <Text style={s.sub} numberOfLines={1}>{sinLeer ? `${sinLeer} sin leer · ` : ''}{angosto ? 'Tus pláticas por WhatsApp' : 'Pláticas por WhatsApp de tus campañas'}</Text>
         </View>
         <TouchableOpacity style={[s.pill, verSim && { backgroundColor: WA.verde }]} onPress={() => setVerSim(v => !v)}>
-          <Text style={[s.pillTxt, verSim && { color: '#fff' }]}>🧪 Simulaciones</Text>
+          <Text style={[s.pillTxt, verSim && { color: '#fff' }]}>{angosto ? '🧪' : '🧪 Simulaciones'}</Text>
         </TouchableOpacity>
       </View>
 

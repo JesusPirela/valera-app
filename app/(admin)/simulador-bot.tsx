@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, ActivityIndicator,
-  Image, KeyboardAvoidingView, Platform,
+  Image, KeyboardAvoidingView, Platform, useWindowDimensions,
 } from 'react-native'
 import { abrirWhatsApp } from '../../lib/abrir-whatsapp'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -50,6 +50,13 @@ export default function SimuladorBot() {
   const [cita, setCita] = useState<string | null>(null)
   const [estado, setEstado] = useState<string | null>(null)
   const scroll = useRef<ScrollView>(null)
+  // Como en WhatsApp: solo baja sola si ya estabas hasta abajo. Si estás
+  // leyendo más arriba, se queda donde estás y sale el botón ↓ con los nuevos.
+  const abajoRef = useRef(true)
+  const cuantosRef = useRef(0)
+  const [nuevos, setNuevos] = useState(0)
+  const [lejos, setLejos] = useState(false)
+  const bajar = (animado = true) => { setNuevos(0); setTimeout(() => scroll.current?.scrollToEnd({ animated: animado }), 60) }
   // Con ?conv= es un lead real de una campaña en modo bot: la plática se
   // guarda. Sin él, es el lead de ejemplo y no se guarda nada.
   const { conv } = useLocalSearchParams<{ conv?: string }>()
@@ -74,15 +81,22 @@ export default function SimuladorBot() {
         setLead({ nombre: v.nombre ?? 'Lead', telefono: v.telefono ?? '', campania: v.campanias?.nombre ?? '', ad: v.leads_campania?.ad ?? '' })
         setInfo({ respuestas: v.respuestas })
         setPerfil(v.perfil ?? {})
-        setChat((v.mensajes ?? []).map((m: any) => ({
-          rol: m.rol, texto: m.texto, por: m.por, at: m.at,
-          props: (m.props ?? []).map((cod: string) => fichas[cod] ?? { codigo: cod, titulo: '', precio: 0, foto: null, recamaras: null, banos: null, m2: null }),
-        })))
+        const n = (v.mensajes ?? []).length
+        const llegaron = n - cuantosRef.current
+        // Sin mensajes nuevos no se vuelve a pintar el chat (así no brinca).
+        if (primera || llegaron !== 0) {
+          cuantosRef.current = n
+          setChat((v.mensajes ?? []).map((m: any) => ({
+            rol: m.rol, texto: m.texto, por: m.por, at: m.at,
+            props: (m.props ?? []).map((cod: string) => fichas[cod] ?? { codigo: cod, titulo: '', precio: 0, foto: null, recamaras: null, banos: null, m2: null }),
+          })))
+          if (primera) bajar(false)
+          else if (llegaron > 0) { if (abajoRef.current) bajar(); else setNuevos(x => x + llegaron) }
+        }
         if (v.cita?.texto) setCita(v.cita.texto)
         if (v.estado === 'asignado') setEstado('Ya está en el CRM de un asesor: el bot ya no contesta')
         else if (v.estado === 'listo') setEstado('✅ Listo para asignar a un asesor')
         else if (v.estado === 'no_interesa') setEstado('No le interesa')
-        if (!primera) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80)
       }
       if (primera) setCargando(false)
     })
@@ -119,6 +133,7 @@ export default function SimuladorBot() {
     if (error || data?.error) return setEstado(`⚠️ ${data?.error ?? error?.message}`)
     setMio(''); setPausado(true)
     setChat(prev => [...prev, { rol: 'asesor', texto: msg, por: 'Tú', at: new Date().toISOString() }])
+    cuantosRef.current += 1
     setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80)
   }
 
@@ -166,6 +181,7 @@ export default function SimuladorBot() {
   }
 
   const [verInfo, setVerInfo] = useState(false)
+  const angosto = useWindowDimensions().width < 520
   const perfilTxt = Object.entries(perfil).filter(([, v]) => v != null && v !== '')
     .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ')
   const hora = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : ''
@@ -195,12 +211,12 @@ export default function SimuladorBot() {
         </TouchableOpacity>
         {(!conv || (!chat.length && !real)) && (
           <TouchableOpacity style={s.pill} onPress={iniciar} disabled={cargando}>
-            <Text style={s.pillTxt}>{chat.length ? '↺ Reiniciar' : conv ? '🤖 Contactar' : '▶ Empezar'}</Text>
+            <Text style={s.pillTxt}>{chat.length ? (angosto ? '↺' : '↺ Reiniciar') : conv ? '🤖 Contactar' : '▶ Empezar'}</Text>
           </TouchableOpacity>
         )}
         {!!conv && (
           <TouchableOpacity style={[s.pill, { backgroundColor: WA.verde }]} onPress={() => abrirWhatsApp(lead.telefono)}>
-            <Text style={[s.pillTxt, { color: '#fff' }]}>📲 Abrir WhatsApp</Text>
+            <Text style={[s.pillTxt, { color: '#fff' }]}>{angosto ? '📲' : '📲 Abrir WhatsApp'}</Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity style={s.icono} onPress={() => setVerInfo(v => !v)}>
@@ -232,7 +248,14 @@ export default function SimuladorBot() {
       )}
 
       <ScrollView ref={scroll} style={s.fondo} contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 3 }}
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+        scrollEventThrottle={100}
+        onScroll={e => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+          const ab = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120
+          abajoRef.current = ab
+          if (lejos === ab) setLejos(!ab)
+          if (ab && nuevos) setNuevos(0)
+        }}>
         <View style={s.aviso}>
           <Text style={s.avisoTxt}>{real
             ? '🔒 Esta plática pasa por WhatsApp con el cliente. Lo que escribas aquí le llega a su celular.'
@@ -262,7 +285,7 @@ export default function SimuladorBot() {
                 </View>
                 {/* Cada propiedad le llega como foto con su pie */}
                 {b.props?.map(p => (
-                  <View key={p.codigo} style={[s.burbuja, s.nuestra, { padding: 4, width: 260, marginTop: 3 }]}>
+                  <View key={p.codigo} style={[s.burbuja, s.nuestra, { padding: 4, width: 260, maxWidth: '86%', marginTop: 3 }]}>
                     {p.foto ? <Image source={{ uri: p.foto }} style={s.foto} /> : <View style={[s.foto, { alignItems: 'center', justifyContent: 'center' }]}><Text style={{ fontSize: 30 }}>🏠</Text></View>}
                     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
                       <Text style={[s.texto, { fontWeight: '700' }]} numberOfLines={2}>{p.codigo}{p.titulo ? ` · ${p.titulo}` : ''}</Text>
@@ -288,6 +311,15 @@ export default function SimuladorBot() {
         {!!estado && <View style={[s.aviso, { marginTop: 6 }]}><Text style={[s.avisoTxt, { color: '#ffd279' }]}>{estado}</Text></View>}
       </ScrollView>
 
+      {/* Botón ↓ (como WhatsApp) cuando estás leyendo arriba */}
+      <View style={{ position: 'relative' }}>
+        {(nuevos > 0 || lejos) && (
+          <TouchableOpacity style={s.bajar} onPress={() => bajar()}>
+            <Text style={{ color: WA.texto, fontSize: 18, fontWeight: '900' }}>↓</Text>
+            {nuevos > 0 && <View style={s.bajarBadge}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '900' }}>{nuevos}</Text></View>}
+          </TouchableOpacity>
+        )}
+      </View>
       {/* Barra de abajo, como la de WhatsApp */}
       <View style={s.barra}>
         {real ? (
@@ -349,7 +381,7 @@ const s = StyleSheet.create({
   avisoTxt: { color: '#ffd279', fontSize: 12, textAlign: 'center' },
   dia: { alignSelf: 'center', backgroundColor: '#182229', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 5, marginTop: 10, marginBottom: 2 },
   diaTxt: { color: WA.gris, fontSize: 12, textTransform: 'capitalize' },
-  burbuja: { maxWidth: '78%', borderRadius: 14, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  burbuja: { maxWidth: '86%', borderRadius: 14, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   nuestra: { backgroundColor: WA.nuestra },
   suya: { backgroundColor: WA.suya },
   autor: { color: '#f5a623', fontSize: 12.5, fontWeight: '700', marginBottom: 2 },
@@ -359,6 +391,8 @@ const s = StyleSheet.create({
   foto: { width: '100%', height: 160, borderRadius: 10, backgroundColor: '#ffffff10' },
   nota: { color: WA.gris, fontSize: 10, marginTop: 2, marginHorizontal: 6 },
   barra: { backgroundColor: WA.barra, paddingHorizontal: 10, paddingVertical: 10 },
+  bajar: { position: 'absolute', right: 14, bottom: 12, width: 44, height: 44, borderRadius: 22, backgroundColor: WA.barra, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 5, zIndex: 10 },
+  bajarBadge: { position: 'absolute', top: -6, right: -4, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: '#25d366', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
   filaInput: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
   input: { flex: 1, backgroundColor: WA.input, color: WA.texto, borderRadius: 24, paddingHorizontal: 18, paddingVertical: Platform.OS === 'web' ? 12 : 9, fontSize: 15, maxHeight: 120, outlineStyle: 'none' } as any,
   enviar: { backgroundColor: WA.verde, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },

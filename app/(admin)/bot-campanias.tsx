@@ -20,6 +20,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 import { abrirWhatsApp } from '../../lib/abrir-whatsapp'
+import { TarjetaConsumoIA } from '../../components/ConsumoIABot'
 
 const TEAL = '#1a6470'
 const VERDE = '#16a34a'
@@ -64,6 +65,7 @@ export default function BotCampanias() {
   const c = useColors()
   const { width } = useWindowDimensions()
   const ancho = width >= 900
+  const angosto = width < 520
   const { camp: campParam } = useLocalSearchParams<{ camp?: string }>()
   const [camps, setCamps] = useState<Camp[]>([])
   const [sel, setSel] = useState<string | null>(campParam ?? null)
@@ -299,9 +301,11 @@ export default function BotCampanias() {
         <TouchableOpacity style={s.redondo} onPress={() => router.push('/(prospectador)/chats-bot')}>
           <Text style={s.redondoTxt}>💬</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={s.redondo} onPress={() => router.push('/(admin)/simulador-bot')}>
-          <Text style={s.redondoTxt}>🧪</Text>
-        </TouchableOpacity>
+        {!angosto && (
+          <TouchableOpacity style={s.redondo} onPress={() => router.push('/(admin)/simulador-bot')}>
+            <Text style={s.redondoTxt}>🧪</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity style={s.redondo} onPress={() => setConfig(true)}>
           <Text style={s.redondoTxt}>⚙️</Text>
         </TouchableOpacity>
@@ -310,6 +314,7 @@ export default function BotCampanias() {
       {cargando ? <ActivityIndicator color={TEAL} style={{ marginTop: 40 }} /> : !sel ? (
         // ── Lista de campañas ──
         <ScrollView contentContainerStyle={[s.contenido, ancho && { flexDirection: 'row', flexWrap: 'wrap' }]}>
+          <TarjetaConsumoIA />
           {[...camps].sort((a, b) => {
             const peso = (x: Camp) => (conteos[x.id] || x.modo_bot ? 0 : x.estado === 'ACTIVE' ? 1 : leadsPorCamp[x.id] ? 2 : 3)
             return peso(a) - peso(b)
@@ -359,7 +364,7 @@ export default function BotCampanias() {
         // ── Embudo de una campaña ──
         <View style={{ flex: 1 }}>
           <View style={[s.barraHerr, { flexWrap: 'wrap' }]}>
-            <TouchableOpacity style={[s.autoPill, { backgroundColor: c.card, borderColor: c.border }]} onPress={() => setPicker('auto')}>
+            <TouchableOpacity style={[s.autoPill, { backgroundColor: c.card, borderColor: c.border }, angosto && { width: '100%' }]} onPress={() => setPicker('auto')}>
               <Text style={[s.sub, { color: c.textMute }]}>Asesor automático</Text>
               <Text style={{ color: camp?.bot_asesor_auto ? MORADO : c.text, fontWeight: '800', fontSize: 13 }}>
                 {camp?.bot_asesor_auto ? `👤 ${nombreDe[camp.bot_asesor_auto] ?? 'Asesor'}` : 'Ninguno · asigno a mano'} ›
@@ -383,7 +388,7 @@ export default function BotCampanias() {
             // Columnas tipo tablero, una por etapa
             <ScrollView horizontal contentContainerStyle={{ padding: 12, gap: 12 }} style={{ flex: 1 }}>
               {ETAPAS.map(e => (
-                <View key={e.k} style={[s.columna, { backgroundColor: c.card + 'aa', borderColor: c.border }]}>
+                <View key={e.k} style={[s.columna, { backgroundColor: c.card + 'aa', borderColor: c.border, width: Math.min(310, width - 48) }]}>
                   <View style={[s.colHead, { backgroundColor: e.color + '18' }]}>
                     <Text style={{ color: e.color, fontWeight: '900', fontSize: 13, flex: 1 }}>{e.icono} {e.txt}</Text>
                     <View style={[s.contador, { backgroundColor: e.color }]}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>{cuenta(e.k)}</Text></View>
@@ -531,9 +536,14 @@ export default function BotCampanias() {
                 </View>
               ))}
             </ScrollView>
-            <TouchableOpacity onPress={() => setConfig(false)} style={[s.pastilla, { alignSelf: 'flex-end', marginTop: 12, backgroundColor: TEAL }]}>
-              <Text style={{ color: '#fff', fontWeight: '800' }}>Listo</Text>
-            </TouchableOpacity>
+            <View style={[s.fila, { marginTop: 12, justifyContent: 'space-between' }]}>
+              <TouchableOpacity onPress={() => { setConfig(false); router.push('/(admin)/simulador-bot') }} style={[s.pastilla, { backgroundColor: c.bg }]}>
+                <Text style={{ color: c.text, fontWeight: '800' }}>🧪 Probar el bot</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setConfig(false)} style={[s.pastilla, { backgroundColor: TEAL }]}>
+                <Text style={{ color: '#fff', fontWeight: '800' }}>Listo</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
