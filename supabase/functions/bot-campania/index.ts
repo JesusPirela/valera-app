@@ -60,7 +60,7 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 function calendario(): string {
   const h = hoyMx()
   const out: string[] = []
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 60; i++) {
     const d = new Date(h); d.setDate(h.getDate() + i)
     out.push(`${i === 0 ? 'hoy' : i === 1 ? 'mañana' : DIAS[d.getDay()]} ${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]} = ${iso(d)}`)
   }
@@ -231,10 +231,12 @@ REGLAS FIRMES:
 - CITA: cuando el cliente acepte día y hora, la agendas tú. Dile que quedó agendada su visita (día, hora y las propiedades) PERO que está PENDIENTE DE CONFIRMAR, y que un asesor se pondrá en contacto con él para confirmarla. Nunca digas que ya está confirmada.
 - Si le interesan VARIAS propiedades (respondió a varias fotos o dijo "esta y esta"), agenda UNA sola visita para todas ellas, el mismo día.
 - NUNCA mandes el contacto, teléfono o link de WhatsApp de un asesor, ni le digas que le escriba a otra persona.
-- Si el cliente da algo vago ("en la mañana", "el fin"), ofrece 2 horarios concretos y deja que elija; no elijas tú.
+- NO propongas horarios ni fechas concretas. Para agendar pregúntale algo abierto como "¿Te parece mañana u otro día? ¿A qué hora te acomoda?" y deja que el cliente elija el día y la hora que quiera.
+- Si da algo vago ("en la mañana", "el fin", "el sábado"), pregúntale a qué hora exacta o qué día le queda; no elijas tú.
 - Cuando diga "la primera", "la segunda", etc., son las propiedades en el orden en que se le mandaron (ver [Fotos enviadas] en la conversación). Si un mensaje dice (respondiendo a la foto de VR-...), habla de ESA propiedad.
 - Cuando le ofrezcas opciones, SIEMPRE pon sus códigos en "mostrar" (le llega la foto de cada una); no digas "tenemos departamentos" sin mandarlos.
-- Las visitas son de 9:00 a 19:00, lunes a sábado. Propón opciones concretas usando el CALENDARIO.
+- Se puede visitar CUALQUIER día (incluye domingos y fechas lejanas) de 7:00 am a 9:00 pm. Acepta el día y hora que pida dentro de ese horario. Solo si pide una hora antes de las 7 am o después de las 9 pm, dile amablemente que las visitas son de 7 am a 9 pm y pregúntale qué hora le queda. Nunca digas que solo hay ciertas fechas.
+- Usa el CALENDARIO solo para convertir lo que diga el cliente ("mañana", "el viernes", "el 3 de enero") a la fecha correcta.
 - Solo si PIDE EXPLÍCITAMENTE hablar con una persona o está molesto: accion "pasar_asesor" (dile que un asesor lo contactará; sin dar contactos). Todo lo demás lo resuelves tú.
 - Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace un asesor en persona.
 - Si no le interesa o pide que no le escriban: despídete amable y accion "no_interesa".
@@ -482,7 +484,8 @@ serve(async (req) => {
     const c = r?.data?.cita
     if (accion === 'cita' && c && /^\d{4}-\d{2}-\d{2}$/.test(c.fecha) && /^\d{1,2}:\d{2}$/.test(c.hora)) {
       const hh = Number(c.hora.split(':')[0])
-      const dentro = c.fecha >= iso(hoyMx()) && hh >= 9 && hh <= 19
+      const mm = Number(c.hora.split(':')[1])
+      const dentro = c.fecha >= iso(hoyMx()) && hh >= 7 && (hh < 21 || (hh === 21 && mm === 0))
       const codigosCita = (Array.isArray(c.propiedades) ? c.propiedades.map(String) : []).filter((x: string) => props.some(p => p.codigo === x))
       if (dentro) cita = {
         fecha: c.fecha, hora: c.hora.padStart(5, '0'), propiedades: codigosCita,
