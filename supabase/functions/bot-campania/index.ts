@@ -30,7 +30,7 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente'; texto: string; props?: string[] }
+type Msg = { rol: 'bot' | 'cliente'; texto: string; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
 type Perfil = {
   nombre?: string | null
   operacion?: 'venta' | 'renta' | null
@@ -41,7 +41,7 @@ type Perfil = {
   tipo?: string | null          // casa, departamento, terreno…
   cuando?: string | null        // para cuándo lo necesita
 }
-type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null }
+type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null; extras?: string | null }
 
 const tel10 = (t: string) => (t ?? '').replace(/\D/g, '').slice(-10)
 const dinero = (n: number) =>
@@ -152,7 +152,7 @@ async function buscar(db: any, perfil: Perfil): Promise<Prop[]> {
   }
   if (!filas.length) return []
   const { data: extra } = await db.from('propiedades')
-    .select('codigo, recamaras, banos, m2, zona').in('codigo', filas.map(f => f.codigo))
+    .select('codigo, recamaras, banos, m2, zona, caracteristicas_texto, descripcion_corta').in('codigo', filas.map(f => f.codigo))
   const porCodigo = new Map((extra ?? []).map((e: any) => [e.codigo, e]))
   const base = Deno.env.get('SUPABASE_URL')!
   return filas.slice(0, 3).map(f => {
@@ -161,8 +161,18 @@ async function buscar(db: any, perfil: Perfil): Promise<Prop[]> {
       codigo: f.codigo, titulo: f.titulo, precio: Number(f.precio),
       foto: f.foto_path ? `${base}/${f.foto_path}` : null,
       recamaras: e.recamaras ?? null, banos: e.banos ?? null, m2: e.m2 ?? null, zona: e.zona ?? null,
+      extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null,
     }
   })
+}
+
+// Datos de propiedades que ya se le mandaron (para que el bot las siga
+// reconociendo aunque la búsqueda nueva traiga otras).
+// deno-lint-ignore no-explicit-any
+async function datosDe(db: any, codigos: string[]): Promise<Prop[]> {
+  if (!codigos.length) return []
+  const { data } = await db.from('propiedades').select('codigo, titulo, precio, recamaras, banos, m2, zona, caracteristicas_texto, descripcion_corta').in('codigo', codigos)
+  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: e.zona, extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
 }
 
 // "¿cuál_es_tu_presupuesto_para_tu_nuevo_hogar?" → "¿Cuál es tu presupuesto para tu nuevo hogar?"
@@ -199,11 +209,11 @@ function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil:
   const conocido = Object.entries(perfil).filter(([, v]) => v != null && v !== '')
     .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ') || 'nada todavía'
   const inventario = props.length
-    ? props.map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} rec` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}`).join('\n')
+    ? props.map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} rec` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}${p.extras ? `\n    Características: ${p.extras}` : ''}`).join('\n')
     : '(todavía no hay búsqueda: falta operación y zona, o no hay nada que coincida)'
-  return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. Su asesor es ${asesor}: nómbralo así, nunca "mi asesor".
+  return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. La visita la hace ${asesor}.
 
-OBJETIVO: platicar natural, entender qué busca y llevarlo a agendar una visita con ${asesor}.
+OBJETIVO: platicar natural, entender qué busca y AGENDAR TÚ MISMO la visita. No lo mandes con nadie: tú llevas la plática hasta dejar la cita agendada.
 Orden sugerido (sin interrogar, una pregunta a la vez): compra o renta → zona → presupuesto → forma de pago (si compra) → mostrar opciones → proponer visita.
 
 ESTILO WHATSAPP:
@@ -213,30 +223,34 @@ ESTILO WHATSAPP:
 
 REGLAS FIRMES:
 - Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que ${asesor} se lo confirma.
+- Amenidades (alberca, jardín, seguridad, estacionamiento…): contesta SOLO si aparecen en "Características" de esa propiedad. Si no aparecen, no digas sí ni no: di que el asesor lo confirma en la visita.
 - No des asesoría legal, fiscal ni de crédito más allá de lo general.
 - No afirmes que una propiedad acepta Infonavit, Fovissste o algún crédito: eso no viene en los datos; di que ${asesor} lo confirma.
 - "cuando" del perfil es para cuándo necesita mudarse o comprar, no la fecha de la visita.
-- NUNCA confirmes una cita ni digas "te agendo", "quedó agendada" o "confirmada". Cuando el cliente acepte día y hora, di que le apartas ese horario y que ${asesor} se la confirma por este mismo WhatsApp.
+- CITA: cuando el cliente acepte día y hora, la agendas tú. Dile que quedó agendada su visita (día, hora y las propiedades) PERO que está PENDIENTE DE CONFIRMAR, y que un asesor se pondrá en contacto con él para confirmarla. Nunca digas que ya está confirmada.
+- Si le interesan VARIAS propiedades (respondió a varias fotos o dijo "esta y esta"), agenda UNA sola visita para todas ellas, el mismo día.
+- NUNCA mandes el contacto, teléfono o link de WhatsApp de un asesor, ni le digas que le escriba a otra persona.
 - Si el cliente da algo vago ("en la mañana", "el fin"), ofrece 2 horarios concretos y deja que elija; no elijas tú.
-- Cuando diga "la primera", "la segunda", etc., son las propiedades en el orden en que se le mandaron (ver [Fotos enviadas] en la conversación).
+- Cuando diga "la primera", "la segunda", etc., son las propiedades en el orden en que se le mandaron (ver [Fotos enviadas] en la conversación). Si un mensaje dice (respondiendo a la foto de VR-...), habla de ESA propiedad.
+- Cuando le ofrezcas opciones, SIEMPRE pon sus códigos en "mostrar" (le llega la foto de cada una); no digas "tenemos departamentos" sin mandarlos.
 - Las visitas son de 9:00 a 19:00, lunes a sábado. Propón opciones concretas usando el CALENDARIO.
-- Si pide hablar con una persona, está molesto, o pregunta algo que no puedes resolver: accion "pasar_asesor".
-- Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace ${asesor} en persona.
+- Solo si PIDE EXPLÍCITAMENTE hablar con una persona o está molesto: accion "pasar_asesor" (dile que un asesor lo contactará; sin dar contactos). Todo lo demás lo resuelves tú.
+- Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace un asesor en persona.
 - Si no le interesa o pide que no le escriban: despídete amable y accion "no_interesa".
 - "BAJA" o "Ahora no": despídete amable (sin insistir) y accion "no_interesa". "Sí, mándalas": mándale opciones del INVENTARIO. "Otra zona": pregúntale qué zona le interesa.
 
 ${respuestas.length ? `LO QUE CONTESTÓ EN EL FORMULARIO DEL ANUNCIO (no se lo vuelvas a preguntar):\n${respuestas.map(([k, v]) => `- ${k} ${v}`).join('\n')}\n\n` : ''}LO QUE YA SABEMOS: ${conocido}
 
-INVENTARIO DISPONIBLE (solo estas):
+INVENTARIO DISPONIBLE (solo estas; incluye las que ya se le mandaron):
 ${inventario}
 
 CALENDARIO:
 ${calendario()}
 
 Devuelve SOLO JSON:
-{"mensaje":"lo que le escribes al cliente","mostrar":["VR-..."],"accion":"seguir"|"cita"|"pasar_asesor"|"no_interesa","cita":{"fecha":"YYYY-MM-DD","hora":"HH:MM"}|null}
+{"mensaje":"lo que le escribes al cliente","mostrar":["VR-..."],"accion":"seguir"|"cita"|"pasar_asesor"|"no_interesa","cita":{"fecha":"YYYY-MM-DD","hora":"HH:MM","propiedades":["VR-..."]}|null}
 - "mostrar": códigos del inventario que le estás mandando en ESTE mensaje (se le envía la foto de cada una). Vacío si no.
-- "accion":"cita" SOLO cuando el cliente ya aceptó un día y hora concretos; llena "cita" con fecha del CALENDARIO y hora en 24 h.`
+- "accion":"cita" SOLO cuando el cliente ya aceptó un día y hora concretos; llena "cita" con fecha del CALENDARIO, hora en 24 h y los códigos de las propiedades que va a visitar.`
 }
 
 serve(async (req) => {
@@ -362,13 +376,18 @@ serve(async (req) => {
     }
     if (!mensaje) return json({ error: 'Falta el mensaje del cliente.' }, 400)
 
+    // ¿Respondió a la foto de una propiedad? (WhatsApp manda el id del mensaje citado)
+    const fotosEnviadas = historial.flatMap(m => m.fotos ?? [])
+    const ref = typeof body.respondio_a === 'string' ? fotosEnviadas.find(f => f.sid === body.respondio_a)?.codigo ?? null : null
     // 1) Perfil
     perfil = await extraer(perfil, historial, mensaje)
-    // 2) Inventario real
-    const props = await buscar(db, perfil)
+    // 2) Inventario real: búsqueda nueva + las que ya se le mandaron
+    const nuevas = await buscar(db, perfil)
+    const yaEnviadas = [...new Set(historial.flatMap(m => m.props ?? []))].filter(c => !nuevas.some(n => n.codigo === c))
+    const props = [...nuevas, ...(await datosDe(db, yaEnviadas.slice(-8)))]
     // 3) Respuesta
-    const conversacion = [...historial, { rol: 'cliente', texto: mensaje } as Msg]
-      .map(m => `${m.rol === 'bot' ? 'Valera' : 'Cliente'}: ${m.texto}${m.props?.length ? `\n[Fotos enviadas en ese mensaje, en orden: ${m.props.map((c, i) => `${i + 1}) ${c}`).join(', ')}]` : ''}`).join('\n')
+    const conversacion = [...historial, { rol: 'cliente', texto: mensaje, ref: ref ?? undefined } as Msg]
+      .map(m => `${m.rol === 'bot' ? 'Valera' : 'Cliente'}${m.ref ? ` (respondiendo a la foto de ${m.ref})` : ''}: ${m.texto}${m.props?.length ? `\n[Fotos enviadas en ese mensaje, en orden: ${m.props.map((c, i) => `${i + 1}) ${c}`).join(', ')}]` : ''}`).join('\n')
     const r = await pedirJson(
       elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
         : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
@@ -383,12 +402,16 @@ serve(async (req) => {
     const mostrar = props.filter(p => codigos.includes(p.codigo))
 
     // Cita: solo si la fecha es una del calendario y la hora está en horario.
-    let cita: { fecha: string; hora: string; texto: string } | null = null
+    let cita: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null = null
     const c = r?.data?.cita
     if (accion === 'cita' && c && /^\d{4}-\d{2}-\d{2}$/.test(c.fecha) && /^\d{1,2}:\d{2}$/.test(c.hora)) {
       const hh = Number(c.hora.split(':')[0])
       const dentro = c.fecha >= iso(hoyMx()) && hh >= 9 && hh <= 19
-      if (dentro) cita = { fecha: c.fecha, hora: c.hora.padStart(5, '0'), texto: fechaLegible(c.fecha, c.hora) }
+      const codigosCita = (Array.isArray(c.propiedades) ? c.propiedades.map(String) : []).filter((x: string) => props.some(p => p.codigo === x))
+      if (dentro) cita = {
+        fecha: c.fecha, hora: c.hora.padStart(5, '0'), propiedades: codigosCita,
+        texto: fechaLegible(c.fecha, c.hora) + (codigosCita.length ? ` · ${codigosCita.join(' y ')}` : ''),
+      }
     }
     if (accion === 'cita' && !cita) accion = 'seguir'
 
@@ -409,8 +432,10 @@ serve(async (req) => {
       else if (accion === 'pasar_asesor') { estado = 'listo'; motivo = motivo ?? 'pidio_asesor' }
       else if (!faltante(perfil) && estado === 'conversando') { estado = 'listo'; motivo = 'perfilado' }
       const ahora = new Date().toISOString()
+      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, ...(ref ? { ref } : {}) }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo) }]
+      const fotos: { sid: string; codigo: string }[] = []
       await db.from('bot_conversaciones').update({
-        mensajes: [...historial, { rol: 'cliente', texto: mensaje }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo) }],
+        mensajes: nuevosMsgs,
         perfil, estado, motivo_listo: motivo, cita: cita ?? conv.cita ?? null,
         listo_at: estado === 'listo' ? conv.listo_at ?? ahora : conv.listo_at, updated_at: ahora,
       }).eq('id', conv.id)
@@ -421,10 +446,12 @@ serve(async (req) => {
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
         for (const pr of mostrar) {
           if (!pr.foto) continue
-          const pie = `${pr.codigo} · ${pr.titulo}\n${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} rec` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}`
+          const pie = `${pr.codigo} · ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} rec` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`
           const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
+          else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
         }
+        await db.from('bot_conversaciones').update({ mensajes: [...nuevosMsgs.slice(0, -1), { ...nuevosMsgs[nuevosMsgs.length - 1], fotos }] }).eq('id', conv.id)
       }
       // Asesor automático de la campaña: se le manda en cuanto está listo.
       if (estado === 'listo' && conv.campanias?.bot_asesor_auto) {

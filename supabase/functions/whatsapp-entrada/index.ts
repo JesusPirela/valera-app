@@ -44,6 +44,9 @@ async function mensajeReal(sid: string | undefined, de: string): Promise<boolean
 serve(async (req) => {
   const raw = await req.text()
   const tipo = req.headers.get('Content-Type') ?? 'application/x-www-form-urlencoded'
+  // Diagnóstico (solo con la llave del servidor): dice qué haría, sin hacerlo.
+  const prueba = !!Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') && req.headers.get('X-Prueba') === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const decide = (paso: string, extra: Record<string, unknown> = {}) => new Response(JSON.stringify({ paso, ...extra }), { headers: { 'Content-Type': 'application/json' } })
   try {
     const params = Object.fromEntries(new URLSearchParams(raw))
     const de = tel10(params.From ?? '')
@@ -55,11 +58,14 @@ serve(async (req) => {
       .select('id, telefono, estado').eq('simulacion', false)
       .ilike('telefono', `%${de.slice(-7)}%`).order('updated_at', { ascending: false }).limit(10)
     const conv = (convs ?? []).find(c => tel10(c.telefono) === de)
-    if (!conv) return aMake(raw, tipo)
+    if (!conv) return prueba ? decide('make: sin conversación', { de, convs }) : aMake(raw, tipo)
 
     // ¿De verdad viene de Twilio? Firma, o si no cuadra, se le pregunta a
     // Twilio por ese mensaje: tiene que existir, ser entrante y de ese número.
-    if (!(await firmaValida(URL_PUBLICA, params, req.headers.get('X-Twilio-Signature'))) && !(await mensajeReal(params.MessageSid, de))) {
+    const firmaOk = await firmaValida(URL_PUBLICA, params, req.headers.get('X-Twilio-Signature'))
+    const realOk = firmaOk || await mensajeReal(params.MessageSid, de)
+    if (prueba) return decide(realOk ? 'bot' : 'make: no verificado', { firmaOk, realOk, estado: conv.estado })
+    if (!realOk) {
       console.warn('[whatsapp-entrada] no se pudo verificar', params.MessageSid)
       return aMake(raw, tipo)
     }
@@ -72,13 +78,18 @@ serve(async (req) => {
       || (Number(params.NumMedia ?? 0) > 0 ? '(mandó una foto o audio)' : '')
     if (!texto) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
 
-    const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/bot-campania`, {
+    // Se le contesta a Twilio YA y el bot trabaja en segundo plano: si Twilio
+    // espera más de ~15 s, da el mensaje por perdido y se lo manda a Make.
+    const trabajo = fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/bot-campania`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversacion_id: conv.id, mensaje: texto }),
-    })
-    if (!r.ok) console.error('[whatsapp-entrada] bot', r.status, (await r.text()).slice(0, 300))
-    // La respuesta ya la mandó bot-campania por la API de Twilio.
+      // Si respondió citando una foto, WhatsApp manda el id de ese mensaje.
+      body: JSON.stringify({ conversacion_id: conv.id, mensaje: texto, respondio_a: params.OriginalRepliedMessageSid || null }),
+    }).then(async r => { if (!r.ok) console.error('[whatsapp-entrada] bot', r.status, (await r.text()).slice(0, 300)) })
+      .catch(e => console.error('[whatsapp-entrada] bot', e))
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime
+    if (rt?.waitUntil) rt.waitUntil(trabajo); else await trabajo
     return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
   } catch (e) {
     console.error('[whatsapp-entrada]', e)
