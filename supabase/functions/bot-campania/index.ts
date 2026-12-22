@@ -396,7 +396,10 @@ serve(async (req) => {
     // contactar_leads: lo mismo pero por id del lead de la campaña (desde la
     // pantalla del bot, donde se ven todos los leads de cada campaña).
     if (Array.isArray(body.contactar_clientes) || Array.isArray(body.contactar_leads)) {
-      if (!quien.servidor && quien.role !== 'admin') return json({ error: 'Solo un admin puede mandar leads al bot.' }, 403)
+      // Staff: cualquiera. Los demás: solo SUS leads de campaña (cliente suyo o
+      // lead de una campaña asignada a él).
+      const { data: misCamps } = staff ? { data: [] } : await db.from('campanias').select('id').eq('asignado_a', quien.id)
+      const campsMias = new Set(((misCamps ?? []) as { id: string }[]).map(x => x.id))
       const res = { enviados: 0, yaContactados: 0, sinCampania: 0, errores: [] as string[] }
       type Item = { lead_id: string; campania_id: string; nombre: string; telefono: string; cliente_id: string | null; asesor: string | null }
       const items: Item[] = []
@@ -404,10 +407,10 @@ serve(async (req) => {
         const ids = body.contactar_clientes.map(String).slice(0, 30)
         const { data: clis } = await db.from('clientes').select('id, nombre, telefono, responsable_id').in('id', ids).is('eliminado_at', null)
         for (const cl of clis ?? []) {
-          if (!staff && cl.responsable_id !== quien.id) continue
           const { data: lc } = await db.from('leads_campania').select('id, campania_id').eq('cliente_id', cl.id)
             .order('created_at', { ascending: false }).limit(1).maybeSingle()
           if (!lc) { res.sinCampania++; continue }
+          if (!staff && cl.responsable_id !== quien.id && !campsMias.has(lc.campania_id)) { res.errores.push(`${cl.nombre}: no es tu lead`); continue }
           items.push({ lead_id: lc.id, campania_id: lc.campania_id, nombre: cl.nombre, telefono: cl.telefono, cliente_id: cl.id, asesor: cl.responsable_id })
         }
       } else {
@@ -420,6 +423,7 @@ serve(async (req) => {
         const porId = new Map((clis ?? []).map(c => [c.id, c]))
         for (const l of lcs ?? []) {
           const cl = l.cliente_id ? porId.get(l.cliente_id) : undefined
+          if (!staff && cl?.responsable_id !== quien.id && !campsMias.has(l.campania_id)) { res.errores.push(`${l.nombre ?? 'Lead'}: no es tu lead`); continue }
           const tel = cl?.telefono || l.telefono
           if (!tel) { res.errores.push(`${l.nombre ?? 'Lead'}: sin teléfono`); continue }
           items.push({ lead_id: l.id, campania_id: l.campania_id, nombre: cl?.nombre || l.nombre || 'Cliente', telefono: tel,

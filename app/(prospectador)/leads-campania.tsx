@@ -218,7 +218,7 @@ export default function LeadsCampania() {
     },
   })
   const [botEnviando, setBotEnviando] = useState<string | null>(null)
-  // Mandar leads al bot es solo de admins.
+  // Mandar sus leads al bot: todos menos aliados (el servidor revisa que el lead sea suyo).
   const { data: esAdmin = false } = useQuery({
     queryKey: ['soy-admin'],
     staleTime: 10 * 60 * 1000,
@@ -226,7 +226,7 @@ export default function LeadsCampania() {
       const { data: { user } } = await getUsuarioActual()
       if (!user) return false
       const { data } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
-      return data?.role === 'admin'
+      return !!data?.role && !String(data.role).startsWith('aliado')
     },
   })
   const sinBot = useMemo(() => ordenados.filter(l => !convsBot[l.id]), [ordenados, convsBot])
@@ -527,17 +527,17 @@ export default function LeadsCampania() {
               {/* Encabezado — orden: Nombre · Teléfono · Zona · Presupuesto */}
               <View style={styles.headRow}>
                 <HeaderCell col="nombre" label="Nombre" w={200} />
-                <HeaderCell col="telefono" label="Teléfono" w={150} />
-                <HeaderCell col="zona" label="Zona" w={190} />
-                <HeaderCell col="presupuesto" label="Presupuesto" w={150} />
-                <View style={[styles.th, { width: 210 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Lo que contestó</Text></View>
-                <HeaderCell col="ingreso" label="Ingresó" w={140} />
+                <HeaderCell col="telefono" label="Teléfono" w={128} />
+                <HeaderCell col="zona" label="Zona" w={165} />
+                <HeaderCell col="presupuesto" label="Presupuesto" w={120} />
+                <View style={[styles.th, { width: 180 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Lo que contestó</Text></View>
+                <HeaderCell col="ingreso" label="Ingresó" w={118} />
                 <View style={[styles.th, { width: 92 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>WhatsApp</Text></View>
                 <View style={[styles.th, { width: 88 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Llamar</Text></View>
-                <View style={[styles.th, { width: 152 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Ya lo contacté</Text></View>
-                <View style={[styles.th, { width: 130 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>¿Te contestó?</Text></View>
-                <View style={[styles.th, { width: 150 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>🤖 Bot</Text></View>
-                <View style={[styles.th, { width: 150 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Notas</Text></View>
+                <View style={[styles.th, { width: 136 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Ya lo contacté</Text></View>
+                <View style={[styles.th, { width: 104 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>¿Te contestó?</Text></View>
+                <View style={[styles.th, { width: 112 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>🤖 Bot</Text></View>
+                <View style={[styles.th, { width: 122 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>Notas</Text></View>
                 <View style={[styles.th, { width: 160 }]}><Text style={[styles.thTxt, { color: '#fff' }]}>{tab === 'activos' ? 'Mandar al CRM' : 'Enviado'}</Text></View>
               </View>
 
@@ -559,16 +559,16 @@ export default function LeadsCampania() {
                       <Text style={[styles.tdTxt, { color: c.text, fontWeight: '700', flex: 1 }]} numberOfLines={2}>{l.nombre}</Text>
                     </View>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[styles.td, { width: 150 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
+                  <TouchableOpacity style={[styles.td, { width: 128 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
                     <Text style={[styles.tdTxt, { color: c.textSub }]} numberOfLines={1}>{l.telefono}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[styles.td, { width: 190 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
+                  <TouchableOpacity style={[styles.td, { width: 165 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
                     <Text style={[styles.tdTxt, { color: c.textSub }]} numberOfLines={2}>{prettyZona(l.zona_busqueda)}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[styles.td, { width: 150 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
+                  <TouchableOpacity style={[styles.td, { width: 120 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
                     <Text style={[styles.tdTxt, { color: c.textSub }]} numberOfLines={2}>{prettyPresu(l.presupuesto)}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[styles.td, { width: 210 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
+                  <TouchableOpacity style={[styles.td, { width: 180 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
                     {otrasRespuestas(l).length === 0 ? (
                       <Text style={[styles.tdTxt, { color: c.textMute }]}>—</Text>
                     ) : otrasRespuestas(l).map(r => (
@@ -581,7 +581,7 @@ export default function LeadsCampania() {
                       </View>
                     ))}
                   </TouchableOpacity>
-                  <TouchableOpacity style={[styles.td, { width: 140 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
+                  <TouchableOpacity style={[styles.td, { width: 118 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
                     <Text style={[styles.tdTxt, { color: c.textSub }]} numberOfLines={1}>{fechaIngreso(l.created_at)}</Text>
                   </TouchableOpacity>
                   <View style={[styles.td, { width: 92, alignItems: 'center' }]}>
@@ -590,7 +590,7 @@ export default function LeadsCampania() {
                   <View style={[styles.td, { width: 88, alignItems: 'center' }]}>
                     <AccionBtn icon="call" color="#2563eb" count={l.call_count ?? 0} onPress={() => contactarLlamada(l)} />
                   </View>
-                  <View style={[styles.td, { width: 152, alignItems: 'center' }]}>
+                  <View style={[styles.td, { width: 136, alignItems: 'center' }]}>
                     <TouchableOpacity
                       style={[styles.yaBtn, soloLectura && { opacity: 0.4 }]}
                       onPress={() => setContactoManual(l)}
@@ -602,7 +602,7 @@ export default function LeadsCampania() {
                       <Text style={styles.yaBtnTxt} numberOfLines={1}>Ya lo contacté</Text>
                     </TouchableOpacity>
                   </View>
-                  <View style={[styles.td, { width: 130, alignItems: 'center' }]}>
+                  <View style={[styles.td, { width: 104, alignItems: 'center' }]}>
                     <View style={styles.respuestaRow}>
                       <TouchableOpacity
                         style={[styles.respBtn, l.respuesta_cliente === true && styles.respBtnSiOn]}
@@ -620,7 +620,7 @@ export default function LeadsCampania() {
                       </TouchableOpacity>
                     </View>
                   </View>
-                  <View style={[styles.td, { width: 150, alignItems: 'center' }]}>
+                  <View style={[styles.td, { width: 112, alignItems: 'center' }]}>
                     {convsBot[l.id] ? (
                       <TouchableOpacity onPress={() => router.push(`/(prospectador)/platica-bot?conv=${convsBot[l.id].id}` as any)}>
                         <Text style={[styles.tdTxt, { color: '#7c3aed', fontWeight: '700', textAlign: 'center' }]}>
@@ -631,13 +631,13 @@ export default function LeadsCampania() {
                     ) : !esAdmin ? (
                       <Text style={[styles.tdTxt, { color: c.textMute }]}>—</Text>
                     ) : (
-                      <TouchableOpacity style={[styles.enviarBtn, { backgroundColor: '#7c3aed' }]} disabled={!!botEnviando}
+                      <TouchableOpacity style={[styles.enviarBtn, { backgroundColor: '#7c3aed', paddingHorizontal: 9 }]} disabled={!!botEnviando}
                         onPress={() => contactarConBot([l.id], l.nombre)} activeOpacity={0.85}>
-                        <Text style={styles.enviarTxt}>🤖 Contactar</Text>
+                        <Text style={styles.enviarTxt} numberOfLines={1}>🤖 Contactar</Text>
                       </TouchableOpacity>
                     )}
                   </View>
-                  <View style={[styles.td, { width: 150 }]}>
+                  <View style={[styles.td, { width: 122 }]}>
                     <TouchableOpacity
                       style={[styles.notaBtn, { borderColor: c.border, backgroundColor: c.bg }]}
                       onPress={() => setNotaModal({ id: l.id, nombre: l.nombre, value: l.notas ?? '' })}
