@@ -266,7 +266,7 @@ function formatDineroCompacto(n: number): string {
   return `$${Math.round(n)}`
 }
 const FUENTE_LABEL_CRM: Record<string, string> = {
-  marketplace: 'Marketplace', tokko: 'Tokko', campana_fb: 'Campaña FB', grupo_fb: 'Grupo FB',
+  marketplace: 'Marketplace', tokko: 'Tokko', campana_fb: 'Campaña FB', grupo_fb: 'Grupo FB', messenger: 'Messenger FB', instagram: 'Instagram',
   ficha_compartida: 'Ficha compartida', coleccion_compartida: 'Colección', sheets: 'Sheets',
   otro: 'Otro', referido: 'Referido', admin: 'Admin', constructora: 'Constructora',
 }

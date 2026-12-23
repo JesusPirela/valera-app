@@ -28,6 +28,7 @@ const FUENTES = [
   { value: 'campana_fb',   label: 'Campaña FB' },
   { value: 'grupo_fb',     label: 'Grupo FB' },
   { value: 'messenger',    label: 'Messenger FB' },
+  { value: 'instagram',    label: 'Instagram' },
   { value: 'otro',         label: 'Otro' },
 ]
 

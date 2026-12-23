@@ -255,13 +255,13 @@ export const ARTICULOS: Articulo[] = [
       '"Ver conversación" abre la plática que tuvo con el chatbot.',
       'Si no puedes en ese momento, toca "Cerrar (queda pendiente)": abajo a la izquierda te queda un botón rojo con cuántos clientes te esperan. Tócalo para volver a abrirlos.',
       'Si te llegan varios, salen todos en la misma ventana, con una pestaña por cliente.',
-      'Clientes de Facebook Messenger: el bot de Messenger le pide al cliente su WhatsApp. Si se lo da, te sale la ventana (en azul) con su número y los botones Llamar y WhatsApp: escríbele tú, con el saludo ya escrito, y se abre el formulario para registrarlo. Si no lo da, el bot le manda tu WhatsApp y la ventana trae un código, por ejemplo M-7KQ2, su último mensaje y la plática con el bot. Cuando te llegue a tu WhatsApp un mensaje con ese código, es ese cliente: toca "Ya me escribió" y se abre el formulario para registrarlo con lo que ya dijo. "Todavía no" lo deja pendiente.',
+      'Clientes de Facebook Messenger e Instagram: el bot le pide al cliente su WhatsApp. Si se lo da, te sale la ventana (azul en Messenger, rosa en Instagram) con su número y los botones Llamar y WhatsApp: escríbele tú, con el saludo ya escrito, y se abre el formulario para registrarlo. Si no lo da, el bot le manda tu WhatsApp y la ventana trae un código, por ejemplo M-7KQ2, su último mensaje y la plática con el bot. Cuando te llegue a tu WhatsApp un mensaje con ese código, es ese cliente: toca "Ya me escribió" y se abre el formulario para registrarlo con lo que ya dijo. "Todavía no" lo deja pendiente.',
     ],
     despues: 'No es una cita confirmada: el cliente solo dijo qué día y hora le gustaría. Confírmala tú al hablar con él.',
     errores: [
       'Si no llamaste ni escribiste desde la ventana, el aviso sigue pendiente aunque lo hayas contactado por fuera: ábrelo y toca "Llamar" o "WhatsApp".',
     ],
-    claves: ['chatbot', 'bot', 'messenger', 'facebook', 'codigo', 'ya me escribio', 'aviso del chatbot', 'cliente del chatbot', 'quiere una visita', 'quiere que le llame', 'hablar con una persona', 'ventana', 'boton rojo', 'te espera'],
+    claves: ['chatbot', 'bot', 'messenger', 'facebook', 'instagram', 'codigo', 'ya me escribio', 'aviso del chatbot', 'cliente del chatbot', 'quiere una visita', 'quiere que le llame', 'hablar con una persona', 'ventana', 'boton rojo', 'te espera'],
   },
   {
     id: 'avisos',

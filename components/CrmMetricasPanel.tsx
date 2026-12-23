@@ -47,6 +47,8 @@ const FUENTE_LABEL: Record<string, string> = {
   tokko: 'Tokko',
   campana_fb: 'Campaña FB',
   grupo_fb: 'Grupo FB',
+  messenger: 'Messenger FB',
+  instagram: 'Instagram',
   sheets: 'Importación',
   admin: 'Admin',
   otro: 'Otro',

@@ -10,6 +10,8 @@
 //   asesor     "Andrés Valera - https://wa.me/524428251381"   (obligatorio)
 //   psid       ID del cliente en Messenger, texto               (obligatorio)
 //   pagina_id  101101034872917 | 764086547288674                (obligatorio)
+//   canal      "messenger" (si no llega) | "instagram". En Instagram, psid es el
+//              ID de Instagram del cliente y pagina_id el de la cuenta.
 //   mensaje    último mensaje del cliente
 //   telefono   el WhatsApp que el cliente le dio al bot (10 dígitos o con 52).
 //              Si es válido, el aviso trae botones de Llamar / WhatsApp y el
@@ -64,6 +66,12 @@ const PAGINAS: Record<string, string> = {
   '101101034872917': 'Valera Real Estate',
   '764086547288674': 'Casas Querétaro Tu Mejor Opción',
 }
+// Cuentas de Instagram por su ID. Falta el de Valera Real Estate
+// (@valerarealestate): mientras no esté, la ventana dice solo "Instagram".
+const CUENTAS_INSTAGRAM: Record<string, string> = {}
+
+type Canal = 'messenger' | 'instagram'
+const NOMBRE_CANAL: Record<Canal, string> = { messenger: 'Messenger', instagram: 'Instagram' }
 
 // Cuando un teléfono está en varias filas de prospectadores, a quién le llega
 // el aviso. Lo decidió Jesús el 22/dic/2026: Andrés tiene su número en su
@@ -75,7 +83,6 @@ const ELEGIDO_SI_REPETIDO: Record<string, string> = {
   '7821954946': 'prospectadorplus@mail.com',
 }
 
-const TITULO = 'Nuevo cliente de Messenger'
 
 // Lo que falta saber para la ficha (mismas etiquetas que aviso-chatbot).
 const ETIQUETAS: [string, string][] = [
@@ -130,8 +137,10 @@ serve(async (req) => {
     const faltan = [!asesor && 'asesor', !psid && 'psid', !paginaId && 'pagina_id'].filter(Boolean)
     if (faltan.length) return responder(400, { ok: false, error: `Faltan campos obligatorios: ${faltan.join(', ')}` })
 
-    const paginaNombre = PAGINAS[paginaId] ?? null
-    if (!paginaNombre) console.warn('[notificar-lead-messenger] página desconocida:', paginaId)
+    const canal: Canal = String(campos.canal ?? '').trim().toLowerCase() === 'instagram' ? 'instagram' : 'messenger'
+    const TITULO = `Nuevo cliente de ${NOMBRE_CANAL[canal]}`
+    const paginaNombre = (canal === 'instagram' ? CUENTAS_INSTAGRAM : PAGINAS)[paginaId] ?? null
+    if (!paginaNombre) console.warn(`[notificar-lead-messenger] ${canal}: página o cuenta desconocida:`, paginaId)
 
     // ── El asesor: por los últimos 10 dígitos de su WhatsApp ──
     const tel = telefonoDelAsesor(asesor)
@@ -180,7 +189,7 @@ serve(async (req) => {
       : { id: null, codigo: null, duplicado: true }
     if (res.duplicado || !res.id) {
       // El cliente dio su número después del primer aviso: se le agrega al pendiente.
-      if (telCliente) await agregarTelefono(db, paginaId, psid, telCliente)
+      if (telCliente) await agregarTelefono(db, canal, paginaId, psid, telCliente)
       return responder(200, { ok: true, duplicado: true, codigo: res.codigo, telefono: telCliente })
     }
     reservaId = res.id as string
@@ -189,7 +198,7 @@ serve(async (req) => {
     // ── El aviso de la ventana (avisos_chatbot, canal messenger) ──
     // Si falla no se detiene: la notificación de abajo es lo que no puede faltar.
     await guardarVentana(db, {
-      userId: userId as string, psid, paginaId, paginaNombre, mensaje, historial, codigo, telefono: telCliente,
+      userId: userId as string, canal, psid, paginaId, paginaNombre, mensaje, historial, codigo, telefono: telCliente,
       messengerAvisoId: res.id as string, campos,
     })
 
@@ -197,9 +206,9 @@ serve(async (req) => {
     // tipo 'sistema': la app ya lo sabe mostrar y, al tocarlo, abre Avisos.
     // push_enviado = true porque el push sale aquí mismo (si falla, se regresa
     // a false para que procesar-pushes lo reintente).
-    const pagina = paginaNombre ?? 'Messenger'
+    const pagina = paginaNombre ?? NOMBRE_CANAL[canal]
     const cuerpo = recortar(
-      `${telCliente ? `WhatsApp ${telBonito(telCliente)} · ` : codigo ? `Código ${codigo} · ` : ''}${pagina}: ${mensaje || 'te escribió por Messenger'}`,
+      `${telCliente ? `WhatsApp ${telBonito(telCliente)} · ` : codigo ? `Código ${codigo} · ` : ''}${pagina}: ${mensaje || `te escribió por ${NOMBRE_CANAL[canal]}`}`,
       LARGO_CUERPO,
     )
     // tipo 'aviso_chatbot': va en "Requiere acción" (globo rojo) y la ventana
@@ -275,7 +284,7 @@ async function guardarVentana(
   // deno-lint-ignore no-explicit-any
   db: any,
   d: {
-    userId: string; psid: string; paginaId: string; paginaNombre: string | null; mensaje: string
+    userId: string; canal: Canal; psid: string; paginaId: string; paginaNombre: string | null; mensaje: string
     historial: string; codigo: string | null; telefono: string | null; messengerAvisoId: string
     campos: Record<string, unknown>
   },
@@ -284,7 +293,7 @@ async function guardarVentana(
     const b = d.campos
     const pres = rango(texto(b.presupuesto))
     const aviso: Record<string, unknown> = {
-      canal: 'messenger', telefono: d.telefono, psid: d.psid, pagina_id: d.paginaId, pagina_nombre: d.paginaNombre,
+      canal: d.canal, telefono: d.telefono, psid: d.psid, pagina_id: d.paginaId, pagina_nombre: d.paginaNombre,
       codigo: d.codigo, mensaje: d.mensaje || null, historial: d.historial || null,
       messenger_aviso_id: d.messengerAvisoId, asesor_id: d.userId, motivo: 'asesor',
       nombre: texto(b.nombre), resumen: texto(b.resumen),
@@ -305,7 +314,7 @@ async function guardarVentana(
     aviso.datos_faltantes = unir(faltan, extra)
 
     const { data: previo } = await db.from('avisos_chatbot').select('id')
-      .eq('canal', 'messenger').eq('pagina_id', d.paginaId).eq('psid', d.psid).eq('estado', 'pendiente').maybeSingle()
+      .eq('canal', d.canal).eq('pagina_id', d.paginaId).eq('psid', d.psid).eq('estado', 'pendiente').maybeSingle()
     const guardar = () => previo
       ? db.from('avisos_chatbot').update(aviso).eq('id', previo.id)
       : db.from('avisos_chatbot').insert(aviso)
@@ -336,8 +345,8 @@ function telBonito(t: string): string {
 }
 
 // deno-lint-ignore no-explicit-any
-async function agregarTelefono(db: any, paginaId: string, psid: string, telefono: string) {
+async function agregarTelefono(db: any, canal: Canal, paginaId: string, psid: string, telefono: string) {
   const { error } = await db.from('avisos_chatbot').update({ telefono, actualizado_en: new Date().toISOString() })
-    .eq('canal', 'messenger').eq('pagina_id', paginaId).eq('psid', psid).eq('estado', 'pendiente').is('telefono', null)
+    .eq('canal', canal).eq('pagina_id', paginaId).eq('psid', psid).eq('estado', 'pendiente').is('telefono', null)
   if (error) console.warn('[notificar-lead-messenger] no se agregó el teléfono:', error.message)
 }
