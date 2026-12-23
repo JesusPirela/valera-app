@@ -55,15 +55,15 @@ export function lineaDePlatica(mensajes?: { desde?: string }[] | null): Linea {
 // Plantilla del primer contacto con un lead de campaña.
 //   principal (vieja): "Hola {{1}}, tenemos casas en {{2}} dentro de lo que
 //     buscabas. ¿Te las comparto por aquí?"
-//   nuevo: dice que nos escribimos por SU anuncio: {{1}} nombre, {{2}} anuncio, {{3}} zona.
+//   nuevo: dice que nos escribimos por nuestro anuncio: {{1}} nombre, {{2}} zonas que busca.
 // Ambas con botones Sí, mándalas / Otra zona / Ahora no.
 export const PLANTILLA_PRIMER_CONTACTO = 'HX2361df37274a4c989c28db826610375f'
-export function primerContacto(l: Linea, nombre: string, anuncio: string, zona: string): { plantilla: string; variables: Record<string, string>; texto: string } {
-  const nueva = Deno.env.get('BOT2_PLANTILLA_PRIMER') ?? 'HX935422fe55ec6ebff10e2b7d15ef9f09'   // valera_campania_primer_contacto
+export function primerContacto(l: Linea, nombre: string, zona: string): { plantilla: string; variables: Record<string, string>; texto: string } {
+  const nueva = Deno.env.get('BOT2_PLANTILLA_PRIMER') ?? 'HXd56e51c5972756664ca9f25f6ee63450'   // valera_campania_primer_contacto_v2
   if (l === 'nuevo' && nueva) {
     return {
-      plantilla: nueva, variables: { '1': nombre, '2': anuncio, '3': zona },
-      texto: `Hola ${nombre} 👋 Te escribimos de Valera Real Estate porque dejaste tus datos en nuestro anuncio de ${anuncio}. Tenemos opciones en ${zona} dentro de lo que buscas. ¿Te las comparto por aquí?\n\n[Sí, mándalas] [Otra zona] [Ahora no]`,
+      plantilla: nueva, variables: { '1': nombre, '2': zona },
+      texto: `Hola ${nombre} 👋 Te escribimos de Valera Real Estate porque dejaste tus datos en nuestro anuncio. Tenemos opciones en ${zona} dentro de lo que buscas. ¿Te las comparto por aquí?\n\n[Sí, mándalas] [Otra zona] [Ahora no]`,
     }
   }
   return {
