@@ -131,7 +131,12 @@ function saludo(a: AvisoChatbot, yo: string | null): string {
   const pide = a.motivo === 'visita' ? `te gustaría agendar una visita${cuando}`
     : a.motivo === 'llamada' ? `prefieres que te llame${cuando}`
     : 'te gustaría platicar con un asesor'
-  return `Hola${quien ? ` ${quien}` : ''}, soy ${yo ?? 'tu asesor'}, de Valera Real Estate 👋. ` +
+  const hola = `Hola${quien ? ` ${quien}` : ''}, soy ${yo ?? 'tu asesor'}, de Valera Real Estate 👋. `
+  if (esMessenger(a)) {
+    return hola + `Te escribo por tu mensaje en nuestra página de Facebook${busca ? `: buscas ${busca}` : ''}${prop}. ` +
+      '¿Te parece si lo platicamos por aquí?'
+  }
+  return hola +
     `Vi que ${busca ? `buscas ${busca}` : 'te interesa una propiedad'}${prop} y ${pide}. ¿Te parece si lo platicamos?`
 }
 
@@ -250,16 +255,25 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
   // Messenger: el cliente ya le escribió por WhatsApp. Se marca atendido y se
   // abre el formulario de cliente nuevo con lo que dijo el bot ya puesto.
   async function yaMeEscribio(a: AvisoChatbot) {
+    if (await marcarAtendido(a, 'whatsapp')) abrirFormulario(a)
+  }
+
+  async function marcarAtendido(a: AvisoChatbot, por: 'llamada' | 'whatsapp'): Promise<boolean> {
     setAbierto(false)
     setAtendiendo(true)
     setAvisos((prev) => prev.filter((x) => x.id !== a.id))
-    const { error } = await supabase.rpc('atender_aviso_chatbot', { p_id: a.id, p_por: 'whatsapp' })
+    const { error } = await supabase.rpc('atender_aviso_chatbot', { p_id: a.id, p_por: por })
     setAtendiendo(false)
     if (error) {
       setAvisos((prev) => (prev.some((x) => x.id === a.id) ? prev : [...prev, a]))
       Alert.alert('No se pudo marcar como atendido', error.message)
-      return
+      return false
     }
+    return true
+  }
+
+  // Cliente nuevo de Messenger: el formulario con lo que dijo el bot ya puesto.
+  function abrirFormulario(a: AvisoChatbot) {
     const notas = [
       `Cliente de Messenger (${a.pagina_nombre ?? 'Facebook'})${a.codigo ? `, código ${a.codigo}` : ''}.`,
       a.resumen,
@@ -267,6 +281,7 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
     ].filter(Boolean).join('\n')
     const params: Record<string, string> = { fuente: 'messenger', notas }
     if (a.nombre) params.nombre = a.nombre
+    if (a.telefono) params.telefono = a.telefono
     if (a.operacion) params.operacion = a.operacion === 'renta' ? 'renta' : 'venta'
     if (a.zonas_actuales?.length) params.zona = a.zonas_actuales.join(', ')
     const pres = a.presupuesto_max ?? a.presupuesto_min
@@ -284,14 +299,8 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
     // El enlace se abre primero (en web, después de un await el navegador lo bloquea).
     if (por === 'llamada') Linking.openURL(`tel:+${tel}`).catch(() => {})
     else abrirChatWhatsApp(`https://wa.me/${tel}?text=${encodeURIComponent(saludo(a, yo?.nombre ?? null))}`)
-    setAtendiendo(true)
-    setAvisos((prev) => prev.filter((x) => x.id !== a.id))
-    const { error } = await supabase.rpc('atender_aviso_chatbot', { p_id: a.id, p_por: por })
-    setAtendiendo(false)
-    if (error) {
-      setAvisos((prev) => (prev.some((x) => x.id === a.id) ? prev : [...prev, a]))
-      Alert.alert('No se pudo marcar como atendido', error.message)
-    }
+    // Messenger con teléfono: además se abre el formulario para darlo de alta.
+    if (await marcarAtendido(a, por) && esMessenger(a)) abrirFormulario(a)
   }
 
   async function verPropiedad(codigo: string) {
@@ -344,7 +353,9 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
                 <Text style={s.headerTxt} numberOfLines={1}>
                   {enVentana.length > 1
                     ? `Tienes ${enVentana.length} clientes por atender`
-                    : esMessenger(sel) ? 'Un cliente de Messenger te va a escribir' : 'El chatbot te pasó un cliente'}
+                    : esMessenger(sel)
+                      ? (sel.telefono ? 'Cliente de Messenger listo para contactar' : 'Un cliente de Messenger te va a escribir')
+                      : 'El chatbot te pasó un cliente'}
                 </Text>
                 <TouchableOpacity onPress={() => setAbierto(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Cerrar">
                   <Ionicons name="close" size={22} color="#fff" />
@@ -379,11 +390,20 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
               <ScrollView style={s.ficha} contentContainerStyle={s.fichaIn}>
                 <Text style={[s.nombre, { color: c.text }]}>{sel.nombre ?? (esMessenger(sel) ? 'Cliente de Messenger' : NO_LO_DIJO)}</Text>
                 <Text style={[s.sub, { color: c.textSub }]}>
-                  {esMessenger(sel) ? (sel.pagina_nombre ?? 'Facebook Messenger') : telBonito(sel.telefono)} · {haceCuanto(sel.creado_en)}
+                  {esMessenger(sel)
+                    ? [sel.pagina_nombre ?? 'Facebook Messenger', telBonito(sel.telefono)].filter(Boolean).join(' · ')
+                    : telBonito(sel.telefono)} · {haceCuanto(sel.creado_en)}
                 </Text>
 
                 {esMessenger(sel) ? (
                   <>
+                    {sel.telefono ? (
+                    <View style={[s.codigoBox, { borderColor: '#25a24488', backgroundColor: '#25a24414' }]}>
+                      <Text style={[s.codigoBoxTxt, { color: c.textSub }]}>Le dio su WhatsApp al bot:</Text>
+                      <Text style={[s.telGrande, { color: c.text }]} selectable>{telBonito(sel.telefono)}</Text>
+                      <Text style={[s.codigoBoxTxt, { color: c.textSub }]}>Escríbele o llámale tú: ya espera tu mensaje.</Text>
+                    </View>
+                    ) : (
                     <View style={[s.codigoBox, { borderColor: FB + '88', backgroundColor: FB + '14' }]}>
                       <Text style={[s.codigoBoxTxt, { color: c.textSub }]}>Te va a escribir por WhatsApp con este código:</Text>
                       <Text style={[s.codigoGrande, { color: c.text }]} selectable>{sel.codigo ?? NO_LO_DIJO}</Text>
@@ -391,6 +411,7 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
                         Cuando te llegue un mensaje con ese código en tu WhatsApp, es este cliente.
                       </Text>
                     </View>
+                    )}
                     <Seccion c={c} titulo="Lo último que escribió en Messenger">
                       <Text style={[s.resumen, { color: sel.mensaje ? c.text : c.textSub }, !sel.mensaje && s.noDijo]}>
                         {sel.mensaje ? `"${sel.mensaje}"` : NO_LO_DIJO}
@@ -441,16 +462,9 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
                 </Seccion>
 
                 {esMessenger(sel) && (
-                  <Seccion c={c} titulo="Plática con el bot (lo más reciente arriba)">
+                  <Seccion c={c} titulo="Plática con el bot">
                     {sel.historial ? (
-                      <>
-                        <Text style={[s.platica, { color: c.text, borderColor: c.border }]} numberOfLines={verPlatica ? undefined : 6} selectable>
-                          {sel.historial}
-                        </Text>
-                        <TouchableOpacity onPress={() => setVerPlatica((v) => !v)}>
-                          <Text style={[s.verMas, { color: FB }]}>{verPlatica ? 'Ver menos' : 'Ver toda la plática'}</Text>
-                        </TouchableOpacity>
-                      </>
+                      <Platica c={c} historial={sel.historial} completa={verPlatica} onVerMas={() => setVerPlatica((v) => !v)} />
                     ) : (
                       <Text style={[s.falta, s.noDijo, { color: c.textSub }]}>{NO_LO_DIJO}</Text>
                     )}
@@ -460,7 +474,7 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
 
               {/* Siempre visibles, aunque la ficha sea larga */}
               <View style={[s.footer, { borderTopColor: c.border }]}>
-                {esMessenger(sel) ? (
+                {esMessenger(sel) && !sel.telefono ? (
                   <View style={s.fila}>
                     <TouchableOpacity style={[s.btn, { backgroundColor: '#25a244', flex: 2 }, atendiendo && s.off]} disabled={atendiendo} onPress={() => yaMeEscribio(sel)} activeOpacity={0.85}>
                       <Ionicons name="checkmark-circle" size={18} color="#fff" />
@@ -482,10 +496,12 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
                   </TouchableOpacity>
                 </View>
                 <View style={s.fila}>
+                  {!esMessenger(sel) && (
                   <TouchableOpacity style={[s.btnSec, { borderColor: c.border }]} onPress={() => verConversacion(sel)}>
                     <Ionicons name="chatbubble-ellipses-outline" size={15} color={c.text} />
                     <Text style={[s.btnSecTxt, { color: c.text }]}>Ver conversación</Text>
                   </TouchableOpacity>
+                  )}
                   <TouchableOpacity style={[s.btnSec, { borderColor: c.border }]} onPress={() => setAbierto(false)}>
                     <Text style={[s.btnSecTxt, { color: c.textSub }]}>Cerrar (queda pendiente)</Text>
                   </TouchableOpacity>
@@ -503,6 +519,55 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
 const colorDe = (a: AvisoChatbot) => (esMessenger(a) ? FB : MOTIVO[a.motivo].color)
 
 type C = ReturnType<typeof useColors>
+
+// La plática llega de Make en un solo texto, del turno más reciente al más viejo:
+//   "Cliente: … / Asistente: … --- Cliente: … / Asistente: …"
+// Se ordena como chat (lo más viejo arriba) con un globo por mensaje.
+type Globo = { cliente: boolean; texto: string }
+function leerPlatica(historial: string): Globo[] {
+  const globos: Globo[] = []
+  const turnos = historial.split(/\s*-{3,}\s*/).filter((t) => t.trim()).reverse()
+  for (const turno of turnos) {
+    const partes = turno.split(/(?:^|\s\/\s*|\n)\s*(Cliente|Usuario|Asistente|Bot)\s*:\s*/i)
+    // partes = [antes, quién, texto, quién, texto, …]
+    for (let i = 1; i < partes.length; i += 2) {
+      const texto = partes[i + 1]?.replace(/\s*\/\s*$/, '').trim().replace(/^(\.{3}|…)\s*/, '')
+      if (texto) globos.push({ cliente: /cliente|usuario/i.test(partes[i]), texto })
+    }
+  }
+  return globos
+}
+
+const GLOBOS_CORTO = 4
+
+function Platica({ c, historial, completa, onVerMas }: { c: C; historial: string; completa: boolean; onVerMas: () => void }) {
+  const globos = useMemo(() => leerPlatica(historial), [historial])
+  // Si no viene con el formato de siempre, se muestra el texto tal cual.
+  if (!globos.length) {
+    return <Text style={[s.platica, { color: c.text, borderColor: c.border }]} selectable>{historial}</Text>
+  }
+  const visibles = completa ? globos : globos.slice(-GLOBOS_CORTO)
+  return (
+    <View style={s.chat}>
+      {globos.length > GLOBOS_CORTO && (
+        <TouchableOpacity onPress={onVerMas}>
+          <Text style={[s.verMas, { color: FB }]}>
+            {completa ? 'Ver solo lo último' : `Ver toda la plática (${globos.length} mensajes)`}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {visibles.map((g, i) => (
+        <View key={i} style={[s.globo, g.cliente
+          ? { alignSelf: 'flex-start', backgroundColor: c.border + '55', borderTopLeftRadius: 4 }
+          : { alignSelf: 'flex-end', backgroundColor: FB + '22', borderTopRightRadius: 4 }]}
+        >
+          <Text style={[s.globoQuien, { color: g.cliente ? c.textSub : FB }]}>{g.cliente ? 'Cliente' : 'Bot'}</Text>
+          <Text style={[s.globoTxt, { color: c.text }]} selectable>{g.texto}</Text>
+        </View>
+      ))}
+    </View>
+  )
+}
 
 function Seccion({ c, titulo, children }: { c: C; titulo: string; children: React.ReactNode }) {
   return (
@@ -588,9 +653,14 @@ const s = StyleSheet.create({
 
   codigoBox: { marginTop: 12, borderWidth: 1, borderRadius: 12, padding: 12, alignItems: 'center', gap: 4 },
   codigoBoxTxt: { fontSize: 12, textAlign: 'center' },
+  telGrande: { fontSize: 26, fontWeight: '900', letterSpacing: 1 },
   codigoGrande: { fontSize: 30, fontWeight: '900', letterSpacing: 3 },
   platica: { fontSize: 13, lineHeight: 19, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10 },
-  verMas: { fontSize: 13, fontWeight: '700', marginTop: 6 },
+  verMas: { fontSize: 13, fontWeight: '700', marginBottom: 2 },
+  chat: { gap: 6 },
+  globo: { maxWidth: '88%', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7 },
+  globoQuien: { fontSize: 11, fontWeight: '700', marginBottom: 2 },
+  globoTxt: { fontSize: 13, lineHeight: 18 },
 
   footer: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 8 },
   fila: { flexDirection: 'row', gap: 8 },

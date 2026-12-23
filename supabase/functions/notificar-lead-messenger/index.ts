@@ -11,21 +11,27 @@
 //   psid       ID del cliente en Messenger, texto               (obligatorio)
 //   pagina_id  101101034872917 | 764086547288674                (obligatorio)
 //   mensaje    último mensaje del cliente
+//   telefono   el WhatsApp que el cliente le dio al bot (10 dígitos o con 52).
+//              Si es válido, el aviso trae botones de Llamar / WhatsApp y el
+//              asesor le escribe primero. Si llega después (ya había aviso),
+//              se le agrega al aviso pendiente.
 //   historial  plática, del turno más reciente al más antiguo
 //   Opcionales, con los mismos nombres que aviso-chatbot (si el bot los sabe):
 //   nombre, resumen, operacion, tipo_propiedad, zonas_actuales, zonas_anteriores,
 //   presupuesto_min, presupuesto_max, forma_pago, recamaras, para_cuando,
 //   propiedades_interes, datos_faltantes
 //
-// Messenger no da teléfono: el cliente le escribe al asesor por WhatsApp con el
-// link wa.me que le manda el bot. Por eso la función devuelve un CÓDIGO corto
+// Messenger no da teléfono: si el cliente no se lo dio al bot, él le escribe al
+// asesor por WhatsApp con el link wa.me que le manda el bot. Por eso la función
+// devuelve también un CÓDIGO corto
 // (M-7KQ2) que Make pone en el texto ya escrito de ese link: el asesor lo ve en
 // su WhatsApp y en la ventana de avisos de la app, y sabe quién es.
 // Make debe llamar a esta función ANTES de mandarle el link al cliente.
 //
 // Máximo un aviso por psid + página cada 7 días (reservar_aviso_messenger).
 //
-// Respuesta siempre JSON: { ok, duplicado, notificacion, push, codigo, error }
+// Respuesta siempre JSON: { ok, duplicado, notificacion, push, codigo, telefono, error }
+//   telefono: el que se guardó (52 + 10 dígitos) o null si no vino o no es válido
 //   200 ok           aviso creado (aunque el push falle: va en "push")
 //   200 duplicado    ya se avisó de este cliente en los últimos 7 días (trae el
 //                    mismo código, para que el link sea igual)
@@ -37,7 +43,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
-  texto, lista, unir, codigosVR, numero, rango, operacion, formaPago, entero, sinAcentos,
+  texto, lista, unir, codigosVR, numero, rango, operacion, formaPago, entero, sinAcentos, normalizarTelefono,
 } from '../_shared/perfil-cliente.ts'
 
 const corsHeaders = {
@@ -47,10 +53,10 @@ const corsHeaders = {
 
 type Push = { enviado: boolean; motivo?: string; error?: string; reintento?: string } | null
 
-function responder(status: number, r: { ok: boolean; duplicado?: boolean; notificacion?: string | null; push?: Push; codigo?: string | null; error?: string | null }) {
+function responder(status: number, r: { ok: boolean; duplicado?: boolean; notificacion?: string | null; push?: Push; codigo?: string | null; telefono?: string | null; error?: string | null }) {
   return new Response(JSON.stringify({
     ok: r.ok, duplicado: r.duplicado ?? false, notificacion: r.notificacion ?? null, push: r.push ?? null,
-    codigo: r.codigo ?? null, error: r.error ?? null,
+    codigo: r.codigo ?? null, telefono: r.telefono ?? null, error: r.error ?? null,
   }), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 }
 
@@ -119,6 +125,7 @@ serve(async (req) => {
     const paginaId = String(campos.pagina_id ?? '').trim()
     const mensaje = String(campos.mensaje ?? '').trim()
     const historial = String(campos.historial ?? '').trim().slice(0, LARGO_HISTORIAL)
+    const telCliente = telefonoCliente(campos.telefono ?? campos.whatsapp)
 
     const faltan = [!asesor && 'asesor', !psid && 'psid', !paginaId && 'pagina_id'].filter(Boolean)
     if (faltan.length) return responder(400, { ok: false, error: `Faltan campos obligatorios: ${faltan.join(', ')}` })
@@ -171,14 +178,18 @@ serve(async (req) => {
       ? { id: fila, codigo: null, duplicado: false }
       : fila ? { id: fila.id as string, codigo: (fila.codigo as string | null) ?? null, duplicado: !!fila.duplicado }
       : { id: null, codigo: null, duplicado: true }
-    if (res.duplicado || !res.id) return responder(200, { ok: true, duplicado: true, codigo: res.codigo })
+    if (res.duplicado || !res.id) {
+      // El cliente dio su número después del primer aviso: se le agrega al pendiente.
+      if (telCliente) await agregarTelefono(db, paginaId, psid, telCliente)
+      return responder(200, { ok: true, duplicado: true, codigo: res.codigo, telefono: telCliente })
+    }
     reservaId = res.id as string
     const codigo = res.codigo
 
     // ── El aviso de la ventana (avisos_chatbot, canal messenger) ──
     // Si falla no se detiene: la notificación de abajo es lo que no puede faltar.
     await guardarVentana(db, {
-      userId: userId as string, psid, paginaId, paginaNombre, mensaje, historial, codigo,
+      userId: userId as string, psid, paginaId, paginaNombre, mensaje, historial, codigo, telefono: telCliente,
       messengerAvisoId: res.id as string, campos,
     })
 
@@ -187,7 +198,10 @@ serve(async (req) => {
     // push_enviado = true porque el push sale aquí mismo (si falla, se regresa
     // a false para que procesar-pushes lo reintente).
     const pagina = paginaNombre ?? 'Messenger'
-    const cuerpo = recortar(`${codigo ? `Código ${codigo} · ` : ''}${pagina}: ${mensaje || 'te escribió por Messenger'}`, LARGO_CUERPO)
+    const cuerpo = recortar(
+      `${telCliente ? `WhatsApp ${telBonito(telCliente)} · ` : codigo ? `Código ${codigo} · ` : ''}${pagina}: ${mensaje || 'te escribió por Messenger'}`,
+      LARGO_CUERPO,
+    )
     // tipo 'aviso_chatbot': va en "Requiere acción" (globo rojo) y la ventana
     // de avisos de la app lo muestra con su ficha.
     const { data: notif, error: eNotif } = await db.from('notificaciones').insert({
@@ -243,7 +257,7 @@ serve(async (req) => {
       push_detalle: push.enviado ? null : (push.error ?? push.motivo ?? null),
     }).eq('id', reservaId)
 
-    return responder(200, { ok: true, notificacion: notif.id, push, codigo })
+    return responder(200, { ok: true, notificacion: notif.id, push, codigo, telefono: telCliente })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('[notificar-lead-messenger] error:', msg)
@@ -262,14 +276,15 @@ async function guardarVentana(
   db: any,
   d: {
     userId: string; psid: string; paginaId: string; paginaNombre: string | null; mensaje: string
-    historial: string; codigo: string | null; messengerAvisoId: string; campos: Record<string, unknown>
+    historial: string; codigo: string | null; telefono: string | null; messengerAvisoId: string
+    campos: Record<string, unknown>
   },
 ) {
   try {
     const b = d.campos
     const pres = rango(texto(b.presupuesto))
     const aviso: Record<string, unknown> = {
-      canal: 'messenger', telefono: null, psid: d.psid, pagina_id: d.paginaId, pagina_nombre: d.paginaNombre,
+      canal: 'messenger', telefono: d.telefono, psid: d.psid, pagina_id: d.paginaId, pagina_nombre: d.paginaNombre,
       codigo: d.codigo, mensaje: d.mensaje || null, historial: d.historial || null,
       messenger_aviso_id: d.messengerAvisoId, asesor_id: d.userId, motivo: 'asesor',
       nombre: texto(b.nombre), resumen: texto(b.resumen),
@@ -291,11 +306,38 @@ async function guardarVentana(
 
     const { data: previo } = await db.from('avisos_chatbot').select('id')
       .eq('canal', 'messenger').eq('pagina_id', d.paginaId).eq('psid', d.psid).eq('estado', 'pendiente').maybeSingle()
-    const { error } = previo
-      ? await db.from('avisos_chatbot').update(aviso).eq('id', previo.id)
-      : await db.from('avisos_chatbot').insert(aviso)
+    const guardar = () => previo
+      ? db.from('avisos_chatbot').update(aviso).eq('id', previo.id)
+      : db.from('avisos_chatbot').insert(aviso)
+    let { error } = await guardar()
+    // Ese número ya tiene otro aviso pendiente (p. ej. del chatbot de WhatsApp):
+    // se guarda sin teléfono en la columna; el número sigue en la notificación y el resumen.
+    if (error?.code === '23505' && aviso.telefono) {
+      console.warn('[notificar-lead-messenger] el teléfono ya tiene un aviso pendiente; se guarda sin él')
+      aviso.resumen = [aviso.resumen, `WhatsApp que dio: +${aviso.telefono}`].filter(Boolean).join('\n')
+      aviso.telefono = null
+      ;({ error } = await guardar())
+    }
     if (error) console.error('[notificar-lead-messenger] ventana:', error.message)
   } catch (e) {
     console.error('[notificar-lead-messenger] ventana:', e instanceof Error ? e.message : String(e))
   }
+}
+
+// El WhatsApp que el cliente le dio al bot: 52 + 10 dígitos, o null si no sirve.
+function telefonoCliente(v: unknown): string | null {
+  const t = normalizarTelefono(String(v ?? ''))
+  return /^52[0-9]{10}$/.test(t) ? t : null
+}
+
+function telBonito(t: string): string {
+  const d = t.slice(2)
+  return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`
+}
+
+// deno-lint-ignore no-explicit-any
+async function agregarTelefono(db: any, paginaId: string, psid: string, telefono: string) {
+  const { error } = await db.from('avisos_chatbot').update({ telefono, actualizado_en: new Date().toISOString() })
+    .eq('canal', 'messenger').eq('pagina_id', paginaId).eq('psid', psid).eq('estado', 'pendiente').is('telefono', null)
+  if (error) console.warn('[notificar-lead-messenger] no se agregó el teléfono:', error.message)
 }
