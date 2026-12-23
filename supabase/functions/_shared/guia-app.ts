@@ -255,12 +255,13 @@ export const ARTICULOS: Articulo[] = [
       '"Ver conversación" abre la plática que tuvo con el chatbot.',
       'Si no puedes en ese momento, toca "Cerrar (queda pendiente)": abajo a la izquierda te queda un botón rojo con cuántos clientes te esperan. Tócalo para volver a abrirlos.',
       'Si te llegan varios, salen todos en la misma ventana, con una pestaña por cliente.',
+      'Clientes de Facebook Messenger: el bot de Messenger le manda al cliente tu WhatsApp. Te sale la ventana (en azul) con un código, por ejemplo M-7KQ2, su último mensaje y la plática con el bot. Cuando te llegue a tu WhatsApp un mensaje con ese código, es ese cliente: toca "Ya me escribió" y se abre el formulario para registrarlo con lo que ya dijo. "Todavía no" lo deja pendiente.',
     ],
     despues: 'No es una cita confirmada: el cliente solo dijo qué día y hora le gustaría. Confírmala tú al hablar con él.',
     errores: [
       'Si no llamaste ni escribiste desde la ventana, el aviso sigue pendiente aunque lo hayas contactado por fuera: ábrelo y toca "Llamar" o "WhatsApp".',
     ],
-    claves: ['chatbot', 'bot', 'aviso del chatbot', 'cliente del chatbot', 'quiere una visita', 'quiere que le llame', 'hablar con una persona', 'ventana', 'boton rojo', 'te espera'],
+    claves: ['chatbot', 'bot', 'messenger', 'facebook', 'codigo', 'ya me escribio', 'aviso del chatbot', 'cliente del chatbot', 'quiere una visita', 'quiere que le llame', 'hablar con una persona', 'ventana', 'boton rojo', 'te espera'],
   },
   {
     id: 'avisos',

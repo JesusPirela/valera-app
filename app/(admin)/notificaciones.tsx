@@ -10,6 +10,7 @@ import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { abrirAvisosChatbot } from '../../components/AvisosChatbot'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 const SWIPE_THRESHOLD = -80
@@ -66,6 +67,7 @@ function esNavegable(n: Notificacion): boolean {
   if (n.tipo === 'registro_constructora' && n.accion_url) return true
   if ((n.tipo === 'nuevo_cliente' || n.tipo === 'apartado') && n.cliente_id) return true
   if ((n.tipo === 'lead_caliente' || n.tipo === 'aviso_chatbot') && n.chatbot_lead_id) return true
+  if (n.tipo === 'aviso_chatbot') return true // abre la ventana de avisos
   if (n.cliente_id) return true
   if (n.propiedad_id) return true
   return false
@@ -259,6 +261,9 @@ export default function AdminNotificaciones() {
       abrirChatWhatsApp(item.accion_url)
     } else if ((item.tipo === 'apartado' || item.tipo === 'nuevo_cliente') && item.cliente_id) {
       router.push(`/(admin)/detalle-cliente?id=${item.cliente_id}`)
+    } else if (item.tipo === 'aviso_chatbot' && !item.chatbot_lead_id) {
+      // Cliente de Messenger (no tiene chat en la app): abre la ventana con su ficha.
+      abrirAvisosChatbot()
     } else if ((item.tipo === 'lead_caliente' || item.tipo === 'aviso_chatbot') && item.chatbot_lead_id) {
       const { data: lead } = await supabase
         .from('chatbot_leads')

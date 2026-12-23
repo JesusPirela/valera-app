@@ -27,6 +27,7 @@ const FUENTES = [
   { value: 'tokko',        label: 'Tokko' },
   { value: 'campana_fb',   label: 'Campaña FB' },
   { value: 'grupo_fb',     label: 'Grupo FB' },
+  { value: 'messenger',    label: 'Messenger FB' },
   { value: 'otro',         label: 'Otro' },
 ]
 
@@ -218,7 +219,13 @@ export default function ClienteForm() {
   const queryClient = useQueryClient()
   const { isOnline, refreshPending } = useOfflineSync()
   // nombre/telefono: llegan desde Valeria ("registra a Juan Pérez 442…") para un cliente nuevo.
-  const params = useLocalSearchParams<{ id?: string; fromAdmin?: string; nombre?: string; telefono?: string; luegoAgendar?: string }>()
+  // nombre, telefono, fuente, operacion, zona, presupuesto, credito y notas
+  // llegan ya puestos cuando se abre desde otro lado (Valeria, el aviso de un
+  // cliente de Messenger…). Solo al crear, nunca al editar.
+  const params = useLocalSearchParams<{
+    id?: string; fromAdmin?: string; nombre?: string; telefono?: string; luegoAgendar?: string
+    fuente?: string; operacion?: string; zona?: string; presupuesto?: string; credito?: string; notas?: string
+  }>()
   const esEdicion = !!params.id
   const fromAdmin = params.fromAdmin === '1'
 
@@ -340,6 +347,26 @@ export default function ClienteForm() {
     setProblemasPoliza(null)
   }
 
+  function aplicarDatosRecibidos() {
+    const p = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v)?.trim() || ''
+    const nom = p(params.nombre)
+    if (nom) setNombre(nom)
+    const tel = p(params.telefono).replace(/\D/g, '')
+    if (tel) setTelefono(tel.length === 12 && tel.startsWith('52') ? tel.slice(2) : tel)
+    const fte = p(params.fuente)
+    if (FUENTES.some((x) => x.value === fte)) setFuente(fte)
+    const op = p(params.operacion)
+    if (op === 'venta' || op === 'renta') setTipoOperacion(op)
+    const zona = p(params.zona)
+    const pres = p(params.presupuesto)
+    if (op === 'renta') { if (zona) setZonasInteres(zona); if (pres) setPresupuestoRenta(pres) }
+    else { if (zona) setZonaBusqueda(zona); if (pres) setPresupuesto(pres) }
+    const cred = p(params.credito)
+    if (TIPOS_CREDITO.some((x) => x.value === cred)) setTipoCredito(cred)
+    const notasRecibidas = p(params.notas)
+    if (notasRecibidas) setNotas(notasRecibidas)
+  }
+
   // La pantalla vive en el navegador de Tabs y NO se desmonta, así que su estado
   // persiste entre visitas. Reinicializamos en CADA foco: si hay id cargamos el
   // cliente; si no, dejamos todo en blanco (antes salían los datos del anterior).
@@ -347,6 +374,8 @@ export default function ClienteForm() {
     let cancelled = false
     if (!params.id) {
       limpiarFormulario()
+      // Antes esto borraba también el nombre y el teléfono que venían de fuera.
+      aplicarDatosRecibidos()
       setLoading(false)
       return () => { cancelled = true }
     }
@@ -383,7 +412,7 @@ export default function ClienteForm() {
         setLoading(false)
       })
     return () => { cancelled = true }
-  }, [params.id]))
+  }, [params.id, params.nombre, params.telefono, params.fuente, params.operacion, params.zona, params.presupuesto, params.credito, params.notas]))
 
   async function guardar() {
     if (!nombre.trim()) { mostrarError('Campo requerido', 'El nombre es obligatorio.'); return }

@@ -26,6 +26,7 @@ import SelectorFechaHora from '../../components/SelectorFechaHora'
 import { categoria, type Categoria } from '../../lib/notif-categorias'
 import { thumb } from '../../lib/img'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { abrirAvisosChatbot } from '../../components/AvisosChatbot'
 
 // Lo que hace falta para pintar la tarjeta con foto y precio.
 type PropInfo = { id: string; codigo: string | null; precio: number | null; operacion: string | null; titulo: string | null; foto: string | null }
@@ -156,6 +157,7 @@ function esNavegable(n: Notificacion): boolean {
   if (n.cita_id) return true
   if (n.tipo === 'recordatorio' && n.cliente_id) return true
   if ((n.tipo === 'lead_caliente' || n.tipo === 'aviso_chatbot') && n.chatbot_lead_id) return true
+  if (n.tipo === 'aviso_chatbot') return true // abre la ventana de avisos
   if (n.cliente_id) return true
   if (n.propiedad_id) return true
   return false
@@ -757,6 +759,9 @@ export default function Notificaciones() {
 
     if (item.tipo === 'recordatorio' && item.cliente_id) {
       router.push(`/(prospectador)/detalle-cliente?id=${item.cliente_id}`)
+    } else if (item.tipo === 'aviso_chatbot' && !item.chatbot_lead_id) {
+      // Cliente de Messenger (no tiene chat en la app): abre la ventana con su ficha.
+      abrirAvisosChatbot()
     } else if ((item.tipo === 'lead_caliente' || item.tipo === 'aviso_chatbot') && item.chatbot_lead_id) {
       const { data: lead } = await supabase
         .from('chatbot_leads')

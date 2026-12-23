@@ -1,0 +1,9 @@
+{
+  "titulo": "Los clientes de Facebook Messenger ahora te avisan",
+  "resumen": "Cuando el bot de Messenger te asigna un cliente.",
+  "puntos": [
+    "Te sale la ventana de avisos (en azul) con un código, por ejemplo M-7KQ2, lo último que escribió y su plática con el bot. También te llega en Avisos, en \"Requiere acción\".",
+    "El cliente te va a escribir a tu WhatsApp con ese código en el mensaje: así sabes que es él.",
+    "Cuando te escriba, toca \"Ya me escribió\": se abre el formulario de cliente nuevo con lo que ya dijo, para registrarlo. \"Todavía no\" lo deja pendiente."
+  ]
+}
