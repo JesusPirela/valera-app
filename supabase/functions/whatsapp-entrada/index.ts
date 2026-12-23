@@ -67,6 +67,37 @@ async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: s
       adSet = j?.adset?.name ?? null; adName = j?.name ?? null
     } catch (e) { console.warn('[whatsapp-entrada] anuncio', e) }
   }
+  // ¿Ya lo conocemos? (copió el número en vez de tocar el anuncio). Si dejó sus
+  // datos antes en un formulario, se usa ESE lead y su campaña; si es cliente
+  // de un asesor, la plática queda ligada a él (el bot se lo regresa a él).
+  const { data: clis } = await db.from('clientes').select('id, telefono, responsable_id, created_at')
+    .is('eliminado_at', null).ilike('telefono', `%${de.slice(-7)}%`).order('created_at', { ascending: false }).limit(10)
+  // deno-lint-ignore no-explicit-any
+  const cliente = (clis ?? []).find((c: any) => tel10(c.telefono) === de) ?? null
+  if (!campMeta) {
+    const { data: previos } = await db.from('leads_campania').select('id, campania_id, telefono, cliente_id, campanias(nombre, asignado_a)')
+      .ilike('telefono', `%${de.slice(-7)}%`).order('created_at', { ascending: false }).limit(10)
+    // deno-lint-ignore no-explicit-any
+    const previo = (previos ?? []).find((l: any) => tel10(l.telefono) === de && l.campania_id)
+    if (previo) {
+      const cid = previo.cliente_id ?? cliente?.id ?? null
+      const resp = cid === cliente?.id ? cliente?.responsable_id ?? null : null
+      const { data: conv } = await db.from('bot_conversaciones').upsert({
+        lead_id: previo.id, campania_id: previo.campania_id, nombre, telefono: `+52${de}`, simulacion: false, estado: 'conversando', mensajes: [],
+        cliente_id: cid, asignado_a: resp,
+      }, { onConflict: 'lead_id' }).select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').single()
+      if (conv) {
+        const aQuien = resp ?? previo.campanias?.asignado_a ?? null
+        if (aQuien) {
+          await db.from('notificaciones').insert({
+            user_id: aQuien, tipo: 'nuevo_cliente', cliente_id: cid, titulo: '💬 Tu lead escribió al WhatsApp del bot',
+            mensaje: `${nombre} — ${previo.campanias?.nombre ?? 'campaña'}. El bot lo está atendiendo.`, accion_url: `/(prospectador)/platica-bot?conv=${conv.id}`, leida: false, push_enviado: false,
+          })
+        }
+        return { conv, anuncio: null }
+      }
+    }
+  }
   const metaId = campMeta?.id ?? 'whatsapp-directo'
   const { data: ex } = await db.from('campanias').select('id, nombre, asignado_a').eq('meta_id', metaId).maybeSingle()
   let camp = ex
@@ -87,11 +118,13 @@ async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: s
   if (!lead) return null
   const { data: conv } = await db.from('bot_conversaciones').upsert({
     lead_id: lead.id, campania_id: lead.campania_id, nombre, telefono, simulacion: false, estado: 'conversando', mensajes: [],
+    cliente_id: cliente?.id ?? null, asignado_a: cliente?.responsable_id ?? null,
   }, { onConflict: 'lead_id' }).select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').single()
   if (!conv) return null
-  if (camp.asignado_a) {
+  const avisar = cliente?.responsable_id ?? camp.asignado_a
+  if (avisar) {
     await db.from('notificaciones').insert({
-      user_id: camp.asignado_a, tipo: 'nuevo_cliente', titulo: '💬 Nuevo lead por WhatsApp',
+      user_id: avisar, tipo: 'nuevo_cliente', cliente_id: cliente?.id ?? null, titulo: cliente ? '💬 Tu cliente escribió al WhatsApp del bot' : '💬 Nuevo lead por WhatsApp',
       mensaje: `${nombre} le escribió al bot — ${camp.nombre}`, accion_url: `/(prospectador)/platica-bot?conv=${conv.id}`, leida: false, push_enviado: false,
     })
   }
