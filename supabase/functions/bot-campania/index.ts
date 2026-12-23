@@ -593,8 +593,7 @@ serve(async (req) => {
         const zonaTxt = zonaR ?? 'Querétaro'
         const nom = nombreCliente ?? 'hola'
         const lineaI = lineaActiva()
-        const anuncioTxt = (anuncio ?? 'Valera Real Estate').replace(/\s+/g, ' ').trim().slice(0, 60)
-        const pc = primerContacto(lineaI, nom, anuncioTxt, zonaTxt.length > 60 ? zonaCorta : zonaTxt)
+        const pc = primerContacto(lineaI, nom, zonaTxt.length > 60 ? zonaCorta : zonaTxt)
         const env = await enviarWA(telefono, { plantilla: pc.plantilla, variables: pc.variables, linea: lineaI })
         if (!env.ok) return json({ error: `No se pudo mandar el WhatsApp: ${env.error}` }, 502)
         const texto0 = pc.texto
