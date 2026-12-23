@@ -1,17 +1,85 @@
-// Envío de WhatsApp por Twilio desde el número del bot (TWILIO_FROM).
+// Envío de WhatsApp por Twilio desde los números del bot.
 //
 // OJO con la regla de WhatsApp: un negocio solo puede escribir texto libre
 // dentro de las 24 h después del último mensaje del cliente. Para escribir
 // primero (o después de 24 h) hay que usar una PLANTILLA aprobada por Meta
 // (ContentSid). Twilio acepta un texto libre fuera de la ventana, lo marca
 // como enviado, y nunca llega.
+//
+// Hay dos líneas:
+//   · principal: el número viejo (+1 555 991 5197, cuenta principal de Twilio).
+//   · nuevo: el +1 906 680 5129, en la subcuenta "Valera Bot" y en el
+//     portafolio de Meta de Valera (se puede ligar a la página y a anuncios).
+// Cada plática contesta por la línea por la que empezó (campo `desde` de los
+// mensajes). Las pláticas nuevas salen por la línea activa (BOT_LINEA).
 
-// Plantilla aprobada para el primer contacto del bot con un lead de campaña:
-// "Hola {{1}}, tenemos casas en {{2}} dentro de lo que buscabas. ¿Te las
-// comparto por aquí?" + botones Sí, mándalas / Otra zona / Ahora no.
+export type Linea = 'principal' | 'nuevo'
+const NUEVO_FROM = Deno.env.get('TWILIO_BOT2_FROM') ?? '+19066805129'
+const NUEVO_NOMBRE = 'Valera Bot'   // nombre de la subcuenta en Twilio
+const num = (t?: string | null) => (t ?? '').replace(/^whatsapp:/, '').replace(/[^\d+]/g, '')
+
+// La subcuenta se busca por nombre (una vez por arranque) con las credenciales
+// de la cuenta principal; así su identificador no vive en el código.
+let cuentaNueva: string | null = Deno.env.get('TWILIO_BOT2_ACCOUNT') ?? null
+async function idCuentaNueva(): Promise<string> {
+  if (cuentaNueva) return cuentaNueva
+  const sid = Deno.env.get('TWILIO_SID'), tok = Deno.env.get('TWILIO_TOKEN')
+  if (!sid || !tok) return ''
+  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts.json?FriendlyName=${encodeURIComponent(NUEVO_NOMBRE)}`, { headers: { Authorization: `Basic ${btoa(`${sid}:${tok}`)}` } })
+  const j = await r.json().catch(() => ({}))
+  // deno-lint-ignore no-explicit-any
+  cuentaNueva = (j.accounts ?? []).find((a: any) => a.status === 'active' && a.sid !== sid)?.sid ?? null
+  return cuentaNueva ?? ''
+}
+
+export function datosLinea(l: Linea): { from: string } {
+  return { from: l === 'nuevo' ? NUEVO_FROM : num(Deno.env.get('TWILIO_FROM')) }
+}
+// ¿Por cuál número llegó/salió? ("whatsapp:+1...")
+export function lineaDe(numero?: string | null): Linea | null {
+  const n = num(numero).slice(-10)
+  if (!n) return null
+  if (n === NUEVO_FROM.slice(-10)) return 'nuevo'
+  if (n === num(Deno.env.get('TWILIO_FROM')).slice(-10)) return 'principal'
+  return null
+}
+// Línea para las pláticas que empiezan ahora (cuando Meta apruebe las
+// plantillas del número nuevo se pone BOT_LINEA=nuevo).
+export const lineaActiva = (): Linea => (Deno.env.get('BOT_LINEA') === 'nuevo' ? 'nuevo' : 'principal')
+// La última línea usada en una plática (los mensajes viejos no la traen: principal).
+export function lineaDePlatica(mensajes?: { desde?: string }[] | null): Linea {
+  for (const m of [...(mensajes ?? [])].reverse()) { const l = lineaDe(m.desde); if (l) return l }
+  return 'principal'
+}
+
+// Plantilla del primer contacto con un lead de campaña.
+//   principal (vieja): "Hola {{1}}, tenemos casas en {{2}} dentro de lo que
+//     buscabas. ¿Te las comparto por aquí?"
+//   nuevo: dice que nos escribimos por SU anuncio: {{1}} nombre, {{2}} anuncio, {{3}} zona.
+// Ambas con botones Sí, mándalas / Otra zona / Ahora no.
 export const PLANTILLA_PRIMER_CONTACTO = 'HX2361df37274a4c989c28db826610375f'
-export const textoPrimerContacto = (nombre: string, zona: string) =>
-  `Hola ${nombre}, tenemos casas en ${zona} dentro de lo que buscabas. ¿Te las comparto por aquí?\n\n[Sí, mándalas] [Otra zona] [Ahora no]`
+export function primerContacto(l: Linea, nombre: string, anuncio: string, zona: string): { plantilla: string; variables: Record<string, string>; texto: string } {
+  const nueva = Deno.env.get('BOT2_PLANTILLA_PRIMER') ?? 'HX935422fe55ec6ebff10e2b7d15ef9f09'   // valera_campania_primer_contacto
+  if (l === 'nuevo' && nueva) {
+    return {
+      plantilla: nueva, variables: { '1': nombre, '2': anuncio, '3': zona },
+      texto: `Hola ${nombre} 👋 Te escribimos de Valera Real Estate porque dejaste tus datos en nuestro anuncio de ${anuncio}. Tenemos opciones en ${zona} dentro de lo que buscas. ¿Te las comparto por aquí?\n\n[Sí, mándalas] [Otra zona] [Ahora no]`,
+    }
+  }
+  return {
+    plantilla: PLANTILLA_PRIMER_CONTACTO, variables: { '1': nombre, '2': zona },
+    texto: `Hola ${nombre}, tenemos casas en ${zona} dentro de lo que buscabas. ¿Te las comparto por aquí?\n\n[Sí, mándalas] [Otra zona] [Ahora no]`,
+  }
+}
+// Aviso al asesor de un lead que el bot le pasó.
+//   principal: TWILIO_CONTENT_SID → {{1}} nombre, {{2}} teléfono, {{3}} resumen.
+//   nuevo: BOT2_PLANTILLA_ASESOR → {{1}} campaña, {{2}} nombre, {{3}} teléfono, {{4}} resumen.
+export function avisoAsesor(l: Linea, campania: string, nombre: string, tel: string, resumen: string): { plantilla: string; variables: Record<string, string> } | null {
+  const nueva = Deno.env.get('BOT2_PLANTILLA_ASESOR') ?? 'HX16fbc98ea9107e66f95b24511c9d1eda'   // valera_campania_aviso_asesor
+  if (l === 'nuevo' && nueva) return { plantilla: nueva, variables: { '1': campania, '2': nombre, '3': tel, '4': resumen } }
+  const vieja = Deno.env.get('TWILIO_CONTENT_SID')
+  return vieja ? { plantilla: vieja, variables: { '1': nombre, '2': tel, '3': resumen } } : null
+}
 
 export function telWhatsApp(tel: string): string {
   // Mismo formato que ya funciona en sync-leads-facebook: +52 + 10 dígitos.
@@ -20,9 +88,12 @@ export function telWhatsApp(tel: string): string {
 
 type Envio = { ok: boolean; sid?: string; error?: string }
 
-export async function enviarWA(to: string, opts: { texto?: string; media?: string; plantilla?: string; variables?: Record<string, string> }): Promise<Envio> {
-  const sid = Deno.env.get('TWILIO_SID'), tok = Deno.env.get('TWILIO_TOKEN'), from = Deno.env.get('TWILIO_FROM')
-  if (!sid || !tok || !from) return { ok: false, error: 'faltan credenciales de Twilio' }
+export async function enviarWA(to: string, opts: { texto?: string; media?: string; plantilla?: string; variables?: Record<string, string>; linea?: Linea }): Promise<Envio> {
+  // La cuenta principal puede mandar a nombre de su subcuenta con sus mismas credenciales.
+  const sid = Deno.env.get('TWILIO_SID'), tok = Deno.env.get('TWILIO_TOKEN')
+  const { from } = datosLinea(opts.linea ?? 'principal')
+  const cuenta = opts.linea === 'nuevo' ? await idCuentaNueva() : sid
+  if (!sid || !tok || !from || !cuenta) return { ok: false, error: 'faltan credenciales de Twilio' }
   const params: Record<string, string> = { From: `whatsapp:${from}`, To: telWhatsApp(to) }
   if (opts.plantilla) {
     params.ContentSid = opts.plantilla
@@ -32,7 +103,7 @@ export async function enviarWA(to: string, opts: { texto?: string; media?: strin
     if (opts.media) params.MediaUrl = opts.media
   }
   try {
-    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${cuenta}/Messages.json`, {
       method: 'POST',
       headers: { Authorization: `Basic ${btoa(`${sid}:${tok}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(params).toString(),

@@ -9,10 +9,17 @@
 //   · Todo lo demás se le reenvía a Make TAL CUAL, así el bot viejo sigue
 //     funcionando exactamente igual que antes.
 // Si algo truena aquí, también se reenvía a Make: nunca se pierde un mensaje.
+//
+// Número nuevo del bot (+1 906 680 5129, subcuenta "Valera Bot"): ahí no hay
+// bot viejo. Si escribe alguien sin plática (p. ej. desde un anuncio con botón
+// de WhatsApp), se crea su lead en la campaña de ese anuncio y lo atiende el
+// bot nuevo.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { firmaValida } from '../_shared/twilio.ts'
+import { firmaValida, lineaDe } from '../_shared/twilio.ts'
+
+const GRAPH = 'https://graph.facebook.com/v19.0'
 
 const MAKE = Deno.env.get('MAKE_TWILIO_ENTRADA_URL') ?? 'https://hook.us2.make.com/ysif15rbd5kp83xnh78fop75dsxfw7jk'
 const URL_PUBLICA = 'https://ystxicgrryyzhrxinsbq.supabase.co/functions/v1/whatsapp-entrada'
@@ -30,15 +37,66 @@ async function aMake(raw: string, tipo: string): Promise<Response> {
   }
 }
 
-async function mensajeReal(sid: string | undefined, de: string): Promise<boolean> {
+async function mensajeReal(sid: string | undefined, de: string, cuenta?: string): Promise<boolean> {
   const acc = Deno.env.get('TWILIO_SID'), tok = Deno.env.get('TWILIO_TOKEN')
   if (!sid || !/^(SM|MM)[0-9a-f]{32}$/.test(sid) || !acc || !tok) return false
+  // Mensajes de la subcuenta: la cuenta principal los puede leer con sus credenciales.
+  const donde = cuenta && /^AC[0-9a-f]{32}$/.test(cuenta) ? cuenta : acc
   try {
-    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${acc}/Messages/${sid}.json`, { headers: { Authorization: `Basic ${btoa(`${acc}:${tok}`)}` } })
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${donde}/Messages/${sid}.json`, { headers: { Authorization: `Basic ${btoa(`${acc}:${tok}`)}` } })
     if (!r.ok) return false
     const m = await r.json()
     return m.direction === 'inbound' && tel10(m.from) === de
   } catch { return false }
+}
+
+// Alguien le escribió al número nuevo sin tener plática: lead + plática con el bot.
+// La campaña sale del anuncio (Twilio manda el id del anuncio en ReferralSourceId).
+// deno-lint-ignore no-explicit-any
+async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: string): Promise<{ conv: any; anuncio: string | null } | null> {
+  const nombre = String(params.ProfileName ?? '').trim().slice(0, 80) || 'Cliente WhatsApp'
+  let campMeta: { id: string; name: string } | null = null
+  let adSet: string | null = null, adName: string | null = null
+  const adId = String(params.ReferralSourceId ?? '').trim()
+  const token = Deno.env.get('FB_LEADS_TOKEN')
+  if (adId && /^\d+$/.test(adId) && token) {
+    try {
+      const r = await fetch(`${GRAPH}/${adId}?fields=name,adset{name},campaign{id,name}&access_token=${token}`)
+      const j = await r.json()
+      if (j?.campaign?.id) campMeta = { id: String(j.campaign.id), name: String(j.campaign.name ?? 'Campaña WhatsApp') }
+      adSet = j?.adset?.name ?? null; adName = j?.name ?? null
+    } catch (e) { console.warn('[whatsapp-entrada] anuncio', e) }
+  }
+  const metaId = campMeta?.id ?? 'whatsapp-directo'
+  const { data: ex } = await db.from('campanias').select('id, nombre, asignado_a').eq('meta_id', metaId).maybeSingle()
+  let camp = ex
+  if (!camp) {
+    const { data: nueva } = await db.from('campanias').insert({
+      meta_id: metaId, nombre: campMeta?.name ?? 'WhatsApp directo (bot)', estado: 'ACTIVE', destino: 'WHATSAPP',
+    }).select('id, nombre, asignado_a').single()
+    camp = nueva
+  }
+  if (!camp) return null
+  const telefono = `+52${de}`
+  const metaLead = `wa-${de}`
+  await db.from('leads_campania').upsert({
+    meta_lead_id: metaLead, campania_id: camp.id, nombre, telefono, ad_set: adSet, ad: adName, extra: {},
+    lead_created_at: new Date().toISOString(), estado: 'por_atender', whatsapp_enviado: true,
+  }, { onConflict: 'meta_lead_id', ignoreDuplicates: true })
+  const { data: lead } = await db.from('leads_campania').select('id, campania_id').eq('meta_lead_id', metaLead).maybeSingle()
+  if (!lead) return null
+  const { data: conv } = await db.from('bot_conversaciones').upsert({
+    lead_id: lead.id, campania_id: lead.campania_id, nombre, telefono, simulacion: false, estado: 'conversando', mensajes: [],
+  }, { onConflict: 'lead_id' }).select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').single()
+  if (!conv) return null
+  if (camp.asignado_a) {
+    await db.from('notificaciones').insert({
+      user_id: camp.asignado_a, tipo: 'nuevo_cliente', titulo: '💬 Nuevo lead por WhatsApp',
+      mensaje: `${nombre} le escribió al bot — ${camp.nombre}`, accion_url: `/(prospectador)/platica-bot?conv=${conv.id}`, leida: false, push_enviado: false,
+    })
+  }
+  const anuncio = [params.ReferralHeadline, adName, campMeta?.name].map(x => String(x ?? '').trim()).find(Boolean) || null
+  return { conv, anuncio }
 }
 
 serve(async (req) => {
@@ -57,17 +115,25 @@ serve(async (req) => {
     const { data: convs } = await db.from('bot_conversaciones')
       .select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').eq('simulacion', false)
       .ilike('telefono', `%${de.slice(-7)}%`).order('updated_at', { ascending: false }).limit(10)
-    const conv = (convs ?? []).find(c => tel10(c.telefono) === de)
-    if (!conv) return prueba ? decide('make: sin conversación', { de, convs }) : aMake(raw, tipo)
+    const lineaNueva = lineaDe(params.To) === 'nuevo' || (!!params.AccountSid && params.AccountSid !== Deno.env.get('TWILIO_SID'))
+    // deno-lint-ignore no-explicit-any
+    let conv: any = (convs ?? []).find(c => tel10(c.telefono) === de)
+    if (!conv && !lineaNueva) return prueba ? decide('make: sin conversación', { de, convs }) : aMake(raw, tipo)
 
     // ¿De verdad viene de Twilio? Firma, o si no cuadra, se le pregunta a
     // Twilio por ese mensaje: tiene que existir, ser entrante y de ese número.
     const firmaOk = await firmaValida(URL_PUBLICA, params, req.headers.get('X-Twilio-Signature'))
-    const realOk = firmaOk || await mensajeReal(params.MessageSid, de)
-    if (prueba) return decide(realOk ? 'bot' : 'make: no verificado', { firmaOk, realOk, estado: conv.estado })
+    const realOk = firmaOk || await mensajeReal(params.MessageSid, de, params.AccountSid)
+    if (prueba) return decide(realOk ? (conv ? 'bot' : 'bot: lead nuevo') : 'no verificado', { firmaOk, realOk, estado: conv?.estado, lineaNueva })
     if (!realOk) {
       console.warn('[whatsapp-entrada] no se pudo verificar', params.MessageSid)
-      return aMake(raw, tipo)
+      return lineaNueva ? new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } }) : aMake(raw, tipo)
+    }
+    let anuncio: string | null = null
+    if (!conv) {
+      const n = await nuevoDesdeWhatsApp(db, params, de)
+      if (!n) { console.error('[whatsapp-entrada] no se pudo crear el lead', de); return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } }) }
+      conv = n.conv; anuncio = n.anuncio
     }
 
     // Texto del cliente; un botón de respuesta rápida llega como texto también.
@@ -100,7 +166,7 @@ serve(async (req) => {
       method: 'POST',
       headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
       // Si respondió citando una foto, WhatsApp manda el id de ese mensaje.
-      body: JSON.stringify({ conversacion_id: conv.id, mensaje: texto, respondio_a: params.OriginalRepliedMessageSid || null }),
+      body: JSON.stringify({ conversacion_id: conv.id, mensaje: texto, respondio_a: params.OriginalRepliedMessageSid || null, a: params.To || null, anuncio }),
     }).then(async r => { if (!r.ok) console.error('[whatsapp-entrada] bot', r.status, (await r.text()).slice(0, 300)) })
       .catch(e => console.error('[whatsapp-entrada] bot', e))
     // deno-lint-ignore no-explicit-any
@@ -109,6 +175,9 @@ serve(async (req) => {
     return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
   } catch (e) {
     console.error('[whatsapp-entrada]', e)
+    // El número nuevo no tiene bot viejo: no se manda a Make.
+    const p = Object.fromEntries(new URLSearchParams(raw))
+    if (lineaDe(p.To) === 'nuevo' || (!!p.AccountSid && p.AccountSid !== Deno.env.get('TWILIO_SID'))) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
     return aMake(raw, tipo)
   }
 })

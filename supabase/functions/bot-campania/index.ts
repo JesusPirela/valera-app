@@ -21,7 +21,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
-import { enviarWA, PLANTILLA_PRIMER_CONTACTO, textoPrimerContacto } from '../_shared/twilio.ts'
+import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -30,7 +30,7 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string }
+type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string; desde?: string }
 type Perfil = {
   nombre?: string | null
   operacion?: 'venta' | 'renta' | null
@@ -220,8 +220,8 @@ function faltante(p: Perfil): string | null {
 }
 
 // Paso 3: la respuesta.
-function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][]; citaActual?: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null }): string {
-  const { asesor, campania, perfil, props, nombreCliente, respuestas, citaActual } = ctx
+function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][]; citaActual?: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null; escribioPrimero?: string | null }): string {
+  const { asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero } = ctx
   const conocido = Object.entries(perfil).filter(([, v]) => v != null && v !== '')
     .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ') || 'nada todavía'
   const inventario = props.length
@@ -266,7 +266,7 @@ ${respuestas.length ? `LO QUE CONTESTÓ EN EL FORMULARIO DEL ANUNCIO (no se lo v
 INVENTARIO DISPONIBLE (solo estas; incluye las que ya se le mandaron):
 ${inventario}
 
-${citaActual ? `VISITA YA AGENDADA (pendiente de confirmar): ${citaActual.texto}${citaActual.propiedades?.length ? ` — propiedades: ${citaActual.propiedades.join(', ')}` : ''}. Fecha ${citaActual.fecha}, hora ${citaActual.hora}.\n\n` : ''}CALENDARIO:
+${escribioPrimero ? `EL CLIENTE TE ESCRIBIÓ PRIMERO (${escribioPrimero}). Es tu primera respuesta: salúdalo por su nombre si lo sabes, preséntate en una frase como el asistente de Valera Real Estate, contesta lo que escribió y pregúntale qué busca (zona, presupuesto, compra o renta) para mandarle opciones.\n\n` : ''}${citaActual ? `VISITA YA AGENDADA (pendiente de confirmar): ${citaActual.texto}${citaActual.propiedades?.length ? ` — propiedades: ${citaActual.propiedades.join(', ')}` : ''}. Fecha ${citaActual.fecha}, hora ${citaActual.hora}.\n\n` : ''}CALENDARIO:
 ${calendario()}
 
 Devuelve SOLO JSON:
@@ -280,10 +280,9 @@ Devuelve SOLO JSON:
 // perfiló. Usa la plantilla aprobada "Se te asignó un nuevo lead en tu CRM"
 // (TWILIO_CONTENT_SID). Las variables no pueden llevar saltos de línea.
 // deno-lint-ignore no-explicit-any
-async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?: string | null; telefono?: string | null; perfil?: any; cita?: any }, citaTxt?: string | null) {
+async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?: string | null; telefono?: string | null; perfil?: any; cita?: any; campanias?: { nombre?: string | null } | null }, citaTxt?: string | null) {
   try {
-    const plantilla = Deno.env.get('TWILIO_CONTENT_SID')
-    if (!asesorId || !plantilla) return
+    if (!asesorId) return
     const { data: pf } = await db.from('profiles').select('telefono').eq('id', asesorId).maybeSingle()
     const tel = String(pf?.telefono ?? '').replace(/\D/g, '').slice(-10)
     if (tel.length !== 10) return
@@ -291,7 +290,11 @@ async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?:
     const cita = citaTxt ?? conv.cita?.texto ?? null
     const datos = [p.operacion === 'renta' ? 'Renta' : p.operacion ? 'Compra' : null, p.zona, p.presupuesto ? dinero(p.presupuesto) : null, p.pago, p.recamaras ? `${p.recamaras} recámaras` : null].filter(Boolean).join(' · ')
     const extra = (`🤖 Perfilado por el bot${datos ? `: ${datos}` : ''}.` + (cita ? ` 📅 Cita por confirmar: ${cita}.` : '')).replace(/\s+/g, ' ').slice(0, 300)
-    const env = await enviarWA(tel, { plantilla, variables: { '1': conv.nombre || 'Cliente', '2': String(conv.telefono ?? '').replace(/\D/g, '').slice(-10) || 's/n', '3': extra } })
+    const linea = lineaActiva()
+    const campania = limpiarCampania(String(conv.campanias?.nombre ?? '')).replace(/\s+/g, ' ').trim().slice(0, 80) || 'Campaña de Facebook'
+    const av = avisoAsesor(linea, campania, conv.nombre || 'Cliente', String(conv.telefono ?? '').replace(/\D/g, '').slice(-10) || 's/n', extra)
+    if (!av) return
+    const env = await enviarWA(tel, { ...av, linea })
     if (!env.ok) console.warn('[bot-campania] aviso asesor', env.error)
   } catch (e) { console.warn('[bot-campania] aviso asesor', e) }
 }
@@ -386,8 +389,9 @@ serve(async (req) => {
         const { error } = await db.rpc('bot_asignar', { p_conv: id, p_asesor: body.asignar.asesor })
         if (error) { errores.push(error.message); continue }
         ok++
-        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita').eq('id', id).maybeSingle()
-        if (cv) await avisarAsesorWA(db, body.asignar.asesor, cv)
+        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita, campanias(nombre)').eq('id', id).maybeSingle()
+        // deno-lint-ignore no-explicit-any
+        if (cv) await avisarAsesorWA(db, body.asignar.asesor, cv as any)
       }
       return json({ ok, errores })
     }
@@ -489,7 +493,8 @@ serve(async (req) => {
       if (typeof body.humano === 'string' && body.humano.trim()) {
         if (conv.simulacion !== false) return json({ error: 'Esta plática es de simulación: no hay WhatsApp al cual escribir.' }, 400)
         const texto = body.humano.trim().slice(0, 1500)
-        const env = await enviarWA(String(conv.telefono), { texto })
+        const lineaH = lineaDePlatica(conv.mensajes)
+        const env = await enviarWA(String(conv.telefono), { texto, linea: lineaH })
         if (!env.ok) {
           const fuera = /63016|24/.test(env.error ?? '')
           return json({ error: fuera
@@ -497,7 +502,7 @@ serve(async (req) => {
             : `No se pudo mandar: ${env.error}` }, 400)
         }
         const { data: yo } = quien.id ? await db.from('profiles').select('nombre').eq('id', quien.id).maybeSingle() : { data: null }
-        const msgs = [...(conv.mensajes ?? []), { rol: 'asesor', por: yo?.nombre ?? 'Equipo', texto, sid: env.sid, at: new Date().toISOString() }]
+        const msgs = [...(conv.mensajes ?? []), { rol: 'asesor', por: yo?.nombre ?? 'Equipo', texto, sid: env.sid, at: new Date().toISOString(), desde: datosLinea(lineaH).from }]
         // Escribir a mano pausa al bot (si no, el bot contestaría encima).
         await db.from('bot_conversaciones').update({
           mensajes: msgs, bot_pausado: true, pausado_por: conv.pausado_por ?? quien.id,
@@ -587,11 +592,14 @@ serve(async (req) => {
         const zonaCorta = (zonaR ?? '').replace(/\s*\(.*\)\s*$/, '').trim() || 'Querétaro'
         const zonaTxt = zonaR ?? 'Querétaro'
         const nom = nombreCliente ?? 'hola'
-        const env = await enviarWA(telefono, { plantilla: PLANTILLA_PRIMER_CONTACTO, variables: { '1': nom, '2': zonaTxt.length > 60 ? zonaCorta : zonaTxt } })
+        const lineaI = lineaActiva()
+        const anuncioTxt = (anuncio ?? 'Valera Real Estate').replace(/\s+/g, ' ').trim().slice(0, 60)
+        const pc = primerContacto(lineaI, nom, anuncioTxt, zonaTxt.length > 60 ? zonaCorta : zonaTxt)
+        const env = await enviarWA(telefono, { plantilla: pc.plantilla, variables: pc.variables, linea: lineaI })
         if (!env.ok) return json({ error: `No se pudo mandar el WhatsApp: ${env.error}` }, 502)
-        const texto0 = textoPrimerContacto(nom, zonaTxt.length > 60 ? zonaCorta : zonaTxt)
+        const texto0 = pc.texto
         await db.from('bot_conversaciones').update({
-          mensajes: [{ rol: 'bot', texto: texto0, sid: env.sid, at: new Date().toISOString() }], perfil: p0, simulacion: false,
+          mensajes: [{ rol: 'bot', texto: texto0, sid: env.sid, at: new Date().toISOString(), desde: datosLinea(lineaI).from }], perfil: p0, simulacion: false,
           estado: 'conversando', updated_at: new Date().toISOString(),
         }).eq('id', conv.id)
         await db.from('leads_campania').update({ whatsapp_enviado: true, whatsapp_sid: env.sid, whatsapp_enviado_at: new Date().toISOString() }).eq('id', conv.lead_id)
@@ -626,7 +634,7 @@ serve(async (req) => {
     const r = await pedirJson(
       elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
         : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
-      promptRespuesta({ asesor, campania, perfil, props, nombreCliente, respuestas, citaActual }),
+      promptRespuesta({ asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null }),
       `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
       700, 9000, uso,
     )
@@ -681,7 +689,10 @@ serve(async (req) => {
       else if (accion === 'pasar_asesor') { estado = 'listo'; motivo = motivo ?? 'pidio_asesor' }
       else if (!faltante(perfil) && estado === 'conversando') { estado = 'listo'; motivo = 'perfilado' }
       const ahora = new Date().toISOString()
-      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}) }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString(), ia: { modelo: r?.modelo ?? 'respaldo', entrada: uso.entrada, salida: uso.salida } }]
+      // Se contesta por el número al que escribió el cliente (o por el de la plática).
+      const lineaR: Linea = lineaDe(typeof body.a === 'string' ? body.a : null) ?? lineaDePlatica(historial)
+      const desdeR = datosLinea(lineaR).from
+      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}), desde: desdeR }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString(), ia: { modelo: r?.modelo ?? 'respaldo', entrada: uso.entrada, salida: uso.salida }, desde: desdeR }]
       const fotos: { sid: string; codigo: string }[] = []
       await db.from('bot_conversaciones').update({
         mensajes: nuevosMsgs,
@@ -691,12 +702,12 @@ serve(async (req) => {
       // Plática real: la respuesta sale por WhatsApp (texto y una foto por
       // propiedad, con su código y precio).
       if (conv.simulacion === false) {
-        const env = await enviarWA(telefono, { texto })
+        const env = await enviarWA(telefono, { texto, linea: lineaR })
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
         for (const pr of mostrar) {
           if (!pr.foto) continue
           const pie = `${pr.codigo} · ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`
-          const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto })
+          const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto, linea: lineaR })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
         }
@@ -729,7 +740,7 @@ serve(async (req) => {
             mensaje: `${conv.nombre ?? 'Tu lead'}${citaTxt ? ` quiere visitar: ${citaTxt}. Confírmale por WhatsApp.` : ' ya está perfilado. Escríbele.'}`,
             accion_url: `/(prospectador)/detalle-cliente?id=${conv.cliente_id}`, leida: false, push_enviado: false,
           })
-          await avisarAsesorWA(db, conv.asignado_a, { nombre: conv.nombre, telefono: conv.telefono, perfil }, citaTxt)
+          await avisarAsesorWA(db, conv.asignado_a, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, citaTxt)
         }
         await db.from('bot_conversaciones').update({ estado: 'asignado', asignado_at: new Date().toISOString() }).eq('id', conv.id)
         estado = 'asignado'; asignadoA = asesor
@@ -740,7 +751,7 @@ serve(async (req) => {
         if (error) console.warn('[bot-campania] asignar', error.message)
         else {
           estado = 'asignado'; asignadoA = asesor
-          await avisarAsesorWA(db, conv.campanias.bot_asesor_auto, { nombre: conv.nombre, telefono: conv.telefono, perfil }, cita?.texto ?? conv.cita?.texto)
+          await avisarAsesorWA(db, conv.campanias.bot_asesor_auto, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, cita?.texto ?? conv.cita?.texto)
         }
       }
     }
