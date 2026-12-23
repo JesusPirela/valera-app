@@ -1107,6 +1107,18 @@ export default function CRM() {
       return { total: chats.length, sinLeer: chats.filter(x => x.sinLeer).length }
     },
   })
+  // ¿Tiene campañas a su nombre? (para el botón flotante de Chats del bot)
+  const { data: tieneCampania = false } = useQuery({
+    queryKey: ['tiene-campania', miUid],
+    enabled: !!miUid && !esAliado(userRole),
+    staleTime: 300_000,
+    queryFn: async () => {
+      const { count } = await supabase.from('campanias').select('id', { count: 'exact', head: true }).eq('asignado_a', miUid!)
+      return (count ?? 0) > 0
+    },
+  })
+  const fabChats = !esAliado(userRole) && !soloLectura
+    && ((chatsBot?.total ?? 0) > 0 || tieneCampania || ['admin', 'supervisor', 'gerente'].includes(userRole ?? ''))
   const leadsCampania = useMemo(
     () => clientes.filter(c => c.es_lead_campania && !c.enviado_crm
       && (!uidCampania || c.responsable_id === uidCampania)),
@@ -2184,6 +2196,20 @@ export default function CRM() {
           </TouchableOpacity>
         )}
 
+        {/* Botón flotante: directo a los Chats del bot (quien tiene campañas). */}
+        {fabChats && (
+          <TouchableOpacity
+            style={[s.chatsFab, { bottom: pendingCount > 0 ? 88 : 24 }]}
+            activeOpacity={0.85}
+            onPress={() => router.push('/(prospectador)/chats-bot')}
+          >
+            <Ionicons name="chatbubbles" size={26} color="#fff" />
+            {(chatsBot?.sinLeer ?? 0) > 0 && (
+              <View style={s.chatsFabBadge}><Text style={s.chatsFabBadgeTxt}>{chatsBot!.sinLeer > 99 ? '99+' : chatsBot!.sinLeer}</Text></View>
+            )}
+          </TouchableOpacity>
+        )}
+
         {/* ── List ── */}
         {vistaExcel ? (() => {
           function renderHeaderCols(cols: TCol[]) {
@@ -3002,6 +3028,18 @@ const s = StyleSheet.create({
     cursor: 'pointer',
   },
   saveFabTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  chatsFab: {
+    position: 'absolute', right: 20, zIndex: 1000, width: 60, height: 60, borderRadius: 30,
+    backgroundColor: '#00a884', alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 10,
+    // @ts-ignore — cursor solo aplica en web
+    cursor: 'pointer',
+  },
+  chatsFabBadge: {
+    position: 'absolute', top: -4, right: -4, minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 5,
+    backgroundColor: '#ef4444', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff',
+  },
+  chatsFabBadgeTxt: { color: '#fff', fontWeight: '900', fontSize: 11 },
 
   addBtn: {
     width: 42, height: 42, backgroundColor: '#1a6470',

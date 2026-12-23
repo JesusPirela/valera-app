@@ -11,7 +11,7 @@
 //   ✖ Descartados   — no les interesa o no contestaron.
 // Se ve como embudo en columnas (tipo tablero) o como lista por etapa.
 // También se elige el asesor automático: cada lead listo le llega solo.
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Modal, Switch, Alert, Platform,
   useWindowDimensions, TextInput,
@@ -38,13 +38,14 @@ type Etapa = 'leads' | 'pendiente' | 'conversando' | 'listo' | 'asignado' | 'des
 const ETAPAS: { k: Etapa; txt: string; icono: string; color: string; ayuda: string }[] = [
   { k: 'leads', txt: 'Leads', icono: '📋', color: '#475569', ayuda: 'Aún no los tiene el bot. Elígelos y el bot les escribe.' },
   { k: 'pendiente', txt: 'Sin contactar', icono: '🤖', color: '#64748b', ayuda: 'El bot los tiene, pero no les ha escrito.' },
-  { k: 'conversando', txt: 'Platicando', icono: '💬', color: '#0284c7', ayuda: 'El bot está platicando con ellos.' },
-  { k: 'listo', txt: 'Listos', icono: '✅', color: VERDE, ayuda: 'Perfilados o con cita. Asígnalos a un asesor.' },
+  { k: 'conversando', txt: 'Platicando', icono: '💬', color: '#0284c7', ayuda: 'El bot está platicando con ellos. Al quedar perfilados o con cita pasan solos al CRM del asesor.' },
   { k: 'asignado', txt: 'En CRM', icono: '👤', color: MORADO, ayuda: 'Ya están en el CRM de un asesor.' },
   { k: 'descartado', txt: 'Descartados', icono: '✖', color: '#dc2626', ayuda: 'No les interesa o no contestaron.' },
 ]
+// "Listos" ya no es columna: con asesor automático pasan solos al CRM; si la
+// campaña no tiene, se quedan en Platicando con su botón de Asignar.
 const etapaDe = (estado: string): Etapa =>
-  estado === 'no_interesa' || estado === 'sin_respuesta' ? 'descartado' : (estado as Etapa)
+  estado === 'no_interesa' || estado === 'sin_respuesta' ? 'descartado' : estado === 'listo' ? 'conversando' : (estado as Etapa)
 const MOTIVO: Record<string, string> = { perfilado: '🧾 Perfilado', cita: '📅 Cita por confirmar', pidio_asesor: '🙋 Pidió asesor' }
 
 const avisar = (t: string, m: string) => Platform.OS === 'web' ? window.alert(`${t}\n\n${m}`) : Alert.alert(t, m)
@@ -84,6 +85,17 @@ export default function BotCampanias() {
   const [contactar, setContactar] = useState<Conv | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [buscar, setBuscar] = useState('')
+  const [miRol, setMiRol] = useState<string | null>(null)
+  useEffect(() => {
+    supabase.auth.getUser().then(async ({ data }) => {
+      if (!data.user) return
+      const { data: pf } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle()
+      setMiRol(pf?.role ?? null)
+    })
+  }, [])
+  // Admin y gerencia: "En CRM" los lleva al CRM.
+  const veCrm = miRol === 'admin' || miRol === 'gerente'
+  const irAlCrm = () => router.push('/(prospectador)/crm')
 
   const cargar = useCallback(async () => {
     const [{ data: cs }, { data: ps }, { data: todos }, { data: lcs }] = await Promise.all([
@@ -324,7 +336,7 @@ export default function BotCampanias() {
             const conBot = Object.values(k).reduce((a, b) => a + b, 0)
             const total = Math.max(leadsPorCamp[x.id] ?? 0, conBot)
             const seg = [
-              { v: n('pendiente') + n('conversando'), color: '#0284c7' }, { v: n('listo'), color: VERDE },
+              { v: n('pendiente') + n('conversando') + n('listo'), color: '#0284c7' },
               { v: n('asignado'), color: MORADO }, { v: n('no_interesa') + n('sin_respuesta'), color: '#dc2626' },
             ]
             return (
@@ -332,7 +344,7 @@ export default function BotCampanias() {
                 style={[s.campCard, { backgroundColor: c.card, borderColor: c.border }, ancho && { width: '32%' as any, minWidth: 300 }]}
                 onPress={() => {
                   setSel(x.id); setElegidos(new Set()); setLeadsSel(new Set()); setCargando(true)
-                  setEtapa(n('listo') ? 'listo' : n('conversando') ? 'conversando' : 'leads')
+                  setEtapa(n('conversando') || n('listo') ? 'conversando' : 'leads')
                 }}>
                 <View style={[s.fila, { gap: 8 }]}>
                   <Text style={[s.nombre, { color: c.text, flex: 1 }]} numberOfLines={1}>{x.nombre}</Text>
@@ -347,7 +359,7 @@ export default function BotCampanias() {
                   {total > conBot && <View style={{ flex: total - conBot, backgroundColor: c.border }} />}
                 </View>
                 <View style={[s.fila, { gap: 6, flexWrap: 'wrap' }]}>
-                  {[['💬', n('pendiente') + n('conversando'), '#0284c7'], ['✅', n('listo'), VERDE], ['👤', n('asignado'), MORADO], ['✖', n('no_interesa') + n('sin_respuesta'), '#dc2626']].map(([ic, v, col]) => (
+                  {[['💬', n('pendiente') + n('conversando') + n('listo'), '#0284c7'], ['👤', n('asignado'), MORADO], ['✖', n('no_interesa') + n('sin_respuesta'), '#dc2626']].map(([ic, v, col]) => (
                     <View key={String(ic)} style={[s.chip, { backgroundColor: String(col) + '18' }]}>
                       <Text style={[s.chipTxt, { color: String(col) }]}>{ic} {v}</Text>
                     </View>
@@ -389,20 +401,20 @@ export default function BotCampanias() {
             <ScrollView horizontal contentContainerStyle={{ padding: 12, gap: 12 }} style={{ flex: 1 }}>
               {ETAPAS.map(e => (
                 <View key={e.k} style={[s.columna, { backgroundColor: c.card + 'aa', borderColor: c.border, width: Math.min(310, width - 48) }]}>
-                  <View style={[s.colHead, { backgroundColor: e.color + '18' }]}>
-                    <Text style={{ color: e.color, fontWeight: '900', fontSize: 13, flex: 1 }}>{e.icono} {e.txt}</Text>
+                  <TouchableOpacity disabled={!(e.k === 'asignado' && veCrm)} onPress={irAlCrm} activeOpacity={0.7}
+                    style={[s.colHead, { backgroundColor: e.color + '18' }]}>
+                    <Text style={{ color: e.color, fontWeight: '900', fontSize: 13, flex: 1 }}>{e.icono} {e.txt}{e.k === 'asignado' && veCrm ? '  ›' : ''}</Text>
                     <View style={[s.contador, { backgroundColor: e.color }]}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>{cuenta(e.k)}</Text></View>
-                  </View>
+                  </TouchableOpacity>
+                  {e.k === 'asignado' && veCrm && (
+                    <TouchableOpacity style={[s.pastilla, { backgroundColor: MORADO, alignSelf: 'stretch', alignItems: 'center' }]} onPress={irAlCrm}>
+                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Abrir el CRM ›</Text>
+                    </TouchableOpacity>
+                  )}
                   {e.k === 'leads' && leadsF.length > 0 && (
                     <TouchableOpacity style={[s.pastilla, { backgroundColor: c.bg, alignSelf: 'stretch', alignItems: 'center' }]}
                       onPress={() => setLeadsSel(leadsSel.size === leadsF.length ? new Set() : new Set(leadsF.map(l => l.id)))}>
                       <Text style={{ color: c.text, fontWeight: '800', fontSize: 12 }}>{leadsSel.size === leadsF.length ? 'Quitar selección' : `Elegir todos (${leadsF.length})`}</Text>
-                    </TouchableOpacity>
-                  )}
-                  {e.k === 'listo' && porEtapa.listo.length > 1 && (
-                    <TouchableOpacity style={[s.pastilla, { backgroundColor: c.bg, alignSelf: 'stretch', alignItems: 'center' }]}
-                      onPress={() => setElegidos(elegidos.size === porEtapa.listo.length ? new Set() : new Set(porEtapa.listo.map(v => v.id)))}>
-                      <Text style={{ color: c.text, fontWeight: '800', fontSize: 12 }}>{elegidos.size === porEtapa.listo.length ? 'Quitar selección' : `Elegir todos (${porEtapa.listo.length})`}</Text>
                     </TouchableOpacity>
                   )}
                   <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 90 }} showsVerticalScrollIndicator={false}>
@@ -430,6 +442,11 @@ export default function BotCampanias() {
               </ScrollView>
               <ScrollView contentContainerStyle={[s.contenido, { paddingBottom: 100 }]}>
                 <Text style={[s.sub, { color: c.textMute, paddingHorizontal: 4 }]}>{ETAPAS.find(e => e.k === etapa)?.ayuda}</Text>
+                {etapa === 'asignado' && veCrm && (
+                  <TouchableOpacity style={[s.pastilla, { backgroundColor: MORADO, alignSelf: 'flex-start' }]} onPress={irAlCrm}>
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Abrir el CRM ›</Text>
+                  </TouchableOpacity>
+                )}
                 {etapa === 'leads' && leadsF.length > 0 && (
                   <TouchableOpacity style={[s.pastilla, { backgroundColor: c.card, borderColor: c.border, borderWidth: 1, alignSelf: 'flex-start' }]}
                     onPress={() => setLeadsSel(leadsSel.size === leadsF.length ? new Set() : new Set(leadsF.map(l => l.id)))}>
