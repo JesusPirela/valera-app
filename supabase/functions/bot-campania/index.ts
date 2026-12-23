@@ -220,8 +220,8 @@ function faltante(p: Perfil): string | null {
 }
 
 // Paso 3: la respuesta.
-function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][] }): string {
-  const { asesor, campania, perfil, props, nombreCliente, respuestas } = ctx
+function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][]; citaActual?: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null }): string {
+  const { asesor, campania, perfil, props, nombreCliente, respuestas, citaActual } = ctx
   const conocido = Object.entries(perfil).filter(([, v]) => v != null && v !== '')
     .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ') || 'nada todavía'
   const inventario = props.length
@@ -244,8 +244,10 @@ REGLAS FIRMES:
 - No des asesoría legal, fiscal ni de crédito más allá de lo general.
 - No afirmes que una propiedad acepta Infonavit, Fovissste o algún crédito: eso no viene en los datos; di que ${asesor} lo confirma.
 - "cuando" del perfil es para cuándo necesita mudarse o comprar, no la fecha de la visita.
-- CITA: cuando el cliente acepte día y hora, la agendas tú. Dile que quedó agendada su visita (día, hora y las propiedades) PERO que está PENDIENTE DE CONFIRMAR, y que un asesor se pondrá en contacto con él para confirmarla. Nunca digas que ya está confirmada.
-- Si le interesan VARIAS propiedades (respondió a varias fotos o dijo "esta y esta"), agenda UNA sola visita para todas ellas, el mismo día.
+- ANTES DE AGENDAR: cuando el cliente diga que quiere ver una propiedad (o responda a la foto de una) y se le mandaron VARIAS, pregúntale UNA vez si quiere ver solo esa o también alguna otra de las que le mandaste (ej. "¿Quieres ver solo la VR-657 o también alguna de las otras que te mandamos?"). Con su respuesta ya sabes qué propiedades va a visitar; luego pregúntale día y hora.
+- CITA: cuando el cliente acepte día y hora, la agendas tú. Dile que quedó agendada su visita (día, hora y las propiedades) PERO que está PENDIENTE DE CONFIRMAR, y que un asesor se pondrá en contacto con él para confirmarla. Nunca digas que ya está confirmada. Este mensaje largo se dice UNA sola vez.
+- Si le interesan VARIAS propiedades, agenda UNA sola visita para todas ellas, el mismo día.
+- SI YA TIENE VISITA AGENDADA (ver VISITA YA AGENDADA abajo): NO agendes otra. Si pide ver otra propiedad, agrégala a ESA misma visita (mismo día y hora) y contéstale corto, por ejemplo "Listo, agregamos la VR-972 a tu visita del sábado 26 a las 11 am 👍". No repitas lo de "pendiente de confirmar" ni el mensaje completo. Solo si él pide cambiar el día o la hora, cámbialos. En "cita" manda la visita completa: misma fecha y hora, y TODAS las propiedades (las de antes más la nueva).
 - NUNCA mandes el contacto, teléfono o link de WhatsApp de un asesor, ni le digas que le escriba a otra persona.
 - NO propongas horarios ni fechas concretas. Para agendar pregúntale algo abierto como "¿Te parece mañana u otro día? ¿A qué hora te acomoda?" y deja que el cliente elija el día y la hora que quiera.
 - Si da algo vago ("en la mañana", "el fin", "el sábado"), pregúntale a qué hora exacta o qué día le queda; no elijas tú.
@@ -264,12 +266,13 @@ ${respuestas.length ? `LO QUE CONTESTÓ EN EL FORMULARIO DEL ANUNCIO (no se lo v
 INVENTARIO DISPONIBLE (solo estas; incluye las que ya se le mandaron):
 ${inventario}
 
-CALENDARIO:
+${citaActual ? `VISITA YA AGENDADA (pendiente de confirmar): ${citaActual.texto}${citaActual.propiedades?.length ? ` — propiedades: ${citaActual.propiedades.join(', ')}` : ''}. Fecha ${citaActual.fecha}, hora ${citaActual.hora}.\n\n` : ''}CALENDARIO:
 ${calendario()}
 
 Devuelve SOLO JSON:
 {"mensaje":"lo que le escribes al cliente","mostrar":["VR-..."],"accion":"seguir"|"cita"|"pasar_asesor"|"no_interesa","cita":{"fecha":"YYYY-MM-DD","hora":"HH:MM","propiedades":["VR-..."]}|null}
 - "mostrar": códigos del inventario que le estás mandando en ESTE mensaje (se le envía la foto de cada una). Vacío si no.
+- "accion":"cita" también cuando AGREGAS una propiedad a la visita que ya tiene o le cambias día/hora (manda la visita completa).
 - "accion":"cita" SOLO cuando el cliente ya aceptó un día y hora concretos; llena "cita" con fecha del CALENDARIO, hora en 24 h y los códigos de las propiedades que va a visitar.`
 }
 
@@ -616,12 +619,14 @@ serve(async (req) => {
     const yaEnviadas = [...new Set(historial.flatMap(m => m.props ?? []))].filter(c => !nuevas.some(n => n.codigo === c))
     const props = [...nuevas, ...(await datosDe(db, yaEnviadas.slice(-8)))]
     // 3) Respuesta
+    // La visita que ya tiene (para no agendarle otra; las propiedades nuevas se suman a esa).
+    const citaActual = (conv?.cita ?? (body.cita && typeof body.cita === 'object' ? body.cita : null)) as { fecha: string; hora: string; texto: string; propiedades?: string[] } | null
     const conversacion = [...historial, { rol: 'cliente', texto: mensaje, ref: ref ?? undefined } as Msg]
       .map(m => `${m.rol === 'bot' ? 'Valera' : m.rol === 'asesor' ? `Valera (${m.por ?? 'asesor'})` : 'Cliente'}${m.ref ? ` (respondiendo a la foto de ${m.ref})` : ''}: ${m.texto}${m.props?.length ? `\n[Fotos enviadas en ese mensaje, en orden: ${m.props.map((c, i) => `${i + 1}) ${c}`).join(', ')}]` : ''}`).join('\n')
     const r = await pedirJson(
       elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
         : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
-      promptRespuesta({ asesor, campania, perfil, props, nombreCliente, respuestas }),
+      promptRespuesta({ asesor, campania, perfil, props, nombreCliente, respuestas, citaActual }),
       `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
       700, 9000, uso,
     )
@@ -638,10 +643,23 @@ serve(async (req) => {
       const hh = Number(c.hora.split(':')[0])
       const mm = Number(c.hora.split(':')[1])
       const dentro = c.fecha >= iso(hoyMx()) && hh >= 7 && (hh < 21 || (hh === 21 && mm === 0))
-      const codigosCita = (Array.isArray(c.propiedades) ? c.propiedades.map(String) : []).filter((x: string) => props.some(p => p.codigo === x))
+      // Si ya tenía visita, las propiedades de antes se conservan (se suman las nuevas).
+      const codigosCita = [...new Set([...(citaActual?.propiedades ?? []), ...(Array.isArray(c.propiedades) ? c.propiedades.map(String) : [])])]
+        .filter((x: string) => props.some(p => p.codigo === x) || (citaActual?.propiedades ?? []).includes(x))
       if (dentro) cita = {
         fecha: c.fecha, hora: c.hora.padStart(5, '0'), propiedades: codigosCita,
         texto: fechaLegible(c.fecha, c.hora) + (codigosCita.length ? ` · ${codigosCita.join(' y ')}` : ''),
+      }
+    }
+    // Respaldo: ya tenía visita y el bot dice que le agregó otra propiedad,
+    // pero no la mandó en "cita": se suma a la visita aquí.
+    if (!cita && citaActual && /agreg|sum[aá]mos|inclu/i.test(String(r?.data?.mensaje ?? ''))) {
+      const nuevos = (String(r?.data?.mensaje ?? '').match(/VR-\d+/gi) ?? []).map(x => x.toUpperCase())
+        .filter(x => props.some(p => p.codigo === x) && !(citaActual.propiedades ?? []).includes(x))
+      if (nuevos.length) {
+        const todas = [...(citaActual.propiedades ?? []), ...nuevos]
+        cita = { fecha: citaActual.fecha, hora: citaActual.hora, propiedades: todas, texto: fechaLegible(citaActual.fecha, citaActual.hora) + ` · ${todas.join(' y ')}` }
+        accion = 'cita'
       }
     }
     if (accion === 'cita' && !cita) accion = 'seguir'
