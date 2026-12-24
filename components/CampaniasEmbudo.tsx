@@ -11,6 +11,7 @@ import {
   ActivityIndicator, Platform, Alert, RefreshControl,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
+import { router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as FileSystem from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
@@ -281,48 +282,125 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
     }
   }
 
+  const filtroAct = FILTROS.find(x => x.k === filtro)!
+  const total = todas.length
+  const verCliente = (f: FilaLead) => {
+    if (f.borrado) { Alert.alert('Lead borrado', 'Este lead ya no está en el CRM.'); return }
+    onCerrar()
+    router.push(`/(prospectador)/detalle-cliente?id=${f.cliente_id}` as any)
+  }
+
   return (
     <Modal visible animationType="slide" onRequestClose={onCerrar}>
       <View style={[s.tablaWrap, { backgroundColor: c.bg }]}>
+        {/* Cabecera */}
         <View style={s.tablaHeader}>
-          <TouchableOpacity onPress={onCerrar} hitSlop={10}><Ionicons name="arrow-back" size={22} color={c.text} /></TouchableOpacity>
+          <TouchableOpacity onPress={onCerrar} hitSlop={10} style={[s.backBtn, { backgroundColor: c.card, borderColor: c.border }]}>
+            <Ionicons name="arrow-back" size={20} color={c.text} />
+          </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={[s.nombre, { color: c.text }]} numberOfLines={1}>{camp.nombre}</Text>
-            <Text style={[s.meta, { color: c.textSub }]}>{filas.length} leads{filtro !== 'todos' ? ` · ${FILTROS.find(x => x.k === filtro)!.t}` : ''}</Text>
+            <Text style={[s.meta, { color: c.textSub }]} numberOfLines={1}>{[camp.asignado, camp.desde && `${fechaCorta(camp.desde)} – ${fechaCorta(camp.hasta)}`].filter(Boolean).join(' · ')}</Text>
           </View>
-          <TouchableOpacity onPress={exportar} disabled={!filas.length} style={[s.btnPri, { opacity: filas.length ? 1 : 0.5 }]}>
-            <Text style={{ color: '#fff', fontWeight: '700' }}>⬇ Excel</Text>
+          <TouchableOpacity onPress={exportar} disabled={!filas.length} style={[s.btnExcel, { opacity: filas.length ? 1 : 0.5 }]}>
+            <Ionicons name="download-outline" size={16} color="#fff" />
+            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Excel</Text>
           </TouchableOpacity>
         </View>
+
+        {/* Resumen del filtro */}
+        <View style={[s.resumen, { backgroundColor: MORADO }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.resumenTit}>{filtroAct.t}</Text>
+            <Text style={s.resumenSub}>{filtro === 'todos' ? 'Todos los leads de la campaña' : `de ${total} leads de la campaña`}</Text>
+          </View>
+          <Text style={s.resumenNum}>{isLoading ? '…' : filas.length}</Text>
+          {filtro !== 'todos' && !isLoading && <Text style={s.resumenPct}>{pct(filas.length, total)}</Text>}
+        </View>
+
+        {/* Filtros */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.filtros}>
           {FILTROS.map(x => {
             const on = x.k === filtro
             const n = todas.filter(x.f).length
+            if (!on && x.k === 'borrados' && n === 0) return null
             return (
               <TouchableOpacity key={x.k} onPress={() => setFiltro(x.k)} style={[s.filtro, { borderColor: on ? MORADO : c.border, backgroundColor: on ? MORADO : c.card }]}>
-                <Text style={{ color: on ? '#fff' : c.text, fontSize: 12.5, fontWeight: '600' }}>{x.t} {isLoading ? '' : n}</Text>
+                <Text style={{ color: on ? '#fff' : c.text, fontSize: 12.5, fontWeight: '600' }}>{x.t}</Text>
+                {!isLoading && (
+                  <View style={[s.filtroNum, { backgroundColor: on ? 'rgba(255,255,255,0.25)' : c.bg }]}>
+                    <Text style={{ color: on ? '#fff' : c.textSub, fontSize: 11, fontWeight: '700' }}>{n}</Text>
+                  </View>
+                )}
               </TouchableOpacity>
             )
           })}
         </ScrollView>
+
+        {/* Lista de leads */}
         {isLoading ? <ActivityIndicator size="large" color={MORADO} style={{ marginTop: 40 }} /> : (
-          <ScrollView horizontal style={{ flex: 1 }}>
-            <View style={{ flex: 1 }}>
-              <View style={[s.fila, { backgroundColor: MORADO }]}>
-                {COLS.map(k => <Text key={k.t} style={[s.th, { width: k.w }]}>{k.t}</Text>)}
+          <ScrollView contentContainerStyle={s.leadsLista}>
+            {filas.length === 0 && (
+              <View style={s.vacioBox}>
+                <Ionicons name="file-tray-outline" size={36} color={c.textMute} />
+                <Text style={[s.vacio, { color: c.textSub, marginTop: 8 }]}>No hay leads en "{filtroAct.t}".</Text>
               </View>
-              <ScrollView style={{ flex: 1 }}>
-                {filas.map((f, i) => (
-                  <View key={f.cliente_id} style={[s.fila, { backgroundColor: i % 2 ? c.card : c.bg, opacity: f.borrado ? 0.55 : 1 }]}>
-                    {COLS.map(k => {
-                      const v = k.v(f)
-                      const color = v === 'Sí' || (k.t === 'Venta' && v !== 'No') ? '#15803d' : v === 'No' && k.t === 'Respondió' ? '#b91c1c' : c.text
-                      return <Text key={k.t} style={[s.td, { width: k.w, color }]} numberOfLines={1}>{v}</Text>
-                    })}
+            )}
+            {filas.map(f => {
+              const resp = f.respondio ? { t: 'Respondió', col: '#15803d', bg: '#dcfce7' } : f.no_respondio ? { t: 'No respondió', col: '#b91c1c', bg: '#fee2e2' } : null
+              const pasos: [string, boolean][] = [['Contactado', f.contactado], ['Perfilado', f.perfilado], ['Cita', f.cita], ['Venta', f.venta]]
+              return (
+                <TouchableOpacity key={f.cliente_id} activeOpacity={0.75} onPress={() => verCliente(f)}
+                  style={[s.leadCard, { backgroundColor: c.card, borderColor: f.venta ? '#15803d' : c.border, opacity: f.borrado ? 0.55 : 1 }]}>
+                  <View style={s.leadTop}>
+                    <View style={[s.avatar, { backgroundColor: MORADO + '22' }]}>
+                      <Text style={{ color: MORADO, fontWeight: '800', fontSize: 15 }}>{(f.nombre ?? '?').trim().charAt(0).toUpperCase()}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.leadNombre, { color: c.text }]} numberOfLines={1}>{f.nombre || 'Sin nombre'}</Text>
+                      <Text style={[s.leadSub, { color: c.textSub }]} numberOfLines={1}>
+                        {[f.telefono, f.fecha_lead && `llegó ${fechaCorta(f.fecha_lead)}`].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                    <View style={[s.estadoChip, { backgroundColor: f.borrado ? '#e5e7eb' : c.bg, borderColor: c.border }]}>
+                      <Text style={{ color: f.borrado ? '#4b5563' : c.text, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
+                        {f.borrado ? 'Borrado' : etiquetaEstado(f.estado) || '—'}
+                      </Text>
+                    </View>
                   </View>
-                ))}
-              </ScrollView>
-            </View>
+
+                  {/* Avance: contactado → perfilado → cita → venta */}
+                  <View style={s.pasos}>
+                    {pasos.map(([t, ok], idx) => (
+                      <View key={t} style={s.paso}>
+                        <View style={[s.pasoDot, { backgroundColor: ok ? (t === 'Venta' ? '#15803d' : MORADO) : c.border }]}>
+                          {ok && <Ionicons name="checkmark" size={10} color="#fff" />}
+                        </View>
+                        <Text style={{ fontSize: 11, fontWeight: ok ? '700' : '500', color: ok ? c.text : c.textMute }}>
+                          {t === 'Venta' && f.etapa_venta ? f.etapa_venta : t}
+                        </Text>
+                        {idx < pasos.length - 1 && <View style={[s.pasoLinea, { backgroundColor: c.border }]} />}
+                      </View>
+                    ))}
+                  </View>
+
+                  <View style={s.leadPie}>
+                    {!!f.asesor && (
+                      <View style={s.pieItem}>
+                        <Ionicons name="person-outline" size={12} color={c.textSub} />
+                        <Text style={[s.leadSub, { color: c.textSub }]} numberOfLines={1}>{f.asesor}</Text>
+                      </View>
+                    )}
+                    {resp ? (
+                      <View style={[s.respTag, { backgroundColor: resp.bg }]}><Text style={{ color: resp.col, fontSize: 11, fontWeight: '700' }}>{resp.t}</Text></View>
+                    ) : (
+                      <Text style={[s.leadSub, { color: c.textMute }]}>Sin marcar</Text>
+                    )}
+                    {!f.borrado && <Ionicons name="chevron-forward" size={16} color={c.textMute} style={{ marginLeft: 'auto' }} />}
+                  </View>
+                </TouchableOpacity>
+              )
+            })}
           </ScrollView>
         )}
       </View>
@@ -351,8 +429,8 @@ const s = StyleSheet.create({
   respuestas: { fontSize: 12.5 },
   respuestasFila: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   respChip: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
-  filtros: { paddingHorizontal: 14, paddingBottom: 10, gap: 6 },
-  filtro: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 11, paddingVertical: 5 },
+  filtros: { paddingHorizontal: 14, paddingBottom: 12, gap: 6 },
+  filtro: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 99, paddingHorizontal: 11, paddingVertical: 6 },
   nota: { fontSize: 11, fontStyle: 'italic' },
   costo: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, paddingTop: 10 },
   costoTit: { fontSize: 13.5, fontWeight: '700' },
@@ -370,6 +448,29 @@ const s = StyleSheet.create({
   btnPri: { backgroundColor: MORADO, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
   tablaWrap: { flex: 1, paddingTop: Platform.OS === 'ios' ? 50 : 16 },
   tablaHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingBottom: 12 },
+  backBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  btnExcel: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#15803d', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
+  resumen: { marginHorizontal: 14, marginBottom: 12, borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  resumenTit: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  resumenSub: { color: 'rgba(255,255,255,0.8)', fontSize: 12, marginTop: 2 },
+  resumenNum: { color: '#fff', fontSize: 30, fontWeight: '800' },
+  resumenPct: { color: '#fff', fontSize: 13, fontWeight: '700', backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, overflow: 'hidden' },
+  filtroNum: { borderRadius: 99, paddingHorizontal: 6, paddingVertical: 1, minWidth: 20, alignItems: 'center' },
+  leadsLista: { paddingHorizontal: 14, paddingBottom: 40, gap: 10, maxWidth: 900, width: '100%', alignSelf: 'center' },
+  vacioBox: { alignItems: 'center', marginTop: 40 },
+  leadCard: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
+  leadTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatar: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  leadNombre: { fontSize: 14.5, fontWeight: '700' },
+  leadSub: { fontSize: 12 },
+  estadoChip: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 9, paddingVertical: 3, maxWidth: 140 },
+  pasos: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 6 },
+  paso: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  pasoDot: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  pasoLinea: { width: 14, height: 2, marginHorizontal: 4, borderRadius: 1 },
+  leadPie: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pieItem: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
+  respTag: { borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
   fila: { flexDirection: 'row' },
   th: { color: '#fff', fontWeight: '700', fontSize: 12, paddingVertical: 9, paddingHorizontal: 8 },
   td: { fontSize: 12.5, paddingVertical: 9, paddingHorizontal: 8 },
