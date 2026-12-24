@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { Image, Text, View, Platform, StyleSheet, TouchableOpacity, Alert } from 'react-native'
 import { Tabs, usePathname, router } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
+import { useQuery } from '@tanstack/react-query'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Notifications from 'expo-notifications'
 import { supabase } from '../../lib/supabase'
@@ -315,6 +316,34 @@ export default function ProspectadorLayout() {
   // clientes, nada de lo nuestro.
   const esAliado = rolEf === 'aliado_admin' || rolEf === 'aliado_agente'
 
+  // Pestaña "Chats" (chats del bot de campañas): la ve quien tiene campañas o
+  // chats que le tocan, y admin/supervisor/gerente. Misma consulta que el CRM
+  // (comparten caché), con el globo de no leídos.
+  const { data: chatsBot } = useQuery({
+    queryKey: ['chats-bot-resumen'],
+    enabled: !!rolEf && !esAliado,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data } = await supabase.functions.invoke('bot-campania', { body: { listar: true } })
+      const chats = ((data?.chats ?? []) as { sinLeer?: boolean; simulacion?: boolean }[]).filter(x => !x.simulacion)
+      return { total: chats.length, sinLeer: chats.filter(x => x.sinLeer).length }
+    },
+  })
+  const { data: tieneCampania = false } = useQuery({
+    queryKey: ['tiene-campania-tab'],
+    enabled: !!rolEf && !esAliado,
+    staleTime: 300_000,
+    queryFn: async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
+      const { count } = await supabase.from('campanias').select('id', { count: 'exact', head: true }).eq('asignado_a', user.id)
+      return (count ?? 0) > 0
+    },
+  })
+  const verChats = !esAliado && !!rolEf
+    && (esAdminGlobal || esSupervisor || esGerente || tieneCampania || (chatsBot?.total ?? 0) > 0)
+
   return (
     <>
     <VistaComoBanner />
@@ -431,12 +460,18 @@ export default function ProspectadorLayout() {
         name="misiones"
         options={{
           title: 'Misiones',
-          tabBarIcon: tabIcon('flash-outline', 'flash'),
-          // Asesores y gerentes no usan Misiones; las cuentas aliadas tampoco
-          // tienen gamificación (se pidió apagada), así que se les oculta.
-          href: (esAsesor || esGerente || esAliado) ? null : undefined,
+          // Ya no va en la barra de abajo: se entra desde el Perfil. Su lugar
+          // en la barra lo ocupa "Chats".
+          href: null,
         }}
       />
+      <Tabs.Screen name="chats-bot"         options={{
+        title: 'Chats',
+        headerShown: false,
+        tabBarIcon: tabIcon('chatbubbles-outline', 'chatbubbles'),
+        tabBarBadge: (chatsBot?.sinLeer ?? 0) > 0 ? (chatsBot!.sinLeer > 99 ? '99+' : chatsBot!.sinLeer) : undefined,
+        href: verChats ? undefined : null,
+      }} />
       <Tabs.Screen
         name="asesor-citas"
         options={{
@@ -537,7 +572,6 @@ export default function ProspectadorLayout() {
       <Tabs.Screen name="mis-lotes"          options={{ href: null, title: 'Mis lotes', headerLeft: () => <HeaderBack to="/(prospectador)/crm" /> }} />
       <Tabs.Screen name="leads-campania"     options={{ href: null, title: 'Leads de campaña', headerLeft: () => <HeaderBack to="/(prospectador)/crm" /> }} />
       <Tabs.Screen name="platica-bot"       options={{ href: null, title: 'Plática con el bot', headerShown: false }} />
-      <Tabs.Screen name="chats-bot"         options={{ href: null, title: 'Chats del bot', headerShown: false }} />
       <Tabs.Screen name="coleccion-detalle"  options={{ href: null, title: 'Colección', headerLeft: () => <HeaderBack to="/(prospectador)/colecciones" /> }} />
       <Tabs.Screen name="university-curso"   options={{ href: null, title: 'Curso', headerLeft: () => <HeaderBack to="/(prospectador)/university" /> }} />
       <Tabs.Screen name="university-leccion" options={{ href: null, title: 'Lección' }} />

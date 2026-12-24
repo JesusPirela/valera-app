@@ -645,18 +645,19 @@ export default function Perfil() {
           )}
         </TouchableOpacity>
 
-        {/* Aprendizaje y metas — Universidad y Misiones (asesor/gerente) */}
-        {esAsesorOGerente && (
+        {/* Aprendizaje y metas — Universidad (asesor/gerente; los demás la
+            tienen en la barra) y Misiones (todos menos aliados) */}
+        {!soyAliado && (
           <>
-            <Text style={s.seccion}>APRENDIZAJE Y METAS</Text>
-            <TouchableOpacity style={[s.modoRow, darkMode && { backgroundColor: '#111f2e', borderColor: '#1e3448' }]} onPress={() => router.push('/(prospectador)/university')} activeOpacity={0.8}>
+            <Text style={s.seccion}>{esAsesorOGerente ? 'APRENDIZAJE Y METAS' : 'METAS'}</Text>
+            {esAsesorOGerente && <TouchableOpacity style={[s.modoRow, darkMode && { backgroundColor: '#111f2e', borderColor: '#1e3448' }]} onPress={() => router.push('/(prospectador)/university')} activeOpacity={0.8}>
               <Text style={{ fontSize: 22, marginRight: 12 }}>🎓</Text>
               <View style={{ flex: 1 }}>
                 <Text style={[s.modoTitulo, darkMode && { color: '#fff' }]}>Universidad</Text>
                 <Text style={[s.modoSub, darkMode && { color: '#7a9ab5' }]}>Cursos y certificados</Text>
               </View>
               <Text style={{ fontSize: 22, color: c.textMute }}>›</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
             <TouchableOpacity style={[s.modoRow, darkMode && { backgroundColor: '#111f2e', borderColor: '#1e3448' }]} onPress={() => router.push('/(prospectador)/misiones')} activeOpacity={0.8}>
               <Text style={{ fontSize: 22, marginRight: 12 }}>🎯</Text>
               <View style={{ flex: 1 }}>

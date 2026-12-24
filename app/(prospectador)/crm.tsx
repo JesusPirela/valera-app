@@ -1117,7 +1117,8 @@ export default function CRM() {
       return (count ?? 0) > 0
     },
   })
-  const fabChats = !esAliado(userRole) && !soloLectura
+  // El botón flotante a Chats se quitó: ahora es una pestaña de la barra de abajo.
+  const fabChats = false && !esAliado(userRole) && !soloLectura
     && ((chatsBot?.total ?? 0) > 0 || tieneCampania || ['admin', 'supervisor', 'gerente'].includes(userRole ?? ''))
   const leadsCampania = useMemo(
     () => clientes.filter(c => c.es_lead_campania && !c.enviado_crm
