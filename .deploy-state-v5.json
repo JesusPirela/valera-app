@@ -1,0 +1,129 @@
+{
+    "description": "DO NOT DELETE THIS FILE. This file is used to keep track of which files have been synced in the most recent deployment. If you delete this file a resync will need to be done (which can take a while) - read more: https://github.com/SamKirkland/FTP-Deploy-Action",
+    "version": "1.0.0",
+    "generatedTime": 1798082042947,
+    "data": [
+        {
+            "type": "file",
+            "name": ".htaccess",
+            "size": 2010,
+            "hash": "aa30e1b4657eecbdc6917da6fec76a6f97f05bb2290d9a7bbb2d19dec0fa0e2b"
+        },
+        {
+            "type": "folder",
+            "name": "_expo"
+        },
+        {
+            "type": "folder",
+            "name": "assets"
+        },
+        {
+            "type": "file",
+            "name": "favicon.ico",
+            "size": 14510,
+            "hash": "90c202cd363f483395d0d00340572e4399b784e3e30b3019649b46aa866672bd"
+        },
+        {
+            "type": "file",
+            "name": "ficha.php",
+            "size": 6110,
+            "hash": "0e7e7ca7bd5bb9fe115568d12cefd81618d0dc85f5d7b468b5650dd1c8e4d00a"
+        },
+        {
+            "type": "folder",
+            "name": "fonts"
+        },
+        {
+            "type": "file",
+            "name": "index.html",
+            "size": 1216,
+            "hash": "0122ba10bb21b1163e043da6f4855bbf4971dbe006162dd5c73796becf2fbf54"
+        },
+        {
+            "type": "file",
+            "name": "metadata.json",
+            "size": 49,
+            "hash": "aa5f19cc84d41c0f8c70ececb2bc82e863227ea1e121632aca879eb616056991"
+        },
+        {
+            "type": "file",
+            "name": "reel.php",
+            "size": 3678,
+            "hash": "b87d69b36e356abbf5e6e86c8cc1f502063333d50cf47e753e6a57af2a8a3995"
+        },
+        {
+            "type": "folder",
+            "name": "_expo/static"
+        },
+        {
+            "type": "folder",
+            "name": "assets/assets"
+        },
+        {
+            "type": "file",
+            "name": "fonts/Ionicons.ttf",
+            "size": 442604,
+            "hash": "9c7fb9071a6c28582c6b84468cbff2c7a71e02b17e3a3b4548a159938d22916b"
+        },
+        {
+            "type": "folder",
+            "name": "_expo/static/js"
+        },
+        {
+            "type": "folder",
+            "name": "assets/assets/fonts"
+        },
+        {
+            "type": "file",
+            "name": "assets/assets/logo-recortado.68081439602dcdd44abbbb6c07ef945d.png",
+            "size": 17854,
+            "hash": "dbea34b2be75320d8ef7799ffff464ad85d5b03d473ff4981edb0df04569ed7f"
+        },
+        {
+            "type": "folder",
+            "name": "_expo/static/js/web"
+        },
+        {
+            "type": "file",
+            "name": "assets/assets/fonts/Outfit-SemiBold.fff3440ed39188f5d5bf85305e8b6be8.ttf",
+            "size": 55492,
+            "hash": "030d373c4e2a67d5e922a2694e1eaab3b9f1208f1301dba94a70bdebf52c1efa"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/Print-82af0edc9b27e232b2205d7b1e834ef5.js",
+            "size": 784,
+            "hash": "616b8241f993fb33529c3c10633304057713f6901d8023db3f7890de3156bcf3"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/html2canvas-48b60d0190d1b5905196a2faf3a371af.js",
+            "size": 202155,
+            "hash": "ba51d425dd23f993fec38d6f1295bbb58494efecad564b8e510421449fea5a16"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/index-d26bf87912b6e30f46b4c234ceb29043.js",
+            "size": 168605,
+            "hash": "e034a9e7080aa40d3ad0c49ea59759b93a5aea64ecf1ce7140e57cb459f209d2"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/index-db67dc496e986e3a650907a8ecdfab78.js",
+            "size": 5951423,
+            "hash": "a33271bbbf76a82f88b62441d30b488a78a80f4117373183953d9ac59c9e75a6"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/jspdf.es-efd4c1ca93e2692d6129173556820e78.js",
+            "size": 449293,
+            "hash": "f9156becab388dc80ba98893821ecedba8243cf997ef8afcc9f8eac2dbd1c2a7"
+        },
+        {
+            "type": "file",
+            "name": "_expo/static/js/web/purify-9e7b54b5f4ba3fb525a801ee7a09e6f3.js",
+            "size": 23269,
+            "hash": "7afd5d39a8fd675d38c0c22c15e9daf9104763585982fb6af31a6ad1aea89990"
+        }
+    ]
+}
