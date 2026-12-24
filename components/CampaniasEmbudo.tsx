@@ -262,6 +262,7 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
   })
 
   const filas = todas.filter(FILTROS.find(x => x.k === filtro)!.f)
+    .sort((a, b) => Number(a.borrado) - Number(b.borrado) || (b.fecha_lead ?? '').localeCompare(a.fecha_lead ?? ''))
 
   async function exportar() {
     const csv = '﻿' + [COLS.map(k => k.t), ...filas.map(f => COLS.map(k => k.v(f)))]
@@ -293,6 +294,7 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
   return (
     <Modal visible animationType="slide" onRequestClose={onCerrar}>
       <View style={[s.tablaWrap, { backgroundColor: c.bg }]}>
+       <View style={s.centro}>
         {/* Cabecera */}
         <View style={s.tablaHeader}>
           <TouchableOpacity onPress={onCerrar} hitSlop={10} style={[s.backBtn, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -319,7 +321,7 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
         </View>
 
         {/* Filtros */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.filtros}>
+        <View style={s.filtros}>
           {FILTROS.map(x => {
             const on = x.k === filtro
             const n = todas.filter(x.f).length
@@ -335,7 +337,7 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
               </TouchableOpacity>
             )
           })}
-        </ScrollView>
+        </View>
 
         {/* Lista de leads */}
         {isLoading ? <ActivityIndicator size="large" color={MORADO} style={{ marginTop: 40 }} /> : (
@@ -351,7 +353,7 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
               const pasos: [string, boolean][] = [['Contactado', f.contactado], ['Perfilado', f.perfilado], ['Cita', f.cita], ['Venta', f.venta]]
               return (
                 <TouchableOpacity key={f.cliente_id} activeOpacity={0.75} onPress={() => verCliente(f)}
-                  style={[s.leadCard, { backgroundColor: c.card, borderColor: f.venta ? '#15803d' : c.border, opacity: f.borrado ? 0.55 : 1 }]}>
+                  style={[s.leadCard, { backgroundColor: c.card, borderColor: f.venta ? '#15803d' : c.border, opacity: f.borrado ? 0.7 : 1 }]}>
                   <View style={s.leadTop}>
                     <View style={[s.avatar, { backgroundColor: MORADO + '22' }]}>
                       <Text style={{ color: MORADO, fontWeight: '800', fontSize: 15 }}>{(f.nombre ?? '?').trim().charAt(0).toUpperCase()}</Text>
@@ -373,7 +375,7 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
                   <View style={s.pasos}>
                     {pasos.map(([t, ok], idx) => (
                       <View key={t} style={s.paso}>
-                        <View style={[s.pasoDot, { backgroundColor: ok ? (t === 'Venta' ? '#15803d' : MORADO) : c.border }]}>
+                        <View style={[s.pasoDot, ok ? { backgroundColor: t === 'Venta' ? '#15803d' : MORADO } : { borderWidth: 1.5, borderColor: c.textMute }]}>
                           {ok && <Ionicons name="checkmark" size={10} color="#fff" />}
                         </View>
                         <Text style={{ fontSize: 11, fontWeight: ok ? '700' : '500', color: ok ? c.text : c.textMute }}>
@@ -403,6 +405,7 @@ function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campan
             })}
           </ScrollView>
         )}
+       </View>
       </View>
     </Modal>
   )
@@ -429,7 +432,8 @@ const s = StyleSheet.create({
   respuestas: { fontSize: 12.5 },
   respuestasFila: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   respChip: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
-  filtros: { paddingHorizontal: 14, paddingBottom: 12, gap: 6 },
+  filtros: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, paddingBottom: 12, gap: 6 },
+  centro: { flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center' },
   filtro: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 99, paddingHorizontal: 11, paddingVertical: 6 },
   nota: { fontSize: 11, fontStyle: 'italic' },
   costo: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, paddingTop: 10 },
@@ -456,7 +460,7 @@ const s = StyleSheet.create({
   resumenNum: { color: '#fff', fontSize: 30, fontWeight: '800' },
   resumenPct: { color: '#fff', fontSize: 13, fontWeight: '700', backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, overflow: 'hidden' },
   filtroNum: { borderRadius: 99, paddingHorizontal: 6, paddingVertical: 1, minWidth: 20, alignItems: 'center' },
-  leadsLista: { paddingHorizontal: 14, paddingBottom: 40, gap: 10, maxWidth: 900, width: '100%', alignSelf: 'center' },
+  leadsLista: { paddingHorizontal: 14, paddingBottom: 40, gap: 10 },
   vacioBox: { alignItems: 'center', marginTop: 40 },
   leadCard: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
   leadTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
