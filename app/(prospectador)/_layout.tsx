@@ -450,9 +450,11 @@ export default function ProspectadorLayout() {
         name="misiones"
         options={{
           title: 'Misiones',
-          // Asesor y roles de arriba: va en el Perfil (su lugar en la barra lo
-          // ocupa "Chats"). Las cuentas aliadas no tienen gamificación.
-          href: (asesorOArriba || esAliado) ? null : undefined,
+          tabBarIcon: tabIcon('flash-outline', 'flash'),
+          // Solo en la barra de los prospectadores (y ya con el rol cargado:
+          // mientras carga NO se muestra, para no parpadear). Asesor y roles
+          // de arriba la tienen en el Perfil; su lugar lo ocupa "Chats".
+          href: ['nuevo', 'prospectador', 'prospectador_plus'].includes(rolEf ?? '') ? undefined : null,
         }}
       />
       <Tabs.Screen name="chats-bot"         options={{
