@@ -151,6 +151,7 @@ export default function Perfil() {
   // asesor/gerente no tienen Universidad ni Misiones en la barra; se ofrecen en Perfil.
   const rolEf = vistaComo ?? role
   const esAsesorOGerente = rolEf === 'asesor' || rolEf === 'gerente'
+  const misionesEnPerfil = ['asesor', 'supervisor', 'gerente', 'admin'].includes(rolEf ?? '')
   // Una inmobiliaria aliada paga por la herramienta; no juega. Nada de niveles,
   // XP ni Valera Coins en SU personalización: lo que hay, lo tiene.
   const soyAliado = esAliado(rolEf)
@@ -646,8 +647,9 @@ export default function Perfil() {
         </TouchableOpacity>
 
         {/* Aprendizaje y metas — Universidad (asesor/gerente; los demás la
-            tienen en la barra) y Misiones (todos menos aliados) */}
-        {!soyAliado && (
+            tienen en la barra) y Misiones (asesor y roles de arriba; los
+            prospectadores la tienen en la barra) */}
+        {!soyAliado && misionesEnPerfil && (
           <>
             <Text style={s.seccion}>{esAsesorOGerente ? 'APRENDIZAJE Y METAS' : 'METAS'}</Text>
             {esAsesorOGerente && <TouchableOpacity style={[s.modoRow, darkMode && { backgroundColor: '#111f2e', borderColor: '#1e3448' }]} onPress={() => router.push('/(prospectador)/university')} activeOpacity={0.8}>

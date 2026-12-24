@@ -316,12 +316,14 @@ export default function ProspectadorLayout() {
   // clientes, nada de lo nuestro.
   const esAliado = rolEf === 'aliado_admin' || rolEf === 'aliado_agente'
 
-  // Pestaña "Chats" (chats del bot de campañas): la ve quien tiene campañas o
-  // chats que le tocan, y admin/supervisor/gerente. Misma consulta que el CRM
-  // (comparten caché), con el globo de no leídos.
+  // Asesor y roles de arriba (supervisor, gerente, admin): en la barra va
+  // "Chats" (chats del bot de campañas) y Misiones pasa al Perfil. Los
+  // prospectadores siguen con Misiones en la barra y sin Chats.
+  const asesorOArriba = ['asesor', 'supervisor', 'gerente', 'admin'].includes(rolEf ?? '')
+  // Misma consulta que el CRM (comparten caché), para el globo de no leídos.
   const { data: chatsBot } = useQuery({
     queryKey: ['chats-bot-resumen'],
-    enabled: !!rolEf && !esAliado,
+    enabled: asesorOArriba,
     staleTime: 60_000,
     refetchInterval: 60_000,
     queryFn: async () => {
@@ -330,19 +332,7 @@ export default function ProspectadorLayout() {
       return { total: chats.length, sinLeer: chats.filter(x => x.sinLeer).length }
     },
   })
-  const { data: tieneCampania = false } = useQuery({
-    queryKey: ['tiene-campania-tab'],
-    enabled: !!rolEf && !esAliado,
-    staleTime: 300_000,
-    queryFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-      const { count } = await supabase.from('campanias').select('id', { count: 'exact', head: true }).eq('asignado_a', user.id)
-      return (count ?? 0) > 0
-    },
-  })
-  const verChats = !esAliado && !!rolEf
-    && (esAdminGlobal || esSupervisor || esGerente || tieneCampania || (chatsBot?.total ?? 0) > 0)
+  const verChats = asesorOArriba && !esAliado
 
   return (
     <>
@@ -460,9 +450,9 @@ export default function ProspectadorLayout() {
         name="misiones"
         options={{
           title: 'Misiones',
-          // Ya no va en la barra de abajo: se entra desde el Perfil. Su lugar
-          // en la barra lo ocupa "Chats".
-          href: null,
+          // Asesor y roles de arriba: va en el Perfil (su lugar en la barra lo
+          // ocupa "Chats"). Las cuentas aliadas no tienen gamificación.
+          href: (asesorOArriba || esAliado) ? null : undefined,
         }}
       />
       <Tabs.Screen name="chats-bot"         options={{
