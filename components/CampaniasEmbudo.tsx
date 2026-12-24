@@ -33,6 +33,20 @@ type FilaLead = {
 }
 
 const MORADO = '#7c3aed'
+
+// Filtros de la tabla: tocar un cuadro abre la tabla ya filtrada.
+type Filtro = 'todos' | 'contactados' | 'perfilados' | 'citas' | 'ventas' | 'si' | 'no' | 'sin_marcar' | 'borrados'
+const FILTROS: { k: Filtro; t: string; f: (x: FilaLead) => boolean }[] = [
+  { k: 'todos', t: 'Todos', f: () => true },
+  { k: 'contactados', t: 'Contactados', f: x => x.contactado },
+  { k: 'perfilados', t: 'Perfilados', f: x => x.perfilado },
+  { k: 'citas', t: 'Citas', f: x => x.cita },
+  { k: 'ventas', t: 'Ventas', f: x => x.venta },
+  { k: 'si', t: 'Respondió Sí', f: x => x.respondio },
+  { k: 'no', t: 'Respondió No', f: x => x.no_respondio },
+  { k: 'sin_marcar', t: 'Sin marcar', f: x => x.sin_marcar },
+  { k: 'borrados', t: 'Borrados', f: x => x.borrado },
+]
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-MX')}`
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : '—')
 const fechaCorta = (s: string | null) => s ? new Date(s).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : ''
@@ -41,7 +55,7 @@ const etiquetaEstado = (e: string | null) => (e && ESTADOS[e]?.label) || e || ''
 export default function CampaniasEmbudo({ verUid }: { verUid?: string }) {
   const c = useColors()
   const qc = useQueryClient()
-  const [abierta, setAbierta] = useState<Campania | null>(null)
+  const [abierta, setAbierta] = useState<{ camp: Campania; filtro: Filtro } | null>(null)
   const [editCosto, setEditCosto] = useState<{ camp: Campania; valor: string } | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [verReglas, setVerReglas] = useState(false)
@@ -109,7 +123,7 @@ export default function CampaniasEmbudo({ verUid }: { verUid?: string }) {
           <TouchableOpacity
             key={k.id ?? 'sin'}
             activeOpacity={0.85}
-            onPress={() => setAbierta(k)}
+            onPress={() => setAbierta({ camp: k, filtro: 'todos' })}
             style={[s.card, { backgroundColor: c.card, borderColor: i === 0 && k.ventas + k.citas > 0 ? MORADO : c.border }]}
           >
             <View style={s.cabecera}>
@@ -129,26 +143,33 @@ export default function CampaniasEmbudo({ verUid }: { verUid?: string }) {
             {/* El embudo: cada número con su % sobre los leads */}
             <View style={s.embudo}>
               {([
-                ['Leads', k.leads, null],
-                ['Contactados', k.contactados, k.leads],
-                ['Perfilados', k.perfilados, k.leads],
-                ['Citas', k.citas, k.leads],
-                [k.captacion ? 'Ventas*' : 'Ventas', k.ventas, k.leads],
-              ] as [string, number, number | null][]).map(([t, n, d]) => (
-                <View key={t} style={[s.celda, { backgroundColor: c.bg }]}>
+                ['Leads', k.leads, null, 'todos'],
+                ['Contactados', k.contactados, k.leads, 'contactados'],
+                ['Perfilados', k.perfilados, k.leads, 'perfilados'],
+                ['Citas', k.citas, k.leads, 'citas'],
+                [k.captacion ? 'Ventas*' : 'Ventas', k.ventas, k.leads, 'ventas'],
+              ] as [string, number, number | null, Filtro][]).map(([t, n, d, fil]) => (
+                <TouchableOpacity key={t} activeOpacity={0.6} onPress={() => setAbierta({ camp: k, filtro: fil })} style={[s.celda, { backgroundColor: c.bg }]}>
                   <Text style={[s.num, { color: t.startsWith('Ventas') && n > 0 ? '#15803d' : c.text }]}>{n}</Text>
                   <Text style={[s.celdaTxt, { color: c.textSub }]}>{t}</Text>
                   {d !== null && <Text style={[s.pct, { color: c.textMute }]}>{pct(n, d)}</Text>}
-                </View>
+                </TouchableOpacity>
               ))}
             </View>
 
-            <Text style={[s.respuestas, { color: c.textSub }]}>
-              Respondieron: <Text style={{ color: '#15803d', fontWeight: '700' }}>Sí {k.respondio}</Text>
-              {'  ·  '}<Text style={{ color: '#b91c1c', fontWeight: '700' }}>No {k.no_respondio}</Text>
-              {'  ·  '}Sin marcar {k.sin_marcar}
-              {k.borrados > 0 ? `  ·  Borrados ${k.borrados}` : ''}
-            </Text>
+            <View style={s.respuestasFila}>
+              <Text style={[s.respuestas, { color: c.textSub }]}>Respondieron:</Text>
+              {([
+                ['si', `Sí ${k.respondio}`, '#15803d', true],
+                ['no', `No ${k.no_respondio}`, '#b91c1c', true],
+                ['sin_marcar', `Sin marcar ${k.sin_marcar}`, c.textSub, true],
+                ['borrados', `Borrados ${k.borrados}`, c.textSub, k.borrados > 0],
+              ] as [Filtro, string, string, boolean][]).filter(x => x[3]).map(([fil, t, col]) => (
+                <TouchableOpacity key={fil} onPress={() => setAbierta({ camp: k, filtro: fil })} hitSlop={6} activeOpacity={0.6} style={[s.respChip, { borderColor: c.border }]}>
+                  <Text style={[s.respuestas, { color: col, fontWeight: '700' }]}>{t}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             {k.captacion && <Text style={[s.nota, { color: c.textMute }]}>* Campaña de propietarios: las ventas de compradores no aplican.</Text>}
 
             {/* Lo que costó (opcional) */}
@@ -208,7 +229,7 @@ export default function CampaniasEmbudo({ verUid }: { verUid?: string }) {
         </View>
       </Modal>
 
-      {!!abierta && <TablaCampania camp={abierta} verUid={verUid} onCerrar={() => setAbierta(null)} />}
+      {!!abierta && <TablaCampania camp={abierta.camp} filtroInicial={abierta.filtro} verUid={verUid} onCerrar={() => setAbierta(null)} />}
     </ScrollView>
   )
 }
@@ -227,9 +248,10 @@ const COLS: { t: string; w: number; v: (f: FilaLead) => string }[] = [
   { t: 'Venta', w: 100, v: f => f.etapa_venta ?? (f.venta ? 'Sí' : 'No') },
 ]
 
-function TablaCampania({ camp, verUid, onCerrar }: { camp: Campania; verUid?: string; onCerrar: () => void }) {
+function TablaCampania({ camp, filtroInicial, verUid, onCerrar }: { camp: Campania; filtroInicial: Filtro; verUid?: string; onCerrar: () => void }) {
   const c = useColors()
-  const { data: filas = [], isLoading } = useQuery<FilaLead[]>({
+  const [filtro, setFiltro] = useState<Filtro>(filtroInicial)
+  const { data: todas = [], isLoading } = useQuery<FilaLead[]>({
     queryKey: ['campania-detalle', camp.id ?? 'sin', verUid ?? 'mio'],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('campania_detalle', { p_campania: camp.id, ...(verUid ? { p_uid: verUid } : {}) })
@@ -238,10 +260,12 @@ function TablaCampania({ camp, verUid, onCerrar }: { camp: Campania; verUid?: st
     },
   })
 
+  const filas = todas.filter(FILTROS.find(x => x.k === filtro)!.f)
+
   async function exportar() {
     const csv = '﻿' + [COLS.map(k => k.t), ...filas.map(f => COLS.map(k => k.v(f)))]
       .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
-    const nombre = `${camp.nombre.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'campania'}-${new Date().toISOString().slice(0, 10)}.csv`
+    const nombre = `${camp.nombre.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'campania'}${filtro !== 'todos' ? '-' + filtro : ''}-${new Date().toISOString().slice(0, 10)}.csv`
     try {
       if (Platform.OS === 'web') {
         const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
@@ -264,12 +288,23 @@ function TablaCampania({ camp, verUid, onCerrar }: { camp: Campania; verUid?: st
           <TouchableOpacity onPress={onCerrar} hitSlop={10}><Ionicons name="arrow-back" size={22} color={c.text} /></TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={[s.nombre, { color: c.text }]} numberOfLines={1}>{camp.nombre}</Text>
-            <Text style={[s.meta, { color: c.textSub }]}>{filas.length} leads</Text>
+            <Text style={[s.meta, { color: c.textSub }]}>{filas.length} leads{filtro !== 'todos' ? ` · ${FILTROS.find(x => x.k === filtro)!.t}` : ''}</Text>
           </View>
           <TouchableOpacity onPress={exportar} disabled={!filas.length} style={[s.btnPri, { opacity: filas.length ? 1 : 0.5 }]}>
             <Text style={{ color: '#fff', fontWeight: '700' }}>⬇ Excel</Text>
           </TouchableOpacity>
         </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.filtros}>
+          {FILTROS.map(x => {
+            const on = x.k === filtro
+            const n = todas.filter(x.f).length
+            return (
+              <TouchableOpacity key={x.k} onPress={() => setFiltro(x.k)} style={[s.filtro, { borderColor: on ? MORADO : c.border, backgroundColor: on ? MORADO : c.card }]}>
+                <Text style={{ color: on ? '#fff' : c.text, fontSize: 12.5, fontWeight: '600' }}>{x.t} {isLoading ? '' : n}</Text>
+              </TouchableOpacity>
+            )
+          })}
+        </ScrollView>
         {isLoading ? <ActivityIndicator size="large" color={MORADO} style={{ marginTop: 40 }} /> : (
           <ScrollView horizontal style={{ flex: 1 }}>
             <View style={{ flex: 1 }}>
@@ -314,6 +349,10 @@ const s = StyleSheet.create({
   celdaTxt: { fontSize: 10.5, fontWeight: '600', marginTop: 1 },
   pct: { fontSize: 10.5, marginTop: 1 },
   respuestas: { fontSize: 12.5 },
+  respuestasFila: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  respChip: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
+  filtros: { paddingHorizontal: 14, paddingBottom: 10, gap: 6 },
+  filtro: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 11, paddingVertical: 5 },
   nota: { fontSize: 11, fontStyle: 'italic' },
   costo: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, paddingTop: 10 },
   costoTit: { fontSize: 13.5, fontWeight: '700' },
