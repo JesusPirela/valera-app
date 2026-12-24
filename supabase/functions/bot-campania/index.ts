@@ -476,7 +476,7 @@ serve(async (req) => {
     let conv: any = null
     if (typeof body.conversacion_id === 'string') {
       const { data } = await db.from('bot_conversaciones')
-        .select('*, leads_campania(nombre, telefono, ad_set, ad, extra), campanias(nombre, bot_asesor_auto, asignado_a)')
+        .select('*, leads_campania(nombre, telefono, ad_set, ad, extra), campanias(nombre, bot_asesor_auto, bot_pool_id, asignado_a)')
         .eq('id', body.conversacion_id).maybeSingle()
       if (!data) return json({ error: 'No existe esa conversación.' }, 404)
       // Staff, o el asesor al que ya se le asignó (para que él siga la plática).
@@ -746,13 +746,23 @@ serve(async (req) => {
         await db.from('bot_conversaciones').update({ estado: 'asignado', asignado_at: new Date().toISOString() }).eq('id', conv.id)
         estado = 'asignado'; asignadoA = asesor
       }
-      // Asesor automático de la campaña: se le manda en cuanto está listo.
-      else if (estado === 'listo' && conv.campanias?.bot_asesor_auto) {
-        const { error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: conv.campanias.bot_asesor_auto })
-        if (error) console.warn('[bot-campania] asignar', error.message)
-        else {
-          estado = 'asignado'; asignadoA = asesor
-          await avisarAsesorWA(db, conv.campanias.bot_asesor_auto, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, cita?.texto ?? conv.cita?.texto)
+      // Asesor automático de la campaña (o, si tiene pool, el que le toca por
+      // turno): se le manda en cuanto está perfilado, con aviso por WhatsApp.
+      else if (estado === 'listo' && (conv.campanias?.bot_asesor_auto || conv.campanias?.bot_pool_id)) {
+        let destino: string | null = conv.campanias.bot_asesor_auto ?? null
+        if (!destino && conv.campanias.bot_pool_id) {
+          const { data: sig, error: ePool } = await db.rpc('bot_siguiente_de_pool', { p_pool: conv.campanias.bot_pool_id })
+          if (ePool) console.warn('[bot-campania] pool', ePool.message)
+          destino = (sig as string | null) ?? null
+        }
+        if (destino) {
+          const { error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: destino })
+          if (error) console.warn('[bot-campania] asignar', error.message)
+          else {
+            const { data: pd } = await db.from('profiles').select('nombre').eq('id', destino).maybeSingle()
+            estado = 'asignado'; asignadoA = pd?.nombre ? String(pd.nombre).replace(/^Asesor\s+/i, '') : asesor
+            await avisarAsesorWA(db, destino, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, cita?.texto ?? conv.cita?.texto)
+          }
         }
       }
     }

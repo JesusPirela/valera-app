@@ -25,7 +25,8 @@ import { TarjetaConsumoIA } from '../../components/ConsumoIABot'
 const TEAL = '#1a6470'
 const VERDE = '#16a34a'
 const MORADO = '#7c3aed'
-type Camp = { id: string; nombre: string; estado: string | null; modo_bot: boolean; bot_asesor_auto: string | null }
+type Camp = { id: string; nombre: string; estado: string | null; modo_bot: boolean; bot_asesor_auto: string | null; bot_pool_id: string | null }
+type Pool = { id: string; nombre: string; miembros: string[] }
 type Conv = {
   id: string; lead_id?: string; nombre: string | null; telefono: string | null; estado: string; motivo_listo: string | null
   perfil: Record<string, unknown>; cita: { texto?: string } | null; mensajes: { rol: string; texto: string }[]
@@ -82,6 +83,7 @@ export default function BotCampanias() {
   const [elegidos, setElegidos] = useState<Set<string>>(new Set())   // listos a asignar
   const [leadsSel, setLeadsSel] = useState<Set<string>>(new Set())   // leads a mandar al bot
   const [picker, setPicker] = useState<null | 'asignar' | 'auto'>(null)
+  const [pools, setPools] = useState<Pool[]>([])
   const [contactar, setContactar] = useState<Conv | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [buscar, setBuscar] = useState('')
@@ -98,13 +100,15 @@ export default function BotCampanias() {
   const irAlCrm = () => router.push('/(prospectador)/crm')
 
   const cargar = useCallback(async () => {
-    const [{ data: cs }, { data: ps }, { data: todos }, { data: lcs }] = await Promise.all([
-      supabase.from('campanias').select('id, nombre, estado, modo_bot, bot_asesor_auto').order('created_at', { ascending: false }),
+    const [{ data: cs }, { data: ps }, { data: todos }, { data: lcs }, { data: pls }] = await Promise.all([
+      supabase.from('campanias').select('id, nombre, estado, modo_bot, bot_asesor_auto, bot_pool_id').order('created_at', { ascending: false }),
       supabase.from('profiles').select('id, nombre, role')
         .in('role', ['prospectador', 'prospectador_plus', 'asesor', 'supervisor', 'gerente', 'admin']).order('nombre'),
       supabase.from('bot_conversaciones').select('campania_id, estado'),
       supabase.from('leads_campania').select('campania_id').limit(5000),
+      supabase.from('bot_pools').select('id, nombre, miembros').order('nombre'),
     ])
+    setPools((pls ?? []) as Pool[])
     const lista = (cs ?? []) as Camp[]
     setCamps(lista)
     setAsesores(((ps ?? []) as any[]).filter(p => p.nombre?.trim()).map(p => ({ id: p.id, nombre: p.nombre })))
@@ -174,11 +178,28 @@ export default function BotCampanias() {
   async function ponerAuto(asesor: string | null) {
     if (!camp) return
     setPicker(null)
-    const { error } = await supabase.from('campanias').update({ bot_asesor_auto: asesor }).eq('id', camp.id)
+    const { error } = await supabase.from('campanias').update({ bot_asesor_auto: asesor, bot_pool_id: null }).eq('id', camp.id)
     if (error) return avisar('No se pudo', error.message)
     if (asesor && listos.length) await asignar(asesor, listos.map(l => l.id), true)
     else cargar()
   }
+  // Pool: cada lead perfilado le llega, por turno, al asesor de la pool que
+  // lleva más tiempo sin recibir uno (lo decide bot_siguiente_de_pool).
+  async function ponerPool(pool: Pool) {
+    if (!camp) return
+    setPicker(null)
+    const { error } = await supabase.from('campanias').update({ bot_pool_id: pool.id, bot_asesor_auto: null }).eq('id', camp.id)
+    if (error) return avisar('No se pudo', error.message)
+    // Los que ya estaban listos se reparten igual, uno por uno.
+    for (const l of listos) {
+      const { data: sig } = await supabase.rpc('bot_siguiente_de_pool', { p_pool: pool.id })
+      if (sig) await supabase.functions.invoke('bot-campania', { body: { asignar: { asesor: sig, ids: [l.id] } } })
+    }
+    if (listos.length) avisar('✅ Pool asignada', `${listos.length} lead${listos.length === 1 ? '' : 's'} listo${listos.length === 1 ? '' : 's'} se repartieron entre ${pool.nombre}.`)
+    cargar()
+  }
+  const poolDe = useMemo(() => Object.fromEntries(pools.map(p => [p.id, p])), [pools])
+  const miembrosTxt = (p: Pool) => p.miembros.map(m => (nombreDe[m] ?? '').replace(/^Asesor\s+/i, '').split(' ')[0]).filter(Boolean).join(', ')
   async function mandarAlBot(ids: string[]) {
     if (!ids.length) return
     const ok = await confirmar('Mandar al bot', `El bot le va a escribir por WhatsApp a ${ids.length} lead${ids.length === 1 ? '' : 's'} (primer mensaje con la plantilla). ¿Seguro?`, 'Sí, mandar')
@@ -378,8 +399,10 @@ export default function BotCampanias() {
           <View style={[s.barraHerr, { flexWrap: 'wrap' }]}>
             <TouchableOpacity style={[s.autoPill, { backgroundColor: c.card, borderColor: c.border }, angosto && { width: '100%' }]} onPress={() => setPicker('auto')}>
               <Text style={[s.sub, { color: c.textMute }]}>Asesor automático</Text>
-              <Text style={{ color: camp?.bot_asesor_auto ? MORADO : c.text, fontWeight: '800', fontSize: 13 }}>
-                {camp?.bot_asesor_auto ? `👤 ${nombreDe[camp.bot_asesor_auto] ?? 'Asesor'}` : 'Ninguno · asigno a mano'} ›
+              <Text style={{ color: camp?.bot_asesor_auto || camp?.bot_pool_id ? MORADO : c.text, fontWeight: '800', fontSize: 13 }}>
+                {camp?.bot_asesor_auto ? `👤 ${nombreDe[camp.bot_asesor_auto] ?? 'Asesor'}`
+                  : camp?.bot_pool_id ? `👥 ${poolDe[camp.bot_pool_id]?.nombre ?? 'Pool'}`
+                  : 'Ninguno · asigno a mano'} ›
               </Text>
             </TouchableOpacity>
             <View style={[s.buscador, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -483,7 +506,7 @@ export default function BotCampanias() {
               {picker === 'auto' ? 'Asesor automático' : `Asignar ${elegidos.size} lead${elegidos.size === 1 ? '' : 's'}`}
             </Text>
             <Text style={[s.sub, { color: c.textMute, marginBottom: 10 }]}>
-              {picker === 'auto' ? 'Cada lead que el bot deje listo le llega solo a su CRM, con aviso por WhatsApp.' : 'Le llegan a su CRM con el perfil y la plática, y le avisamos por WhatsApp.'}
+              {picker === 'auto' ? 'Cada lead que el bot deje perfilado le llega solo a su CRM, con aviso por WhatsApp. Con una pool se reparten por turno.' : 'Le llegan a su CRM con el perfil y la plática, y le avisamos por WhatsApp.'}
             </Text>
             <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 6 }}>
               {picker === 'auto' && (
@@ -491,6 +514,15 @@ export default function BotCampanias() {
                   <Text style={{ color: c.text, fontWeight: '700' }}>Ninguno (los asigno yo a mano)</Text>
                 </TouchableOpacity>
               )}
+              {picker === 'auto' && pools.map(p => (
+                <TouchableOpacity key={p.id} style={[s.opcion, { backgroundColor: c.bg, borderWidth: 1.5, borderColor: camp?.bot_pool_id === p.id ? MORADO : 'transparent' }]} onPress={() => ponerPool(p)}>
+                  <Text style={{ fontSize: 20 }}>👥</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: c.text, fontWeight: '800' }}>{p.nombre}</Text>
+                    <Text style={[s.sub, { color: c.textMute }]} numberOfLines={2}>Por turno: {miembrosTxt(p)}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
               {asesores.map(a => (
                 <TouchableOpacity key={a.id} style={[s.opcion, { backgroundColor: c.bg }]}
                   onPress={() => picker === 'auto' ? ponerAuto(a.id) : asignar(a.id, [...elegidos])}>
