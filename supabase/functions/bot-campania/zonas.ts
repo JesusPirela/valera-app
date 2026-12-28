@@ -1,0 +1,211 @@
+// Zonas de Querétaro para el bot de campañas (lo usa index.ts).
+//
+// El cliente escribe "zona norte", "en el norte de la ciudad", "Juriquilla",
+// "cerca del HEB del Mirador"… y en las fichas no viene la zona: viene la
+// colonia en la dirección ("Juriquilla, Querétaro…"). Aquí se traduce lo que
+// dice el cliente a las colonias que se buscan, y al revés: de la dirección
+// de una ficha se saca su colonia y su zona para decírsela al cliente.
+//
+// Todo se revisó contra las coordenadas reales del inventario (dic 2026).
+// Trampas encontradas en las direcciones:
+//   - "Delegación Centro Histórico" sale en fichas de Real Jurica: es la
+//     delegación, no el Centro. El Centro se busca como "Centro, Querétaro".
+//   - "Mirador" también sale en Corregidora ("Mirador de Vista Real", "Lomas
+//     del Mirador, Los Olvera"): se busca "El Mirador".
+//   - Cañadas del Lago está en Corregidora; Lomas del Lago sí es Juriquilla.
+//   - Altozano tiene fichas al norte (club deportivo) y sin coordenadas: se
+//     busca solo si el cliente lo nombra, no entra en ninguna zona grande.
+//
+// Para agregar una colonia: ponla en `colonias` (o `secundarias`) de su zona,
+// en minúsculas y sin acentos, como aparece en la dirección. Si el cliente la
+// dice distinto (p. ej. "mirador" por "el mirador"), agrégalo en `alias`.
+
+export type Zona = {
+  clave: string
+  nombre: string                          // cómo se le dice al cliente
+  corto: string                           // para la ubicación de una ficha: "zona norte"
+  macro: RegExp | null                    // el cliente habla de la zona completa
+  colonias: Record<string, string[]>      // nombre → textos a buscar en la dirección
+  secundarias?: Record<string, string[]>  // de respaldo: si con las principales hay pocas
+  alias?: Record<string, string[]>        // otras formas de decir una colonia
+}
+
+export const ZONAS: Zona[] = [
+  {
+    clave: 'norte', nombre: 'zona norte (Juriquilla, Jurica, Sonterra)', corto: 'zona norte',
+    macro: /\bnorte\b/,
+    colonias: {
+      'Juriquilla': ['juriquilla'], 'Jurica': ['jurica'], 'Sonterra': ['sonterra'],
+      'Cumbres del Lago': ['cumbres del lago', 'lomas del lago'], 'Villas del Mesón': ['villas del meson'],
+      'El Salitre': ['el salitre'], 'Grand Preserve': ['grand preserve'],
+    },
+    // Zibatá y El Refugio (noreste) también se ofrecen como norte, de respaldo.
+    secundarias: {
+      'Zibatá': ['zibata'], 'El Refugio': ['refugio'],
+      'La Vista Residencial': ['la vista residencial', 'residencial la vista', 'vista residencial'],
+      'Ciudad Meseta': ['ciudad meseta'], 'Tres Cantos': ['tres cantos'], 'Puertas de San Miguel': ['puertas de san miguel'],
+      'Misión Montejo': ['mision montejo'], 'Privalia Ambienta': ['privalia'],
+    },
+  },
+  {
+    clave: 'poniente', nombre: 'zona poniente (Sonterra, Ciudad Meseta)', corto: 'zona poniente',
+    macro: /\bponiente\b/,
+    colonias: {
+      'Sonterra': ['sonterra'], 'Ciudad Meseta': ['ciudad meseta'], 'Tres Cantos': ['tres cantos'],
+      'Puertas de San Miguel': ['puertas de san miguel'], 'Misión Montejo': ['mision montejo'],
+    },
+    secundarias: { 'La Vista Residencial': ['la vista residencial', 'residencial la vista', 'vista residencial'], 'Ciudad del Sol': ['ciudad del sol'] },
+  },
+  {
+    clave: 'refugio', nombre: 'zona Refugio (Zibatá, Zakia)', corto: 'zona Refugio',
+    macro: /\bzona (del )?refugio\b|\bnoreste\b/,
+    colonias: {
+      'Zibatá': ['zibata'], 'Zakia': ['zakia'], 'El Refugio': ['refugio'], 'Zarú': ['zaru'], 'Ziré': ['zire'],
+    },
+    secundarias: { 'El Mayorazgo': ['mayorazgo'], 'Paseo Querétaro': ['paseo queretaro'], 'La Pradera': ['la pradera'] },
+  },
+  {
+    clave: 'oriente', nombre: 'zona oriente (El Campanario, Lomas del Marqués)', corto: 'zona oriente',
+    macro: /\boriente\b/,
+    colonias: {
+      'El Campanario': ['campanario'], 'Lomas del Marqués': ['lomas del marques'], 'Altos del Marqués': ['altos del marques'],
+      'Balcones Coloniales': ['balcones coloniales'], 'Balcones del Acueducto': ['balcones del acueducto'],
+      'Calesa': ['calesa'], 'Colinas del Parque': ['colinas del parque'], 'Misión Concá': ['mision conca'],
+    },
+    secundarias: { 'Arboledas': ['arboledas'] },
+  },
+  {
+    // Solo si lo nombra (ver arriba por qué no entra en una zona grande).
+    clave: 'altozano', nombre: 'Altozano', corto: 'Altozano',
+    macro: null,
+    colonias: { 'Altozano': ['altozano'] },
+  },
+  {
+    clave: 'sur', nombre: 'zona sur (Milenio, El Mirador, Centro Sur)', corto: 'zona sur',
+    macro: /\bsur\b/,
+    colonias: {
+      // ' el mirador' con espacio: 'lomas del mirador' (Corregidora) no debe contar.
+      'Milenio III': ['milenio'], 'El Mirador': ['fraccionamiento el mirador', 'fracc el mirador', ' el mirador'], 'Centro Sur': ['centro sur'],
+      'Cimatario': ['cimatario'], 'Loma Dorada': ['loma dorada'],
+    },
+    // Santaluz es parte de Fraccionamiento El Mirador.
+    alias: { 'El Mirador': ['mirador', 'santaluz', 'santa luz'] },
+    // Capital Sur y Zen Life (El Marqués) quedan a ~3 km de El Mirador; las
+    // otras, al poniente de Centro Sur. Solo si en las de arriba hay pocas.
+    secundarias: {
+      'Capital Sur': ['capital sur'], 'Zen Life': ['zen life'],
+      'Lomas de Querétaro': ['lomas de queretaro'], 'Jardines de la Hacienda': ['jardines de la hacienda'],
+      'Galindas': ['galindas'], 'Claustros del Sur': ['claustros del sur', 'claustro del sur'],
+      'Villas del Sol': ['villas del sol'], 'El Marqués Queretano': ['marques queretano'], 'Constituyentes Oriente': ['constituyentes oriente'],
+    },
+  },
+  {
+    clave: 'sureste', nombre: 'El Marqués, al sureste (Capital Sur, Ciudad Maderas)', corto: 'El Marqués, sureste',
+    macro: /\bsureste\b/,
+    colonias: {
+      'Capital Sur': ['capital sur'], 'Ciudad Maderas': ['ciudad maderas'], 'Real Solare': ['real solare'],
+      'Zen Life': ['zen life'], 'Rincones del Marqués': ['rincones del marques'], 'Ciudad Marqués': ['ciudad marques'],
+      'Sendas Residencial': ['sendas residencial'],
+    },
+    secundarias: { 'Cúspide Residencial': ['cuspide residencial'] },
+  },
+  {
+    clave: 'corregidora', nombre: 'Corregidora (El Pueblito)', corto: 'Corregidora',
+    macro: /\bcorregidora\b/,
+    colonias: {
+      'El Pueblito': ['pueblito'], 'Corregidora': ['corregidora'], 'Vista Real': ['vista real'],
+      'El Condado': ['el condado'], 'Cañadas del Arroyo': ['canadas del arroyo'], 'Cañadas del Lago': ['canadas del lago'],
+      'Punta Esmeralda': ['punta esmeralda'], 'Los Olvera': ['los olvera'], 'Puerta Real': ['puerta real'],
+      'Tejeda': ['tejeda'], 'Colinas del Santuario': ['colinas del santuario'],
+    },
+  },
+  {
+    clave: 'centro', nombre: 'el Centro de Querétaro', corto: 'Centro',
+    macro: /\bcentro historico\b|\bel centro\b(?! sur)|\bcentro de (la ciudad|queretaro)\b/,
+    // La colonia Centro viene como 'Centro, Delegación Centro Histórico…'; la
+    // pura delegación (sin 'Centro,' antes) sale en fichas de Jurica y no cuenta.
+    colonias: {
+      'Centro': ['centro, delegacion centro historico', 'centro,  delegacion centro historico', 'centro historico, delegacion', 'centro historico,  delegacion', 'centro, quer', 'centro,  quer'],
+    },
+    secundarias: { 'Carretas': ['carretas'] },
+  },
+]
+
+export const normal = (s: string) =>
+  (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+export type ZonaBuscada = {
+  principales: string[]   // textos a buscar primero
+  secundarios: string[]   // si con las principales hay pocas
+  etiqueta: string        // para el prompt: "zona norte (Juriquilla, Jurica, Sonterra)"
+  reconocida: boolean     // false = no se entendió: búsqueda libre con lo que dijo
+}
+
+// "ZONA NORTE (SONTERRA, JURIQUILLA)" → toda la zona norte.
+// "Juriquilla" → Juriquilla primero, y el resto de la zona norte de respaldo.
+// "El Pueblito y el Mirador" → las dos colonias, y sus zonas de respaldo.
+export function resolverZona(texto: string): ZonaBuscada {
+  const t = normal(texto).replace(/\bzona zona\b/g, 'zona')
+  // "centro sur" / "capital sur" no son "la zona sur" completa por sí solas.
+  const sinCompuestos = t.replace(/\b(centro|capital|paseos del|ciudad maderas|claustros? del) sur\b/g, ' ')
+  const principales = new Set<string>(), secundarios = new Set<string>()
+  const nombres: string[] = []
+  // Una colonia que es principal de alguna zona (Zibatá → Refugio) no "jala"
+  // la zona donde solo es de respaldo (Zibatá también va de respaldo en norte).
+  const esPrincipal = new Set(ZONAS.flatMap(z => Object.values(z.colonias).flat()))
+  const dice = (ks: string[]) => ks.some(k => t.includes(normal(k)))
+  for (const z of ZONAS) {
+    const todas = { ...z.colonias, ...(z.secundarias ?? {}) }
+    const dichas = [
+      ...Object.entries(z.colonias).filter(([n, ks]) => dice([...ks, ...(z.alias?.[n] ?? [])])),
+      ...Object.entries(z.secundarias ?? {}).filter(([, ks]) => dice(ks) && !ks.some(k => esPrincipal.has(k))),
+    ]
+    const zonaCompleta = !!z.macro && z.macro.test(sinCompuestos)
+    if (zonaCompleta) {
+      // Las que nombró van primero ("zona norte, de preferencia Jurica").
+      for (const [, ks] of dichas) ks.forEach(k => principales.add(k))
+      Object.values(z.colonias).flat().forEach(k => principales.add(k))
+      Object.values(z.secundarias ?? {}).flat().forEach(k => secundarios.add(k))
+      nombres.push(z.nombre)
+    } else if (dichas.length) {
+      for (const [, ks] of dichas) ks.forEach(k => principales.add(k))
+      // El resto de su zona, de respaldo.
+      Object.values(todas).flat().forEach(k => { if (!principales.has(k)) secundarios.add(k) })
+      nombres.push(dichas.map(([n]) => n).join(', '))
+    }
+  }
+  if (principales.size) {
+    return { principales: [...principales], secundarios: [...secundarios].filter(k => !principales.has(k)), etiqueta: [...new Set(nombres)].join(' y '), reconocida: true }
+  }
+  // No es ninguna zona conocida: se busca lo que dijo, sin palabras genéricas
+  // ("zona", "sur", "norte", "queretaro"…), que antes traían cualquier cosa.
+  const GENERICAS = new Set(['zona', 'zonas', 'norte', 'sur', 'oriente', 'poniente', 'este', 'oeste', 'centro', 'queretaro', 'ciudad', 'cerca', 'colonia', 'alrededor', 'rumbo', 'parte', 'donde', 'cualquier', 'cualquiera', 'mexico'])
+  const libres = [...new Set(t.split(/[(),/]|\s+y\s+|\s+o\s+|\s+/).map(s => s.trim()).filter(s => s.length >= 5 && !GENERICAS.has(s)))]
+  return { principales: libres.slice(0, 6), secundarios: [], etiqueta: texto.trim(), reconocida: false }
+}
+
+// Colonia y zona de una ficha, a partir de su dirección y título:
+// "Juriquilla (zona norte)". null si no es de ninguna zona conocida.
+// Gana la colonia principal de una zona sobre la de respaldo, y la más larga
+// ("centro sur" antes que "centro").
+export function ubicar(direccion: string | null | undefined, titulo?: string | null): string | null {
+  const t = ' ' + normal(`${direccion ?? ''} · ${titulo ?? ''}`)
+  // La dirección manda sobre el título ("Casa en Juriquilla" con dirección en Jurica).
+  const d = ' ' + normal(direccion ?? '')
+  for (const fuente of [d, t]) {
+    let mejor: { n: string; z: Zona; largo: number; principal: boolean } | null = null
+    for (const z of ZONAS) {
+      for (const [principal, grupo] of [[true, z.colonias], [false, z.secundarias ?? {}]] as const) {
+        for (const [n, ks] of Object.entries(grupo)) {
+          for (const k of ks) {
+            if (!fuente.includes(k)) continue
+            const largo = k.length + (principal ? 100 : 0)
+            if (!mejor || largo > mejor.largo) mejor = { n, z, largo, principal }
+          }
+        }
+      }
+    }
+    if (mejor) return mejor.n === mejor.z.corto || mejor.z.clave === 'altozano' ? mejor.n : `${mejor.n} (${mejor.z.corto})`
+  }
+  return null
+}

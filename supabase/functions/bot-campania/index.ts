@@ -24,6 +24,7 @@ import { siguienteDePool } from '../_shared/pool.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
+import { resolverZona, ubicar } from './zonas.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -45,7 +46,7 @@ type Perfil = {
   tipo?: string | null          // casa, departamento, terreno…
   cuando?: string | null        // para cuándo lo necesita
 }
-type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null; extras?: string | null }
+type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null; extras?: string | null; ubicacion?: string | null }
 
 const tel10 = (t: string) => (t ?? '').replace(/\D/g, '').slice(-10)
 const dinero = (n: number) =>
@@ -157,7 +158,12 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
 
 const esQro = (estadoMx: string | null | undefined) => !estadoMx || /quer[eé]taro/i.test(estadoMx)
 // deno-lint-ignore no-explicit-any
-const zonaCon = (e: any) => [e.zona, e.estado_mx].filter(Boolean).join(', ') || null
+// Ubicación que ve el bot: la dirección de la ficha (colonia y municipio), no
+// solo "queretaro, Querétaro"; así contesta "¿dónde está?" sin inventar.
+const zonaCon = (e: any) => {
+  const dir = String(e.direccion ?? '').replace(/\s*,\s*/g, ', ').replace(/,?\s*(m[eé]xico|\d{5})\b/gi, '').replace(/(,\s*)+$/, '').replace(/\s+/g, ' ').trim().slice(0, 100)
+  return (dir ? `${dir}${e.estado_mx && !dir.toLowerCase().includes(String(e.estado_mx).toLowerCase().slice(0, 5)) ? `, ${e.estado_mx}` : ''}` : [e.zona, e.estado_mx].filter(Boolean).join(', ')) || null
+}
 
 // Zonas "grandes" → colonias reales. Una palabra general ("Querétaro", "norte",
 // "sur") encontraba casas de cualquier lado: "Querétaro" sale en casi todos los
@@ -168,6 +174,11 @@ const ZONAS: Record<string, string[]> = {
 }
 const GENERICAS = /^(quer[eé]taro|qro|la ciudad|ciudad|centro de la ciudad|cualquier(a)?( zona)?|donde sea|m[eé]xico)$/i
 function terminosZona(zona: string): string[] {
+  // Primero el mapa de zonas (zonas.ts): entiende "en el norte de la ciudad",
+  // "al norte", "por el sur", "zona oriente", "alrededor de Zibatá", "cerca
+  // del Mirador"… que aquí abajo se buscaban como frase y no encontraban nada.
+  const z = resolverZona(zona)
+  if (z.reconocida) return [...z.principales, ...z.secundarios].slice(0, 12)
   const out: string[] = []
   const partes = [zona, ...zona.split(/[(),/]|\s+y\s+|\s+o\s+/i)]
   for (let t of partes) {
@@ -239,7 +250,7 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
     return {
       codigo: f.codigo, titulo: f.titulo, precio: Number(f.precio),
       foto: f.foto_path ? `${base}/${f.foto_path}` : null,
-      recamaras: e.recamaras ?? null, banos: e.banos ?? null, m2: e.m2 ?? null, zona: zonaCon(e),
+      recamaras: e.recamaras ?? null, banos: e.banos ?? null, m2: e.m2 ?? null, zona: zonaCon(e), ubicacion: ubicar(e.direccion, e.titulo),
       extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null,
     }
   })
@@ -252,13 +263,13 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
 // WhatsApp no acepta; por eso el bot no la usa para mandar).
 async function datosDe(db: any, codigos: string[], conFoto = false): Promise<Prop[]> {
   if (!codigos.length) return []
-  const { data } = await db.from('propiedades').select('id, codigo, titulo, precio, recamaras, banos, m2, zona, estado_mx, caracteristicas_texto, descripcion_corta').in('codigo', codigos)
+  const { data } = await db.from('propiedades').select('id, codigo, titulo, precio, recamaras, banos, m2, zona, direccion, estado_mx, caracteristicas_texto, descripcion_corta').in('codigo', codigos)
   const fotos: Record<string, string> = {}
   if (conFoto && data?.length) {
     const { data: im } = await db.from('propiedad_imagenes').select('propiedad_id, url, thumb_url, orden').in('propiedad_id', data.map((e: any) => e.id)).order('orden')
     for (const x of (im ?? []) as any[]) fotos[x.propiedad_id] ??= x.thumb_url || x.url
   }
-  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: fotos[e.id] ?? null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: zonaCon(e), extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
+  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: fotos[e.id] ?? null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: zonaCon(e), ubicacion: ubicar(e.direccion, e.titulo), extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
 }
 
 // "¿cuál_es_tu_presupuesto_para_tu_nuevo_hogar?" → "¿Cuál es tu presupuesto para tu nuevo hogar?"
@@ -363,7 +374,7 @@ function promptRespuesta(ctx: { anuncio?: string | null; enviadas?: Set<string>;
     .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ') || 'nada todavía'
   const env = ctx.enviadas ?? new Set<string>()
   const inventario = props.length
-    ? props.map(p => `- ${p.codigo}${env.has(p.codigo) ? ' [YA SE LE MANDÓ]' : ''}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} ${p.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}${p.extras ? `\n    Características: ${p.extras}` : ''}`).join('\n')
+    ? props.map(p => `- ${p.codigo}${env.has(p.codigo) ? ' [YA SE LE MANDÓ]' : ''}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} ${p.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}${p.ubicacion || p.zona ? `\n    Ubicación: ${[p.ubicacion, p.zona].filter(Boolean).join(' · ')}` : ''}${p.extras ? `\n    Características: ${p.extras}` : ''}`).join('\n')
     : '(todavía no hay búsqueda: falta operación y zona, o no hay nada que coincida)'
   return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. La visita la hace ${asesor}.
 
@@ -1106,7 +1117,7 @@ serve(async (req) => {
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
         for (const pr of mostrar) {
           if (!pr.foto) continue
-          const pie = `${pr.codigo} · ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`
+          const pie = `${pr.codigo} · ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.ubicacion ? `\n📍 ${pr.ubicacion}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`
           const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto, linea: lineaR })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })

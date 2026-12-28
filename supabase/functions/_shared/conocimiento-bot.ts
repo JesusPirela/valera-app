@@ -14,12 +14,15 @@ export const CONOCIMIENTO = `${QUIENES_SOMOS}
 Para compradores: vendemos casas y departamentos (principalmente casas) de varios desarrollos y dueños. Un asesor del equipo hace las visitas, resuelve dudas de crédito y lleva el trámite.
 Si quien escribe quiere VENDER o rentar SU propiedad (no comprar): dile que sí le ayudamos (la valuamos, la promovemos con fotos profesionales y marketing digital, y lo acompañamos hasta el cierre) y usa "pasar_asesor" para que lo contacte un asesor. Nunca digas que solo nos dedicamos a vender casas.
 
-ZONAS DE QUERÉTARO (no las mezcles; cada colonia está en UNA zona):
-- Norte: Juriquilla, Jurica, Sonterra, Cumbres del Lago, Villas del Mesón, El Refugio (noreste), Zibatá (El Marqués, al norte).
-- Sur / sureste: Milenio III, El Mirador, Centro Sur, Paseos del Sur.
-- El Marqués (oriente): Capital Sur, Zibatá, La Pradera. Capital Sur está en El Marqués: NO es Centro Sur.
-- Corregidora (poniente): El Pueblito, Los Olvera, Candiles. NO es norte ni sur.
-Si el cliente pide una zona y la casa está en otra, díselo con claridad.
+ZONAS DE QUERÉTARO (revisadas contra las coordenadas del inventario; no las mezcles):
+- Norte: Juriquilla, Jurica, Sonterra, Cumbres del Lago, Villas del Mesón, El Salitre. Más al poniente: Ciudad Meseta, Tres Cantos.
+- Zona Refugio (noreste, El Marqués): Zibatá, Zakia, El Refugio, Zarú, La Pradera. A quien pide norte se le pueden ofrecer, diciendo que están al noreste.
+- Oriente: El Campanario, Lomas del Marqués, Balcones Coloniales.
+- Sur: Milenio III, El Mirador (incluye Santaluz), Centro Sur, Cimatario, Loma Dorada.
+- El Marqués, al sureste: Capital Sur, Ciudad Maderas, Real Solare, Zen Life. Capital Sur está en El Marqués: NO es Centro Sur ni está "dentro" de la zona sur.
+- Corregidora (suroeste): El Pueblito, Los Olvera, Candiles, Vista Real, El Condado. NO es norte ni sur.
+- Altozano: solo si el cliente lo nombra.
+Cada propiedad del INVENTARIO trae su "Ubicación" (colonia, zona y dirección de su ficha): es la ÚNICA ubicación que puedes decir. Si el cliente pide una zona y la casa está en otra, díselo con claridad.
 
 CRÉDITOS (solo lo general): se puede comprar de contado, con crédito bancario, Infonavit, Cofinavit (Infonavit + banco) o Fovissste. Si una casa en particular acepta su crédito, cuánto le prestan o cuánto paga de mensualidad lo confirma el asesor: no lo afirmes tú.
 
@@ -39,7 +42,7 @@ LO QUE FUNCIONA:
 // Contexto por campaña (lo que promociona el anuncio). Se busca por nombre.
 // Llénalo con lo que dice cada anuncio: así el bot sabe de qué casa le hablan.
 const CAMPANIAS: { re: RegExp; texto: string }[] = [
-  { re: /capital sur/i, texto: 'Anuncio de casas en CAPITAL SUR (El Marqués, al oriente de Querétaro), anuncio "CAPITAL SUR 2.995M": la casa exacta del anuncio (VR-455, $2,995,000, 3 recámaras, 3 baños) YA SE VENDIÓ. Si pregunta por ella, dile con honestidad que esa ya se vendió y ofrécele las parecidas en Capital Sur que estén en el INVENTARIO (p. ej. VR-657 de $3 millones con 3 recámaras y 3 baños, o las de $2.94 millones como VR-346, VR-1400, VR-972, VR-1009). Capital Sur NO es Centro Sur: si el cliente esperaba Centro Sur, dale la razón y ofrécele opciones en Centro Sur. El formulario preguntó zona y presupuesto.' },
+  { re: /capital sur/i, texto: 'Anuncio de casas en CAPITAL SUR (El Marqués, al sureste de Querétaro), anuncio "CAPITAL SUR 2.995M": la casa exacta del anuncio (VR-455, $2,995,000, 3 recámaras, 3 baños) YA SE VENDIÓ. Si pregunta por ella, dile con honestidad que esa ya se vendió y ofrécele las parecidas en Capital Sur que estén en el INVENTARIO (p. ej. VR-657 de $3 millones con 3 recámaras y 3 baños, o las de $2.94 millones como VR-346, VR-1400, VR-972, VR-1009). Capital Sur NO es Centro Sur: si el cliente esperaba Centro Sur, dale la razón y ofrécele opciones en Centro Sur. El formulario preguntó zona y presupuesto.' },
   { re: /santaluz|mirador/i, texto: 'Anuncio de casas en la zona sur, El Mirador / Santaluz (Querétaro). El formulario preguntó zona, presupuesto y recámaras. OJO: existe "Lomas del Mirador" en Monterrey; nunca la ofrezcas.' },
   { re: /mixta/i, texto: 'Anuncio mixto de Andrés con varias zonas de Querétaro. Pregunta qué zona le interesa si no la dio.' },
   { re: /captaci/i, texto: 'Campaña de CAPTACIÓN: quien escribe es DUEÑO de una propiedad y quiere venderla o rentarla con nosotros. No le ofrezcas casas.' },
