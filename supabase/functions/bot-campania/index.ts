@@ -563,6 +563,30 @@ serve(async (req) => {
 
     // ── Lista de chats del bot que le tocan a quien pregunta ──
     // Staff: todos. Los demás: los que se les asignaron o los de SUS campañas.
+    // ── ¿El bot ya contacta a estos teléfonos? (por número: los últimos 10
+    // dígitos; +524421234567 = 4421234567). Sirve aunque el nombre sea otro o la
+    // plática sea de otro asesor.
+    if (Array.isArray(body.bot_por_telefono)) {
+      const tels = [...new Set(body.bot_por_telefono.map((t: unknown) => tel10(String(t ?? ''))).filter((t: string) => t.length === 10))].slice(0, 600) as string[]
+      const res: Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }> = {}
+      for (let i = 0; i < tels.length; i += 40) {
+        const trozo = tels.slice(i, i + 40)
+        const { data } = await db.from('bot_conversaciones').select('id, telefono, estado, bot_pausado, asignado_a, mensajes, updated_at')
+          .eq('simulacion', false).or(trozo.map(t => `telefono.ilike.%${t}`).join(',')).order('updated_at', { ascending: false })
+        // deno-lint-ignore no-explicit-any
+        for (const v of (data ?? []) as any[]) {
+          const t = tel10(String(v.telefono ?? ''))
+          if (!trozo.includes(t) || res[t] || !(v.mensajes?.length > 0)) continue
+          res[t] = { id: v.id, estado: v.estado, pausado: !!v.bot_pausado, asesor: v.asignado_a ?? null }
+        }
+      }
+      const ids = [...new Set(Object.values(res).map(x => x.asesor).filter(Boolean))] as string[]
+      const { data: ps } = ids.length ? await db.from('profiles').select('id, nombre').in('id', ids) : { data: [] }
+      const nom = new Map(((ps ?? []) as { id: string; nombre: string }[]).map(p => [p.id, String(p.nombre ?? '').replace(/^Asesor\s+/i, '')]))
+      for (const k of Object.keys(res)) res[k].asesor = res[k].asesor ? nom.get(res[k].asesor!) ?? null : null
+      return json({ bot: res })
+    }
+
     if (body.listar) {
       let q = db.from('bot_conversaciones')
         .select('id, nombre, telefono, estado, motivo_listo, cita, perfil, mensajes, updated_at, simulacion, bot_pausado, campania_id, asignado_a, cliente_id, campanias(nombre)')

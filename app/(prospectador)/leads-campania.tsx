@@ -208,14 +208,22 @@ export default function LeadsCampania() {
   // (antes había una regla de "24 h sin que marques que contestó"; ahora el
   // bot solo escribe cuando alguien lo pide aquí).
   const idsVisibles = useMemo(() => ordenados.map(l => l.id), [ordenados])
-  const { data: convsBot = {}, refetch: refetchBot } = useQuery<Record<string, { id: string; estado: string; pausado: boolean }>>({
+  // ¿El bot ya lo contacta? Se busca por TELÉFONO (últimos 10 dígitos:
+  // +524421234567 = 4421234567), aunque en la plática tenga otro nombre o sea
+  // de otro asesor. Queda por id del lead.
+  const { data: convsBot = {}, refetch: refetchBot } = useQuery<Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }>>({
     queryKey: ['bot-convs-leads', idsVisibles.join(',')],
     enabled: idsVisibles.length > 0,
+    staleTime: 60_000,
     queryFn: async () => {
-      const { data } = await supabase.from('bot_conversaciones').select('id, cliente_id, estado, simulacion, bot_pausado, mensajes')
-        .in('cliente_id', idsVisibles.slice(0, 300)).eq('simulacion', false)
-      const m: Record<string, { id: string; estado: string; pausado: boolean }> = {}
-      for (const v of (data ?? []) as any[]) if ((v.mensajes?.length ?? 0) > 0) m[v.cliente_id] = { id: v.id, estado: v.estado, pausado: !!v.bot_pausado }
+      const t10 = (t: string | null) => (t ?? '').replace(/\D/g, '').slice(-10)
+      const porId = new Map(leads.filter(l => idsVisibles.includes(l.id)).map(l => [l.id, t10(l.telefono)]))
+      const tels = [...new Set([...porId.values()].filter(t => t.length === 10))]
+      if (!tels.length) return {}
+      const { data } = await supabase.functions.invoke('bot-campania', { body: { bot_por_telefono: tels } })
+      const bot = (data?.bot ?? {}) as Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }>
+      const m: Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }> = {}
+      for (const [id, t] of porId) if (bot[t]) m[id] = bot[t]
       return m
     },
   })
@@ -240,11 +248,12 @@ export default function LeadsCampania() {
   const ChipBot = ({ id }: { id: string }) => {
     const b = convsBot[id]
     if (!b) return null
-    const txt = b.pausado ? '✋ Atiende persona' : ({ pendiente: '🤖 Bot: escribiéndole', conversando: '🤖 Bot: platicando', listo: '🤖 Bot: listo', asignado: '🤖 Bot: te lo pasó', no_interesa: '🤖 Bot: no le interesa', sin_respuesta: '🤖 Bot: no contestó' } as Record<string, string>)[b.estado] ?? '🤖 Con el bot'
+    const etapa = b.pausado ? 'lo atiende una persona' : ({ pendiente: 'escribiéndole', conversando: 'platicando', listo: 'ya perfilado', asignado: `ya lo pasó${b.asesor ? ` a ${b.asesor.split(' ')[0]}` : ''}`, no_interesa: 'no le interesa', sin_respuesta: 'no contestó' } as Record<string, string>)[b.estado] ?? 'en plática'
+    const txt = `🤖 Este cliente ya lo está contactando el bot · ${etapa}`
     return (
       <TouchableOpacity onPress={() => router.push(`/(prospectador)/platica-bot?conv=${b.id}` as any)} hitSlop={6}
-        style={{ backgroundColor: '#7c3aed', borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' }}>
-        <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }} numberOfLines={1}>{txt}</Text>
+        style={{ backgroundColor: '#7c3aed', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, alignSelf: 'flex-start', maxWidth: '100%' }}>
+        <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '800' }} numberOfLines={2}>{txt} ›</Text>
       </TouchableOpacity>
     )
   }
