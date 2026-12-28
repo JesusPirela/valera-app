@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { siguienteDePool } from '../_shared/pool.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -102,7 +103,7 @@ serve(async (req) => {
       if (camp.bot_pool_id && nuevos.length) {
         const convs: string[] = []
         for (const n of nuevos) {
-          const { data: asesor } = await db.rpc('bot_siguiente_de_pool', { p_pool: camp.bot_pool_id })
+          const asesor = await siguienteDePool(db, camp.bot_pool_id)
           if (!asesor) { console.warn('[sync-leads] pool sin asesores', camp.nombre); break }
           const ahora = new Date().toISOString()
           const nombre = (n.nombre || '').trim() || 'Lead Facebook'

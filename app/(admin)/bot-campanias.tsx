@@ -86,10 +86,14 @@ export default function BotCampanias() {
   const [picker, setPicker] = useState<null | 'asignar' | 'auto'>(null)
   const [pools, setPools] = useState<Pool[]>([])
   // Editar quién está en una pool (sacar a alguien temporalmente y regresarlo).
-  const [editPool, setEditPool] = useState<{ pool: Pool; miembros: Set<string> } | null>(null)
+  // Peso = cuántas veces aparece en la pool (×2 recibe el doble que ×1).
+  const [editPool, setEditPool] = useState<{ pool: Pool; peso: Record<string, number> } | null>(null)
+  const pesosDe = (p: Pool) => p.miembros.reduce((m, id) => ({ ...m, [id]: (m[id] ?? 0) + 1 }), {} as Record<string, number>)
+  const totalPool = (e: { peso: Record<string, number> } | null) => Object.values(e?.peso ?? {}).filter(v => v > 0).length
   async function guardarPool() {
     if (!editPool) return
-    const { error } = await supabase.from('bot_pools').update({ miembros: [...editPool.miembros] }).eq('id', editPool.pool.id)
+    const miembros = Object.entries(editPool.peso).flatMap(([id, n]) => Array(Math.max(0, n)).fill(id))
+    const { error } = await supabase.from('bot_pools').update({ miembros }).eq('id', editPool.pool.id)
     if (error) return avisar('No se pudo guardar', error.message)
     setEditPool(null); cargar()
   }
@@ -216,7 +220,9 @@ export default function BotCampanias() {
                     </View>
                   ))}
                   <View style={{ flex: 1 }} />
-                  <Text style={[s.sub, { color: x.modo_bot ? TEAL : c.textMute, fontWeight: '700' }]}>{x.modo_bot ? '🤖 Bot automático' : 'Bot manual'} ›</Text>
+                  <Text style={[s.sub, { color: x.bot_pool_id || x.bot_asesor_auto ? MORADO : c.textMute, fontWeight: '700' }]} numberOfLines={1}>
+                    {x.bot_pool_id ? `👥 ${poolDe[x.bot_pool_id]?.nombre ?? 'Pool'}` : x.bot_asesor_auto ? `👤 ${nombreDe[x.bot_asesor_auto] ?? 'Asesor'}` : 'Asigno a mano'} ›
+                  </Text>
                 </View>
               </TouchableOpacity>
             )
@@ -266,15 +272,15 @@ export default function BotCampanias() {
     const { error } = await supabase.from('campanias').update({ bot_pool_id: pool.id, bot_asesor_auto: null }).eq('id', camp.id)
     if (error) return avisar('No se pudo', error.message)
     // Los que ya estaban listos se reparten igual, uno por uno.
-    for (const l of listos) {
-      const { data: sig } = await supabase.rpc('bot_siguiente_de_pool', { p_pool: pool.id })
-      if (sig) await supabase.functions.invoke('bot-campania', { body: { asignar: { asesor: sig, ids: [l.id] } } })
-    }
+    if (listos.length) await supabase.functions.invoke('bot-campania', { body: { asignar_pool: { pool: pool.id, ids: listos.map(l => l.id) } } })
     if (listos.length) avisar('✅ Pool asignada', `${listos.length} lead${listos.length === 1 ? '' : 's'} listo${listos.length === 1 ? '' : 's'} se repartieron entre ${pool.nombre}.`)
     cargar()
   }
   const poolDe = useMemo(() => Object.fromEntries(pools.map(p => [p.id, p])), [pools])
-  const miembrosTxt = (p: Pool) => p.miembros.map(m => (nombreDe[m] ?? '').replace(/^Asesor\s+/i, '').split(' ')[0]).filter(Boolean).join(', ')
+  const miembrosTxt = (p: Pool) => Object.entries(pesosDe(p)).map(([m, n]) => {
+    const nom = (nombreDe[m] ?? '').replace(/^Asesor\s+/i, '').split(' ')[0]
+    return nom ? `${nom}${n > 1 ? ` ×${n}` : ''}` : ''
+  }).filter(Boolean).join(', ')
   async function mandarAlBot(ids: string[]) {
     if (!ids.length) return
     const ok = await confirmar('Mandar al bot', `El bot le va a escribir por WhatsApp a ${ids.length} lead${ids.length === 1 ? '' : 's'} (primer mensaje con la plantilla). ¿Seguro?`, 'Sí, mandar')
@@ -555,17 +561,26 @@ export default function BotCampanias() {
         <View style={s.fondo}>
           <View style={[s.modal, { backgroundColor: c.card }]}>
             <Text style={[s.modalTitulo, { color: c.text }]}>👥 {editPool?.pool.nombre}</Text>
-            <Text style={[s.sub, { color: c.textMute, marginBottom: 10 }]}>Marca quién recibe leads por turno. Quitar a alguien no le quita los clientes que ya tiene.</Text>
+            <Text style={[s.sub, { color: c.textMute, marginBottom: 10 }]}>Marca quién recibe leads por turno y cuánto: ×2 recibe el doble que ×1. Quitar a alguien no le quita los clientes que ya tiene.</Text>
             <ScrollView style={{ maxHeight: 400 }} contentContainerStyle={{ gap: 6 }}>
-              {[...asesores].sort((a, b) => Number(!!editPool?.miembros.has(b.id)) - Number(!!editPool?.miembros.has(a.id)) || a.nombre.localeCompare(b.nombre)).map(a => {
-                const on = !!editPool?.miembros.has(a.id)
+              {[...asesores].sort((a, b) => (editPool?.peso[b.id] ?? 0) - (editPool?.peso[a.id] ?? 0) || a.nombre.localeCompare(b.nombre)).map(a => {
+                const n = editPool?.peso[a.id] ?? 0
+                const on = n > 0
+                const poner = (v: number) => setEditPool(e => e ? { ...e, peso: { ...e.peso, [a.id]: Math.max(0, Math.min(5, v)) } } : e)
                 return (
                   <TouchableOpacity key={a.id} style={[s.opcion, { backgroundColor: c.bg, borderWidth: 1.5, borderColor: on ? MORADO : 'transparent' }]}
-                    onPress={() => setEditPool(e => { if (!e) return e; const m = new Set(e.miembros); m.has(a.id) ? m.delete(a.id) : m.add(a.id); return { ...e, miembros: m } })}>
+                    onPress={() => poner(on ? 0 : 1)}>
                     <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: MORADO, backgroundColor: on ? MORADO : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
                       {on && <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13 }}>✓</Text>}
                     </View>
                     <Text style={{ color: c.text, fontWeight: '700', flex: 1 }}>{a.nombre}</Text>
+                    {on && (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <TouchableOpacity onPress={() => poner(n - 1)} hitSlop={6} style={[s.pastilla, { backgroundColor: c.card, paddingHorizontal: 10 }]}><Text style={{ color: c.text, fontWeight: '900' }}>−</Text></TouchableOpacity>
+                        <Text style={{ color: MORADO, fontWeight: '900', minWidth: 26, textAlign: 'center' }}>×{n}</Text>
+                        <TouchableOpacity onPress={() => poner(n + 1)} hitSlop={6} style={[s.pastilla, { backgroundColor: c.card, paddingHorizontal: 10 }]}><Text style={{ color: c.text, fontWeight: '900' }}>+</Text></TouchableOpacity>
+                      </View>
+                    )}
                   </TouchableOpacity>
                 )
               })}
@@ -574,8 +589,8 @@ export default function BotCampanias() {
               <TouchableOpacity onPress={() => setEditPool(null)} style={[s.pastilla, { backgroundColor: c.bg }]}>
                 <Text style={{ color: c.textMute, fontWeight: '800' }}>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={guardarPool} disabled={!editPool?.miembros.size} style={[s.pastilla, { backgroundColor: MORADO, opacity: editPool?.miembros.size ? 1 : 0.5 }]}>
-                <Text style={{ color: '#fff', fontWeight: '800' }}>Guardar ({editPool?.miembros.size ?? 0})</Text>
+              <TouchableOpacity onPress={guardarPool} disabled={!totalPool(editPool)} style={[s.pastilla, { backgroundColor: MORADO, opacity: totalPool(editPool) ? 1 : 0.5 }]}>
+                <Text style={{ color: '#fff', fontWeight: '800' }}>Guardar ({totalPool(editPool)})</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -659,7 +674,7 @@ export default function BotCampanias() {
                     <Text style={{ color: c.text, fontWeight: '800' }}>{p.nombre}</Text>
                     <Text style={[s.sub, { color: c.textMute }]} numberOfLines={2}>Por turno: {miembrosTxt(p) || 'nadie'}</Text>
                   </View>
-                  <TouchableOpacity onPress={() => { setPicker(null); setEditPool({ pool: p, miembros: new Set(p.miembros) }) }} hitSlop={8}
+                  <TouchableOpacity onPress={() => { setPicker(null); setEditPool({ pool: p, peso: pesosDe(p) }) }} hitSlop={8}
                     style={[s.pastilla, { backgroundColor: c.card }]}>
                     <Text style={{ color: MORADO, fontWeight: '800', fontSize: 12 }}>✏️ Integrantes</Text>
                   </TouchableOpacity>

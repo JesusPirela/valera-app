@@ -20,6 +20,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
+import { siguienteDePool } from '../_shared/pool.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
 
@@ -584,6 +585,22 @@ serve(async (req) => {
       return json({ ok: true, texto: pc.texto, linea: lin })
     }
 
+    // ── Repartir leads listos en una pool (al elegir la pool en la pantalla) ──
+    if (body.asignar_pool && typeof body.asignar_pool.pool === 'string' && Array.isArray(body.asignar_pool.ids)) {
+      if (!staff) return json({ error: 'Solo admin o supervisor asignan.' }, 403)
+      let ok = 0; const errores: string[] = []
+      for (const id of body.asignar_pool.ids.map(String).slice(0, 100)) {
+        const asesor = await siguienteDePool(db, body.asignar_pool.pool)
+        if (!asesor) { errores.push('La pool no tiene asesores'); break }
+        const { error } = await db.rpc('bot_asignar', { p_conv: id, p_asesor: asesor })
+        if (error) { errores.push(error.message); continue }
+        ok++
+        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita').eq('id', id).maybeSingle()
+        if (cv) await avisarAsesorWA(db, asesor, cv)
+      }
+      return json({ ok, errores })
+    }
+
     // ── Asignar leads listos a un asesor (le llegan a su CRM + WhatsApp) ──
     if (body.asignar && typeof body.asignar.asesor === 'string' && Array.isArray(body.asignar.ids)) {
       if (!staff) return json({ error: 'Solo admin o supervisor asignan.' }, 403)
@@ -961,9 +978,7 @@ serve(async (req) => {
       else if (estado === 'listo' && (conv.campanias?.bot_asesor_auto || conv.campanias?.bot_pool_id)) {
         let destino: string | null = conv.campanias.bot_asesor_auto ?? null
         if (!destino && conv.campanias.bot_pool_id) {
-          const { data: sig, error: ePool } = await db.rpc('bot_siguiente_de_pool', { p_pool: conv.campanias.bot_pool_id })
-          if (ePool) console.warn('[bot-campania] pool', ePool.message)
-          destino = (sig as string | null) ?? null
+          destino = await siguienteDePool(db, conv.campanias.bot_pool_id)
         }
         if (destino) {
           const { error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: destino })
