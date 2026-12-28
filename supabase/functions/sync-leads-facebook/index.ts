@@ -257,8 +257,19 @@ serve(async (req) => {
       }
     }
 
+    // ── 4) Seguimiento del bot a leads que no contestaron (cada corrida) ──
+    let seguimientos: unknown = null
+    try {
+      const r = await fetch(`${url}/functions/v1/bot-campania`, {
+        method: 'POST', headers: { Authorization: `Bearer ${service}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seguimientos: true }),
+      })
+      seguimientos = await r.json().catch(() => null)
+    } catch (e) { seguimientos = { error: String((e as any)?.message ?? e) } }
+
     return new Response(JSON.stringify({
       ok: true,
+      seguimientos,
       push_inmediato: pushInmediato,
       nuevos: nuevosTotal,
       clientes: clientesCreados,

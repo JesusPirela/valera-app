@@ -312,6 +312,85 @@ async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?:
   } catch (e) { console.warn('[bot-campania] aviso asesor', e) }
 }
 
+// ── Seguimiento a leads que no contestaron ─────────────────────────────────
+// Cadencia (ver doc "Seguimiento a leads que no contestan"): primer mensaje al
+// llegar y luego, si nunca contesta, 5 seguimientos con plantilla aprobada:
+//   1) +5 h (si cae de noche, 9:30 am)   2) día 2, 5:30 pm
+//   3) día 4, 1 pm   4) día 6, 5:30 pm   5) día 8, 1 pm (el de despedida)
+// Nunca de 9 pm a 9:30 am. Dos días después del último, se marca "sin
+// respuesta" y se le avisa a su asesor para que le llame. Cuántos lleva se
+// cuenta en la misma plática (mensajes del bot con "seg").
+const SEG_PLANTILLAS = ['HX3b1e163ceb206baede6a941ba52b9470', 'HXe17cfd9752413cb6255c7b8807dcb7f2', 'HXe17cfd9752413cb6255c7b8807dcb7f2', 'HX3b1e163ceb206baede6a941ba52b9470', 'HX30c14fda87942ebe24d69ad3dbcbea79']
+const SEG_TEXTOS = [
+  (n: string, z: string) => `Hola ${n}, ¿pudiste ver nuestro mensaje? Sobre la información que pediste de casas en ${z}: te podemos mandar fotos y precios por aquí. ¿Te las compartimos?\n\n[Sí, mándalas] [Ahora no]`,
+  (n: string, z: string) => `Hola ${n}, seguimos con tu solicitud de casa en ${z}. Tenemos opciones dentro de tu presupuesto listas para mostrarte. ¿Te las mandamos?\n\n[Sí, mándalas] [Otra zona] [Ahora no]`,
+]
+const segTexto = (k: number, n: string, z: string) => k === 5
+  ? `Hola ${n}, no queremos llenarte de mensajes. ¿Dejamos tu búsqueda de casa en ${z} para más adelante o te ayudamos ahora?\n\n[Ayúdenme ahora] [Más adelante]`
+  : SEG_TEXTOS[k === 1 || k === 4 ? 0 : 1](n, z)
+const MX = 6 * 3600_000  // Querétaro: UTC-6 todo el año
+// Fecha/hora "de reloj" de Querétaro → instante real.
+const enMx = (base: number, diasMas: number, h: number, m: number) => {
+  const d = new Date(base - MX); d.setUTCDate(d.getUTCDate() + diasMas); d.setUTCHours(h, m, 0, 0)
+  return d.getTime() + MX
+}
+const minutoMx = (t: number) => { const d = new Date(t - MX); return d.getUTCHours() * 60 + d.getUTCMinutes() }
+function segToca(k: number, t0: number): number {
+  if (k === 1) {
+    const t = t0 + 5 * 3600_000, mm = minutoMx(t)
+    if (mm < 570) return enMx(t, 0, 9, 30)
+    if (mm >= 1260) return enMx(t, 1, 9, 30)
+    return t
+  }
+  return [0, 0, enMx(t0, 1, 17, 30), enMx(t0, 3, 13, 0), enMx(t0, 5, 17, 30), enMx(t0, 7, 13, 0)][k]
+}
+// deno-lint-ignore no-explicit-any
+async function correrSeguimientos(db: any) {
+  const ahora = Date.now(), mmAhora = minutoMx(ahora)
+  const res = { revisadas: 0, enviados: 0, sinRespuesta: 0, errores: [] as string[] }
+  if (mmAhora < 570 || mmAhora >= 1260) return { ...res, nota: 'fuera de horario (9:30 am a 9 pm)' }
+  const { data: convs } = await db.from('bot_conversaciones')
+    .select('id, nombre, telefono, perfil, mensajes, asignado_a, cliente_id, campanias(asignado_a)')
+    .eq('simulacion', false).in('estado', ['conversando', 'pendiente']).eq('bot_pausado', false)
+    .gte('created_at', new Date(ahora - 14 * 86400_000).toISOString()).limit(500)
+  for (const cv of (convs ?? []) as any[]) {
+    const ms = (cv.mensajes ?? []) as (Msg & { seg?: number })[]
+    if (!ms.length || ms[0].rol !== 'bot' || ms.some(m => m.rol !== 'bot')) continue   // ya contestó (o escribió él primero)
+    res.revisadas++
+    const t0 = Date.parse(ms[0].at ?? '')
+    if (!isFinite(t0)) continue
+    const n = ms.filter(m => m.seg).length
+    const ultimo = Date.parse(ms[ms.length - 1].at ?? '') || t0
+    if (n >= 5) {
+      if (ahora - ultimo > 2 * 86400_000) {
+        await db.from('bot_conversaciones').update({ estado: 'sin_respuesta', updated_at: new Date().toISOString() }).eq('id', cv.id)
+        const aQuien = cv.asignado_a ?? cv.campanias?.asignado_a ?? null
+        if (aQuien) await db.from('notificaciones').insert({
+          user_id: aQuien, tipo: 'lead_caliente', cliente_id: cv.cliente_id ?? null,
+          titulo: `📞 No contestó al WhatsApp · ${cv.nombre ?? 'Cliente'}`,
+          mensaje: `${cv.nombre ?? 'Un lead'} no contestó ninguno de los 6 mensajes del bot. Márcale por teléfono.`,
+          accion_url: cv.cliente_id ? `/(prospectador)/detalle-cliente?id=${cv.cliente_id}` : `/(prospectador)/platica-bot?conv=${cv.id}`, leida: false, push_enviado: false,
+        })
+        res.sinRespuesta++
+      }
+      continue
+    }
+    const k = n + 1
+    if (ahora < Math.max(segToca(k, t0), ultimo + 3 * 3600_000)) continue
+    const nombre = String(cv.perfil?.nombre || cv.nombre || '').trim().split(/\s+/)[0] || 'hola'
+    const zona = String(cv.perfil?.zona ?? '').replace(/\s*\(.*\)\s*$/, '').trim().slice(0, 60) || 'Querétaro'
+    const linea = lineaDePlatica(ms)
+    const env = await enviarWA(String(cv.telefono), { plantilla: SEG_PLANTILLAS[k - 1], variables: { '1': nombre, '2': zona }, linea })
+    if (!env.ok) { res.errores.push(`${cv.nombre}: ${env.error}`); continue }
+    await db.from('bot_conversaciones').update({
+      mensajes: [...ms, { rol: 'bot', texto: segTexto(k, nombre, zona), sid: env.sid, seg: k, at: new Date().toISOString(), desde: datosLinea(linea).from }],
+      updated_at: new Date().toISOString(),
+    }).eq('id', cv.id)
+    res.enviados++
+  }
+  return res
+}
+
 // Al pasar el cliente a su asesor, el bot le manda el contacto del asesor
 // (nombre y su WhatsApp) para que sepa con quién sigue. Se guarda en la plática.
 // deno-lint-ignore no-explicit-any
@@ -412,6 +491,12 @@ serve(async (req) => {
       const diasMes = new Date(y, m, 0).getDate()
       const diasVan = mes === iso(hoy).slice(0, 7) ? hoy.getDate() : diasMes
       return json({ mes, diasMes, diasVan, total: tot, porCampania: porCamp, porModelo, porDia })
+    }
+
+    // ── Seguimientos automáticos (los corre el sync cada 15 min) ──
+    if (body.seguimientos === true) {
+      if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
+      return json(await correrSeguimientos(db))
     }
 
     // ── Retomar con el bot: la plática vuelve al bot (sin asesor) y se le
