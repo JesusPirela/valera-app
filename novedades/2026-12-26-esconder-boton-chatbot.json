@@ -1,0 +1,9 @@
+{
+  "titulo": "Ya puedes esconder el botón del chatbot",
+  "resumen": "El botón flotante de los clientes del chatbot ahora tiene una ✕.",
+  "puntos": [
+    "Toca la ✕ del botón \"clientes del chatbot\" para esconderlo cuando te estorbe.",
+    "Vuelve a salir solo cuando te llega un cliente nuevo del chatbot.",
+    "Los avisos no se pierden: siguen en Avisos, en \"Requiere acción\"."
+  ]
+}

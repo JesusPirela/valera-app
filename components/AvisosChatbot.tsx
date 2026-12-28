@@ -12,7 +12,9 @@
 // Una sola ventana para todos los avisos pendientes (con pestañas si hay
 // varios), con la ficha del cliente y los botones Llamar / WhatsApp siempre
 // fijos abajo. Tocar cualquiera de los dos marca el aviso como atendido.
-// Cerrarla no lo atiende: queda un botón flotante con el contador.
+// Cerrarla no lo atiende: queda un botón flotante con el contador. Ese botón
+// se puede esconder con su ✕; vuelve a salir solo cuando llega un aviso nuevo
+// (los avisos siguen en Avisos y la ventana sigue saltando con cada uno nuevo).
 //
 // Salta sola al entrar, al volver a la app y en cuanto llega uno (Realtime).
 // Solo al asesor dueño, y a los admins cuando no hay dueño. Admin, supervisor
@@ -21,6 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Modal, View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, AppState, Linking, Alert,
 } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { supabase } from '../lib/supabase'
@@ -249,6 +252,23 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
   const sel = enVentana.find((a) => a.id === idSel) ?? enVentana[0] ?? null
   useEffect(() => { setVerPlatica(false) }, [sel?.id])
 
+  // Botón flotante escondido: los avisos que había al tocar la ✕. Se guarda
+  // en el dispositivo para que no regrese al abrir la app otra vez.
+  const [ocultos, setOcultos] = useState<Set<string>>(new Set())
+  const claveOcultos = yo ? `avisos-chatbot-flotante-oculto:${yo.id}` : null
+  useEffect(() => {
+    if (!claveOcultos) return
+    AsyncStorage.getItem(claveOcultos)
+      .then((raw) => { if (raw) setOcultos(new Set(JSON.parse(raw) as string[])) })
+      .catch(() => {})
+  }, [claveOcultos])
+  const hayNuevoSinOcultar = enVentana.some((a) => !ocultos.has(a.id))
+  const ocultarFlotante = () => {
+    const ids = enVentana.map((a) => a.id)
+    setOcultos(new Set(ids))
+    if (claveOcultos) AsyncStorage.setItem(claveOcultos, JSON.stringify(ids)).catch(() => {})
+  }
+
   useEffect(() => { if (abierto && !enVentana.length) setAbierto(false) }, [abierto, enVentana.length])
 
   const abrir = () => { setIdSel(mios[0]?.id ?? enVentana[0]?.id ?? null); setAbierto(true) }
@@ -339,16 +359,21 @@ export default function AvisosChatbot({ grupo, margenAbajo = 24 }: Props) {
 
   return (
     <>
-      {!abierto && (
-        <TouchableOpacity
-          style={[s.flotante, { bottom: margenAbajo }, !contador && s.flotanteEquipo]}
-          onPress={abrir}
-          activeOpacity={0.85}
-          accessibilityLabel={txtFlotante}
-        >
-          <Ionicons name="notifications" size={16} color="#fff" />
-          <Text style={s.flotanteTxt}>{txtFlotante}</Text>
-        </TouchableOpacity>
+      {!abierto && hayNuevoSinOcultar && (
+        <View style={[s.flotante, { bottom: margenAbajo }, !contador && s.flotanteEquipo]}>
+          <TouchableOpacity style={s.flotanteAbrir} onPress={abrir} activeOpacity={0.85} accessibilityLabel={txtFlotante}>
+            <Ionicons name="notifications" size={16} color="#fff" />
+            <Text style={s.flotanteTxt}>{txtFlotante}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={ocultarFlotante}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+            style={s.flotanteCerrar}
+            accessibilityLabel="Esconder este botón (vuelve con un aviso nuevo)"
+          >
+            <Ionicons name="close" size={16} color="#fff" />
+          </TouchableOpacity>
+        </View>
       )}
 
       <Modal visible={abierto && !!sel} transparent animationType="fade" onRequestClose={() => setAbierto(false)} statusBarTranslucent>
@@ -616,10 +641,12 @@ function Codigos({ c, codigos, onPress }: { c: C; codigos: string[] | null; onPr
 const s = StyleSheet.create({
   flotante: {
     position: 'absolute', left: 16, zIndex: 50, flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: '#c62828', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, maxWidth: '75%',
+    backgroundColor: '#c62828', paddingLeft: 14, paddingRight: 6, paddingVertical: 6, borderRadius: 22, maxWidth: '80%',
     shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 8,
   },
   flotanteEquipo: { backgroundColor: '#546e7a' },
+  flotanteAbrir: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4, flexShrink: 1 },
+  flotanteCerrar: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' },
   flotanteTxt: { color: '#fff', fontWeight: '700', fontSize: 13, flexShrink: 1 },
 
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', alignItems: 'center', padding: 14 },
