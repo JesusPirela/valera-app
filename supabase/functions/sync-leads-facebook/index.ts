@@ -122,7 +122,24 @@ serve(async (req) => {
             lead_id: n.id, campania_id: camp.id, nombre, telefono: n.telefono || '',
             cliente_id: cli.id, asignado_a: asesor, asignado_at: ahora, estado: 'pendiente',
           }, { onConflict: 'lead_id' }).select('id').single()
-          if (cv && n.telefono) convs.push(cv.id)
+          // ¿Ya platica con el bot por otro lado? (escribió al WhatsApp desde el
+          // anuncio y el formulario llegó después). Por teléfono, últimos 10
+          // dígitos. Si sí: no se le vuelve a escribir (le llegaban 2 mensajes).
+          const t10 = String(n.telefono || '').replace(/\D/g, '').slice(-10)
+          let otra: any = null
+          if (t10.length === 10) {
+            const { data: otras } = await db.from('bot_conversaciones').select('id, telefono, mensajes, asignado_a, cliente_id')
+              .eq('simulacion', false).ilike('telefono', `%${t10}`).neq('lead_id', n.id).limit(5)
+            otra = ((otras ?? []) as any[]).find(o => String(o.telefono ?? '').replace(/\D/g, '').slice(-10) === t10 && (o.mensajes?.length ?? 0) > 0) ?? null
+          }
+          if (cv && otra) {
+            // Una sola plática por persona: la que ya existe se queda con este
+            // asesor y su ficha; la nueva (vacía) se borra.
+            await db.from('bot_conversaciones').update({
+              asignado_a: otra.asignado_a ?? asesor, asignado_at: ahora, cliente_id: otra.cliente_id ?? cli.id,
+            }).eq('id', otra.id)
+            await db.from('bot_conversaciones').delete().eq('id', cv.id)
+          } else if (cv && n.telefono) convs.push(cv.id)
           await db.from('notificaciones').insert({
             user_id: asesor, tipo: 'nuevo_cliente', cliente_id: cli.id,
             titulo: '📢 Nuevo lead de campaña (el bot ya le escribe)',
