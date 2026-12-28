@@ -3,6 +3,7 @@ import { Image, Text, View, Platform, StyleSheet, TouchableOpacity, Alert } from
 import { Tabs, usePathname, router } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useQuery } from '@tanstack/react-query'
+import { useUsaBotCampanias } from '../../lib/usaBotCampanias'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Notifications from 'expo-notifications'
 import { supabase } from '../../lib/supabase'
@@ -319,7 +320,8 @@ export default function ProspectadorLayout() {
   // Asesor y roles de arriba (supervisor, gerente, admin): en la barra va
   // "Chats" (chats del bot de campañas) y Misiones pasa al Perfil. Los
   // prospectadores siguen con Misiones en la barra y sin Chats.
-  const asesorOArriba = ['asesor', 'supervisor', 'gerente', 'admin'].includes(rolEf ?? '')
+  // + quien tenga campañas a su nombre o esté en una pool (lib/usaBotCampanias).
+  const asesorOArriba = useUsaBotCampanias(rolEf)
   // Misma consulta que el CRM (comparten caché), para el globo de no leídos.
   const { data: chatsBot } = useQuery({
     queryKey: ['chats-bot-resumen'],
@@ -454,7 +456,7 @@ export default function ProspectadorLayout() {
           // Solo en la barra de los prospectadores (y ya con el rol cargado:
           // mientras carga NO se muestra, para no parpadear). Asesor y roles
           // de arriba la tienen en el Perfil; su lugar lo ocupa "Chats".
-          href: ['nuevo', 'prospectador', 'prospectador_plus'].includes(rolEf ?? '') ? undefined : null,
+          href: ['nuevo', 'prospectador', 'prospectador_plus'].includes(rolEf ?? '') && !asesorOArriba ? undefined : null,
         }}
       />
       <Tabs.Screen name="chats-bot"         options={{

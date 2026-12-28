@@ -246,6 +246,8 @@ ESTILO WHATSAPP:
 - No repitas saludos ni te presentes otra vez.
 
 REGLAS FIRMES:
+- NO INSISTAS. No repitas la misma pregunta (por ejemplo "¿qué día y a qué hora?") en mensajes seguidos. Si el cliente pone una duda, una queja o una objeción ("creí que estaba en otra zona", "está caro", "no me convence"), ese mensaje es SOLO para atenderla bien: dale la razón si la tiene, responde y ofrécele una alternativa (otra zona u otras opciones). No le pidas la visita en ese mensaje; vuelve a proponerla más adelante, cuando ya esté conforme.
+- Si el anuncio o el cliente mencionan una zona y la propiedad que le mandaste está en otra, reconócelo con claridad ("tienes razón, esa casa está en Capital Sur, no en Centro Sur") y ofrécele buscarle opciones en la zona que quiere.
 - Solo manejamos propiedades en QUERÉTARO. La ubicación de cada propiedad es la que dice su zona en el INVENTARIO: nunca digas que está en otro lugar ni la "acerques" a lo que busca el cliente. Si el cliente dice que una opción no es de la zona o del estado que quiere, discúlpate, dale la razón y pregúntale en qué zona de Querétaro la busca.
 - Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que ${asesor} se lo confirma.
 - Amenidades (alberca, jardín, seguridad, estacionamiento…): contesta SOLO si aparecen en "Características" de esa propiedad. Si no aparecen, no digas sí ni no: di que el asesor lo confirma en la visita.
@@ -307,6 +309,26 @@ async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?:
     const env = await enviarWA(tel, { ...av, linea })
     if (!env.ok) console.warn('[bot-campania] aviso asesor', env.error)
   } catch (e) { console.warn('[bot-campania] aviso asesor', e) }
+}
+
+// Al pasar el cliente a su asesor, el bot le manda el contacto del asesor
+// (nombre y su WhatsApp) para que sepa con quién sigue. Se guarda en la plática.
+// deno-lint-ignore no-explicit-any
+async function mandarContactoAsesor(db: any, convId: string, asesorId: string | null, telCliente: string, linea: Linea) {
+  try {
+    if (!asesorId || !telCliente) return
+    const { data: pf } = await db.from('profiles').select('nombre, telefono').eq('id', asesorId).maybeSingle()
+    const nombre = String(pf?.nombre ?? '').replace(/^Asesor\s+/i, '').trim()
+    const tel = String(pf?.telefono ?? '').replace(/\D/g, '').slice(-10)
+    if (!nombre || tel.length !== 10) return
+    const texto = `Te comparto el contacto de ${nombre}, tu asesor de Valera Real Estate 👇\n📱 wa.me/52${tel}\nTe va a escribir para darle seguimiento; también puedes escribirle directo cuando quieras.`
+    const env = await enviarWA(telCliente, { texto, linea })
+    if (!env.ok) { console.warn('[bot-campania] contacto asesor', env.error); return }
+    const { data: cv } = await db.from('bot_conversaciones').select('mensajes').eq('id', convId).maybeSingle()
+    await db.from('bot_conversaciones').update({
+      mensajes: [...((cv?.mensajes ?? []) as Msg[]), { rol: 'bot', texto, at: new Date().toISOString(), desde: datosLinea(linea).from }],
+    }).eq('id', convId)
+  } catch (e) { console.warn('[bot-campania] contacto asesor', e) }
 }
 
 serve(async (req) => {
@@ -777,6 +799,7 @@ serve(async (req) => {
         }
         await db.from('bot_conversaciones').update({ estado: 'asignado', asignado_at: new Date().toISOString() }).eq('id', conv.id)
         estado = 'asignado'; asignadoA = asesor
+        if (conv.simulacion === false) await mandarContactoAsesor(db, conv.id, conv.asignado_a, telefono, lineaR)
       }
       // Asesor automático de la campaña (o, si tiene pool, el que le toca por
       // turno): se le manda en cuanto está perfilado, con aviso por WhatsApp.
@@ -794,6 +817,7 @@ serve(async (req) => {
             const { data: pd } = await db.from('profiles').select('nombre').eq('id', destino).maybeSingle()
             estado = 'asignado'; asignadoA = pd?.nombre ? String(pd.nombre).replace(/^Asesor\s+/i, '') : asesor
             await avisarAsesorWA(db, destino, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, cita?.texto ?? conv.cita?.texto)
+            if (conv.simulacion === false) await mandarContactoAsesor(db, conv.id, destino, telefono, lineaR)
           }
         }
       }

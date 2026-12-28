@@ -26,6 +26,7 @@ import { AVATARES_PREMIUM, GIF_AVATAR } from '../../lib/avatares'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
 import { useCargaDatos } from '../../lib/CargaDatos'
 import { queryClient } from '../../lib/queryClient'
+import { useUsaBotCampanias } from '../../lib/usaBotCampanias'
 
 const COLORES_LIBRES = [
   '#1a6470', '#c9a84c', '#1e3a5f', '#7b1e3a',
@@ -151,7 +152,7 @@ export default function Perfil() {
   // asesor/gerente no tienen Universidad ni Misiones en la barra; se ofrecen en Perfil.
   const rolEf = vistaComo ?? role
   const esAsesorOGerente = rolEf === 'asesor' || rolEf === 'gerente'
-  const misionesEnPerfil = ['asesor', 'supervisor', 'gerente', 'admin'].includes(rolEf ?? '')
+  const misionesEnPerfil = useUsaBotCampanias(rolEf)
   // Una inmobiliaria aliada paga por la herramienta; no juega. Nada de niveles,
   // XP ni Valera Coins en SU personalización: lo que hay, lo tiene.
   const soyAliado = esAliado(rolEf)

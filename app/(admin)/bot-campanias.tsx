@@ -21,6 +21,7 @@ import { supabase } from '../../lib/supabase'
 import { useColors } from '../../lib/ThemeContext'
 import { abrirWhatsApp } from '../../lib/abrir-whatsapp'
 import { TarjetaConsumoIA } from '../../components/ConsumoIABot'
+import { ESTADOS } from '../(prospectador)/crm'
 
 const TEAL = '#1a6470'
 const VERDE = '#16a34a'
@@ -97,7 +98,32 @@ export default function BotCampanias() {
   }, [])
   // Admin y gerencia: "En CRM" los lleva al CRM.
   const veCrm = miRol === 'admin' || miRol === 'gerente'
-  const irAlCrm = () => router.push('/(prospectador)/crm')
+  // "Abrir el CRM": un CRM armado solo con los clientes de esta campaña que ya
+  // están con un asesor (los que el bot pasó y los que la pool repartió al llegar).
+  const [crmAbierto, setCrmAbierto] = useState(false)
+  const [crmFilas, setCrmFilas] = useState<{ conv: Conv; cli: { id: string; nombre: string; telefono: string | null; estado: string | null; responsable_id: string | null } | null }[]>([])
+  const [crmCargando, setCrmCargando] = useState(false)
+  async function irAlCrm() {
+    setCrmAbierto(true); setCrmCargando(true)
+    const conCliente = convs.filter(v => v.cliente_id)
+    const ids = conCliente.map(v => v.cliente_id!) as string[]
+    const cli: Record<string, any> = {}
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data } = await supabase.from('clientes').select('id, nombre, telefono, estado, responsable_id').in('id', ids.slice(i, i + 200))
+      for (const x of (data ?? []) as any[]) cli[x.id] = x
+    }
+    setCrmFilas(conCliente.map(v => ({ conv: v, cli: cli[v.cliente_id!] ?? null })))
+    setCrmCargando(false)
+  }
+  const crmPorAsesor = useMemo(() => {
+    const m = new Map<string, typeof crmFilas>()
+    for (const f of crmFilas) {
+      const a = f.cli?.responsable_id ?? f.conv.asignado_a ?? 'sin'
+      m.set(a, [...(m.get(a) ?? []), f])
+    }
+    return [...m.entries()].sort((a, b) => b[1].length - a[1].length)
+  }, [crmFilas])
+  const BOT_ETQ: Record<string, string> = { pendiente: '⏳ El bot va a escribirle', conversando: '💬 Platicando con el bot', listo: '✅ Perfilado', asignado: '✅ Perfilado / con cita', no_interesa: '✖ No le interesa', sin_respuesta: '… No contestó' }
 
   const cargar = useCallback(async () => {
     const [{ data: cs }, { data: ps }, { data: todos }, { data: lcs }, { data: pls }] = await Promise.all([
@@ -497,6 +523,60 @@ export default function BotCampanias() {
           )}
         </View>
       )}
+
+      {/* CRM de la campaña */}
+      <Modal visible={crmAbierto} animationType="slide" onRequestClose={() => setCrmAbierto(false)}>
+        <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: Platform.OS === 'ios' ? 50 : 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingBottom: 10, maxWidth: 1000, width: '100%', alignSelf: 'center' }}>
+            <TouchableOpacity onPress={() => setCrmAbierto(false)} style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: c.text, fontSize: 18 }}>←</Text>
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.text, fontWeight: '900', fontSize: 16 }} numberOfLines={1}>CRM · {camp?.nombre ?? ''}</Text>
+              <Text style={[s.sub, { color: c.textMute }]}>{crmFilas.length} cliente{crmFilas.length === 1 ? '' : 's'} con asesor · toca uno para abrir su ficha</Text>
+            </View>
+          </View>
+          {crmCargando ? <ActivityIndicator color={MORADO} size="large" style={{ marginTop: 40 }} /> : (
+            <ScrollView contentContainerStyle={{ padding: 14, gap: 16, maxWidth: 1000, width: '100%', alignSelf: 'center', paddingBottom: 40 }}>
+              {crmFilas.length === 0 && <Text style={{ color: c.textMute, textAlign: 'center', marginTop: 30 }}>Todavía no hay clientes de esta campaña con un asesor.</Text>}
+              {crmPorAsesor.map(([aid, filas]) => (
+                <View key={aid} style={{ gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Avatar n={nombreDe[aid] ?? '?'} color={MORADO} />
+                    <Text style={{ color: c.text, fontWeight: '900', fontSize: 14, flex: 1 }}>{nombreDe[aid] ?? 'Sin asesor'}</Text>
+                    <View style={{ backgroundColor: MORADO, borderRadius: 99, paddingHorizontal: 9, paddingVertical: 2 }}><Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>{filas.length}</Text></View>
+                  </View>
+                  {filas.map(({ conv: v, cli }) => {
+                    const etapa = cli?.estado ? (ESTADOS[cli.estado]?.label ?? cli.estado) : '—'
+                    const colorEtapa = (cli?.estado && (ESTADOS[cli.estado] as any)?.color) || TEAL
+                    const pf: any = v.perfil ?? {}
+                    const datos = [pf.operacion === 'renta' ? 'Renta' : pf.operacion ? 'Compra' : null, pf.zona, pf.presupuesto ? `$${Number(pf.presupuesto).toLocaleString('es-MX')}` : null, pf.pago].filter(Boolean).join(' · ')
+                    return (
+                      <TouchableOpacity key={v.id} activeOpacity={0.75} onPress={() => { setCrmAbierto(false); router.push(`/(prospectador)/detalle-cliente?id=${v.cliente_id}` as any) }}
+                        style={{ backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Text style={{ color: c.text, fontWeight: '800', fontSize: 14, flex: 1 }} numberOfLines={1}>{cli?.nombre ?? v.nombre ?? 'Cliente'}</Text>
+                          <View style={{ backgroundColor: colorEtapa + '22', borderRadius: 99, paddingHorizontal: 9, paddingVertical: 3 }}>
+                            <Text style={{ color: colorEtapa, fontWeight: '800', fontSize: 11 }} numberOfLines={1}>{etapa}</Text>
+                          </View>
+                        </View>
+                        <Text style={[s.sub, { color: c.textMute }]} numberOfLines={1}>{[cli?.telefono ?? v.telefono, BOT_ETQ[v.estado] ?? v.estado].filter(Boolean).join(' · ')}</Text>
+                        {!!datos && <Text style={[s.sub, { color: c.textSub }]} numberOfLines={2}>{datos}</Text>}
+                        {!!v.cita?.texto && <Text style={{ color: VERDE, fontWeight: '700', fontSize: 12 }}>📅 {v.cita.texto} (por confirmar)</Text>}
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                          <TouchableOpacity onPress={() => { setCrmAbierto(false); router.push(`/(prospectador)/platica-bot?conv=${v.id}` as any) }} style={[s.pastilla, { backgroundColor: c.bg }]}>
+                            <Text style={{ color: MORADO, fontWeight: '800', fontSize: 12 }}>💬 Ver plática</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </TouchableOpacity>
+                    )
+                  })}
+                </View>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      </Modal>
 
       {/* Elegir asesor */}
       <Modal visible={!!picker} transparent animationType="fade" onRequestClose={() => setPicker(null)}>

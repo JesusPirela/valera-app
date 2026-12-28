@@ -57,7 +57,7 @@ serve(async (req) => {
       if (notifs.length) await db.from('notificaciones').insert(notifs)
     }
     // Mapa meta_id → {id, asignado_a}
-    const { data: camps } = await db.from('campanias').select('id, meta_id, nombre, asignado_a, modo_bot')
+    const { data: camps } = await db.from('campanias').select('id, meta_id, nombre, asignado_a, modo_bot, bot_pool_id')
     const porMeta = new Map((camps ?? []).map((c: any) => [c.meta_id, c]))
 
     // ── 2) Leads: solo de campañas ACTIVE o ya asignadas ──────────
@@ -92,6 +92,53 @@ serve(async (req) => {
       const nuevos = insertados ?? []
       nuevosTotal += nuevos.length
       porCampania[porCampania.length - 1].nuevos = nuevos.length
+
+      // Campaña con POOL: cada lead nuevo se reparte YA, por turno, a un asesor
+      // de la pool. Le aparece en su CRM sin perfilar (por perfilar) y el bot
+      // le escribe en ese momento; el asesor ve la plática y entra si hace
+      // falta. Cuando el bot lo perfila o le agenda, se actualiza su ficha y
+      // le llega el aviso por WhatsApp. Al dueño de la campaña ya no le llega
+      // directo.
+      if (camp.bot_pool_id && nuevos.length) {
+        const convs: string[] = []
+        for (const n of nuevos) {
+          const { data: asesor } = await db.rpc('bot_siguiente_de_pool', { p_pool: camp.bot_pool_id })
+          if (!asesor) { console.warn('[sync-leads] pool sin asesores', camp.nombre); break }
+          const ahora = new Date().toISOString()
+          const nombre = (n.nombre || '').trim() || 'Lead Facebook'
+          const { data: cli } = await db.from('clientes').insert({
+            nombre, telefono: n.telefono || '', email: n.email || null,
+            fuente_lead: 'campana_fb', estado: 'por_perfilar', responsable_id: asesor,
+            es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora,
+            zona_busqueda: respuesta(n.extra, 'zona'),
+            presupuesto: respuesta(n.extra, 'presupuesto'),
+          }).select('id').single()
+          if (!cli) continue
+          clientesCreados++
+          await db.from('leads_campania').update({ cliente_id: cli.id, estado: 'en_crm', whatsapp_enviado: true }).eq('id', n.id)
+          // asignado_at desde ya: así la pool lleva bien el turno.
+          const { data: cv } = await db.from('bot_conversaciones').upsert({
+            lead_id: n.id, campania_id: camp.id, nombre, telefono: n.telefono || '',
+            cliente_id: cli.id, asignado_a: asesor, asignado_at: ahora, estado: 'pendiente',
+          }, { onConflict: 'lead_id' }).select('id').single()
+          if (cv && n.telefono) convs.push(cv.id)
+          await db.from('notificaciones').insert({
+            user_id: asesor, tipo: 'nuevo_cliente', cliente_id: cli.id,
+            titulo: '📢 Nuevo lead de campaña (el bot ya le escribe)',
+            mensaje: `${nombre} · ${n.telefono || ''} — ${camp.nombre}. Puedes ver cómo va la plática y entrar cuando quieras.`,
+            accion_url: `/(prospectador)/detalle-cliente?id=${cli.id}`,
+          })
+        }
+        // Primer mensaje del bot (plantilla aprobada), de 5 en 5.
+        const yo = `${url}/functions/v1/bot-campania`
+        for (let i = 0; i < convs.length; i += 5) {
+          await Promise.all(convs.slice(i, i + 5).map(id => fetch(yo, {
+            method: 'POST', headers: { Authorization: `Bearer ${service}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ conversacion_id: id, inicio: true, real: true }),
+          }).then(r => r.json()).then(j => { if (j?.error) console.warn('[sync-leads] bot', j.error) }).catch(e => console.warn('[sync-leads] bot', e))))
+        }
+        continue
+      }
 
       // Campaña en MODO BOT: los leads no van a ningún asesor todavía. Se
       // quedan con el bot (bot_conversaciones) hasta que estén perfilados o

@@ -232,6 +232,20 @@ export default function LeadsCampania() {
     },
   })
   const sinBot = useMemo(() => ordenados.filter(l => !convsBot[l.id]), [ordenados, convsBot])
+  // Elegir cuáles mandar al bot (casillas). Solo cuentan los que siguen sin bot.
+  const [elegidosBot, setElegidosBot] = useState<Set<string>>(new Set())
+  const elegidosVivos = useMemo(() => sinBot.filter(l => elegidosBot.has(l.id)).map(l => l.id), [sinBot, elegidosBot])
+  const toggleElegido = (id: string) => setElegidosBot(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const Casilla = ({ id }: { id: string }) => {
+    const on = elegidosBot.has(id)
+    return (
+      <TouchableOpacity onPress={() => toggleElegido(id)} hitSlop={8} activeOpacity={0.7}
+        style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: '#7c3aed', backgroundColor: on ? '#7c3aed' : 'transparent', alignItems: 'center', justifyContent: 'center' }}
+        accessibilityLabel={on ? 'Quitar de los elegidos para el bot' : 'Elegir para mandar al bot'}>
+        {on && <Ionicons name="checkmark" size={15} color="#fff" />}
+      </TouchableOpacity>
+    )
+  }
   const avisarBot = (t: string, m: string) => Platform.OS === 'web' ? window.alert(`${t}\n\n${m}`) : Alert.alert(t, m)
   async function contactarConBot(ids: string[], etiqueta: string) {
     const ok = Platform.OS === 'web'
@@ -245,7 +259,7 @@ export default function LeadsCampania() {
       if (error || data?.error) { errores.push(data?.error ?? error?.message); break }
       enviados += data.enviados ?? 0; ya += data.yaContactados ?? 0; errores.push(...(data.errores ?? []))
     }
-    setBotEnviando(null); refetchBot()
+    setBotEnviando(null); refetchBot(); setElegidosBot(new Set())
     avisarBot(enviados ? `🤖 El bot ya le escribió a ${enviados}` : 'No se mandó ninguno',
       [ya ? `${ya} ya tenían plática con el bot.` : '', errores.length ? `Errores: ${errores.slice(0, 3).join(' · ')}` : '',
        enviados ? 'Cuando contesten, el bot los perfila y les agenda; te avisamos y se actualiza su ficha.' : ''].filter(Boolean).join('\n'))
@@ -450,8 +464,10 @@ export default function LeadsCampania() {
       </TouchableOpacity>
     )
     return (
-      <View key={l.id} style={[styles.mCard, { backgroundColor: c.card, borderColor: c.border }]}>
-        <TouchableOpacity activeOpacity={0.7} onPress={() => irDetalle(l)} style={styles.mFila}>
+      <View key={l.id} style={[styles.mCard, { backgroundColor: c.card, borderColor: elegidosBot.has(l.id) ? '#7c3aed' : c.border }]}>
+        <View style={[styles.mFila, { gap: 10 }]}>
+        {tab === 'activos' && !bot && esAdmin && !soloLectura && <Casilla id={l.id} />}
+        <TouchableOpacity activeOpacity={0.7} onPress={() => irDetalle(l)} style={[styles.mFila, { flex: 1 }]}>
           <View style={[styles.mAvatar, { backgroundColor: sem.color + '26' }]}>
             <Text style={{ color: sem.color, fontWeight: '900', fontSize: 15 }}>
               {(l.nombre ?? '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('')}
@@ -464,6 +480,7 @@ export default function LeadsCampania() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.textMute} />
         </TouchableOpacity>
+        </View>
 
         {datos.length > 0 && (
           <View style={[styles.mFila, { gap: 6 }]}>
@@ -593,12 +610,23 @@ export default function LeadsCampania() {
             <Text style={[styles.enviarTxt, { color: '#7c3aed' }]}>🤖 Todos ya están con el bot</Text>
           </View>
         )}
-        {esAdmin && tab === 'activos' && sinBot.length > 0 && (
+        {esAdmin && !soloLectura && tab === 'activos' && elegidosVivos.length > 0 && (
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <TouchableOpacity style={[styles.botTodos, { flex: 1 }]} disabled={!!botEnviando}
+              onPress={() => contactarConBot(elegidosVivos, `${elegidosVivos.length} lead${elegidosVivos.length === 1 ? '' : 's'} elegido${elegidosVivos.length === 1 ? '' : 's'}`)}>
+              <Text style={styles.enviarTxt}>{botEnviando ? `🤖 Mandando… ${botEnviando}` : `🤖 Mandar al bot los elegidos (${elegidosVivos.length})`}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setElegidosBot(new Set())} style={[styles.botTodos, { backgroundColor: c.card, borderWidth: 1, borderColor: c.border }]}>
+              <Text style={[styles.enviarTxt, { color: c.textSub }]}>Quitar</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {esAdmin && tab === 'activos' && sinBot.length > 0 && elegidosVivos.length === 0 && (
           <TouchableOpacity style={styles.botTodos} disabled={!!botEnviando}
             onPress={() => contactarConBot(sinBot.map(l => l.id), `${sinBot.length} lead${sinBot.length === 1 ? '' : 's'}${busqueda ? ' (los de esta búsqueda)' : ''}`)}>
             {botEnviando
               ? <Text style={styles.enviarTxt}>🤖 Mandando… {botEnviando}</Text>
-              : <Text style={styles.enviarTxt}>{movil ? `🤖 Bot a todos (${sinBot.length})` : `🤖 Que el bot contacte a todos (${sinBot.length})`}</Text>}
+              : <Text style={styles.enviarTxt}>{movil ? `🤖 Bot a todos (${sinBot.length}) · o marca las casillas` : `🤖 Que el bot contacte a todos (${sinBot.length}) · o marca las casillas para elegir`}</Text>}
           </TouchableOpacity>
         )}
         {movil && leads.length > 0 && tab !== 'campanias' && (
@@ -760,10 +788,13 @@ export default function LeadsCampania() {
                     ) : !esAdmin ? (
                       <Text style={[styles.tdTxt, { color: c.textMute }]}>—</Text>
                     ) : (
-                      <TouchableOpacity style={[styles.enviarBtn, { backgroundColor: '#7c3aed', paddingHorizontal: 9 }]} disabled={!!botEnviando}
-                        onPress={() => contactarConBot([l.id], l.nombre)} activeOpacity={0.85}>
-                        <Text style={styles.enviarTxt} numberOfLines={1}>🤖 Contactar</Text>
-                      </TouchableOpacity>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        {!soloLectura && <Casilla id={l.id} />}
+                        <TouchableOpacity style={[styles.enviarBtn, { backgroundColor: '#7c3aed', paddingHorizontal: 7 }]} disabled={!!botEnviando}
+                          onPress={() => contactarConBot([l.id], l.nombre)} activeOpacity={0.85}>
+                          <Text style={styles.enviarTxt} numberOfLines={1}>🤖 Ya</Text>
+                        </TouchableOpacity>
+                      </View>
                     )}
                   </View>
                   <View style={[styles.td, { width: 122 }]}>
