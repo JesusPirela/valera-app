@@ -142,6 +142,10 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
   return out
 }
 
+const esQro = (estadoMx: string | null | undefined) => !estadoMx || /quer[eé]taro/i.test(estadoMx)
+// deno-lint-ignore no-explicit-any
+const zonaCon = (e: any) => [e.zona, e.estado_mx].filter(Boolean).join(', ') || null
+
 // Paso 2: inventario real. Lo hace el código, no la IA.
 // deno-lint-ignore no-explicit-any
 async function buscar(db: any, perfil: Perfil): Promise<Prop[]> {
@@ -161,15 +165,18 @@ async function buscar(db: any, perfil: Perfil): Promise<Prop[]> {
   }
   if (!filas.length) return []
   const { data: extra } = await db.from('propiedades')
-    .select('codigo, recamaras, banos, m2, zona, caracteristicas_texto, descripcion_corta').in('codigo', filas.map(f => f.codigo))
+    .select('codigo, recamaras, banos, m2, zona, estado_mx, caracteristicas_texto, descripcion_corta').in('codigo', filas.map(f => f.codigo))
   const porCodigo = new Map((extra ?? []).map((e: any) => [e.codigo, e]))
   const base = Deno.env.get('SUPABASE_URL')!
-  return filas.slice(0, 3).map(f => {
+  // Solo Querétaro: "Mirador" también encuentra "Lomas del Mirador" de
+  // Monterrey, y los leads de las campañas buscan aquí.
+  const deQro = filas.filter(f => esQro((porCodigo.get(f.codigo) as any)?.estado_mx))
+  return deQro.slice(0, 3).map(f => {
     const e: any = porCodigo.get(f.codigo) ?? {}
     return {
       codigo: f.codigo, titulo: f.titulo, precio: Number(f.precio),
       foto: f.foto_path ? `${base}/${f.foto_path}` : null,
-      recamaras: e.recamaras ?? null, banos: e.banos ?? null, m2: e.m2 ?? null, zona: e.zona ?? null,
+      recamaras: e.recamaras ?? null, banos: e.banos ?? null, m2: e.m2 ?? null, zona: zonaCon(e),
       extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null,
     }
   })
@@ -182,13 +189,13 @@ async function buscar(db: any, perfil: Perfil): Promise<Prop[]> {
 // WhatsApp no acepta; por eso el bot no la usa para mandar).
 async function datosDe(db: any, codigos: string[], conFoto = false): Promise<Prop[]> {
   if (!codigos.length) return []
-  const { data } = await db.from('propiedades').select('id, codigo, titulo, precio, recamaras, banos, m2, zona, caracteristicas_texto, descripcion_corta').in('codigo', codigos)
+  const { data } = await db.from('propiedades').select('id, codigo, titulo, precio, recamaras, banos, m2, zona, estado_mx, caracteristicas_texto, descripcion_corta').in('codigo', codigos)
   const fotos: Record<string, string> = {}
   if (conFoto && data?.length) {
     const { data: im } = await db.from('propiedad_imagenes').select('propiedad_id, url, thumb_url, orden').in('propiedad_id', data.map((e: any) => e.id)).order('orden')
     for (const x of (im ?? []) as any[]) fotos[x.propiedad_id] ??= x.thumb_url || x.url
   }
-  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: fotos[e.id] ?? null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: e.zona, extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
+  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: fotos[e.id] ?? null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: zonaCon(e), extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
 }
 
 // "¿cuál_es_tu_presupuesto_para_tu_nuevo_hogar?" → "¿Cuál es tu presupuesto para tu nuevo hogar?"
@@ -239,6 +246,7 @@ ESTILO WHATSAPP:
 - No repitas saludos ni te presentes otra vez.
 
 REGLAS FIRMES:
+- Solo manejamos propiedades en QUERÉTARO. La ubicación de cada propiedad es la que dice su zona en el INVENTARIO: nunca digas que está en otro lugar ni la "acerques" a lo que busca el cliente. Si el cliente dice que una opción no es de la zona o del estado que quiere, discúlpate, dale la razón y pregúntale en qué zona de Querétaro la busca.
 - Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que ${asesor} se lo confirma.
 - Amenidades (alberca, jardín, seguridad, estacionamiento…): contesta SOLO si aparecen en "Características" de esa propiedad. Si no aparecen, no digas sí ni no: di que el asesor lo confirma en la visita.
 - No des asesoría legal, fiscal ni de crédito más allá de lo general.
