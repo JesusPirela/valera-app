@@ -66,9 +66,10 @@ const PAGINAS: Record<string, string> = {
   '101101034872917': 'Valera Real Estate',
   '764086547288674': 'Casas Querétaro Tu Mejor Opción',
 }
-// Cuentas de Instagram por su ID. Falta el de Valera Real Estate
-// (@valerarealestate): mientras no esté, la ventana dice solo "Instagram".
-const CUENTAS_INSTAGRAM: Record<string, string> = {}
+// Cuentas de Instagram por su ID (si no está, la ventana dice solo "Instagram").
+const CUENTAS_INSTAGRAM: Record<string, string> = {
+  '17841443856928677': 'Valera Real Estate', // @valerarealestate
+}
 
 type Canal = 'messenger' | 'instagram'
 const NOMBRE_CANAL: Record<Canal, string> = { messenger: 'Messenger', instagram: 'Instagram' }
