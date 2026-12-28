@@ -180,6 +180,47 @@ export default function BotCampanias() {
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
 
   const camp = camps.find(x => x.id === sel) ?? null
+  const [verArchivadas, setVerArchivadas] = useState(false)
+  const tarjetaCamp = (x: Camp) => {
+            const k = conteos[x.id] ?? {}
+            const n = (e: string) => k[e] ?? 0
+            const conBot = Object.values(k).reduce((a, b) => a + b, 0)
+            const total = Math.max(leadsPorCamp[x.id] ?? 0, conBot)
+            const seg = [
+              { v: n('pendiente') + n('conversando') + n('listo'), color: '#0284c7' },
+              { v: n('asignado'), color: MORADO }, { v: n('no_interesa') + n('sin_respuesta'), color: '#dc2626' },
+            ]
+            return (
+              <TouchableOpacity key={x.id} activeOpacity={0.85}
+                style={[s.campCard, { backgroundColor: c.card, borderColor: c.border }, ancho && { width: '32%' as any, minWidth: 300 }]}
+                onPress={() => {
+                  setSel(x.id); setElegidos(new Set()); setLeadsSel(new Set()); setCargando(true)
+                  setEtapa(n('conversando') || n('listo') ? 'conversando' : 'leads')
+                }}>
+                <View style={[s.fila, { gap: 8 }]}>
+                  <Text style={[s.nombre, { color: c.text, flex: 1 }]} numberOfLines={1}>{x.nombre}</Text>
+                  <View style={[s.chip, { backgroundColor: x.estado === 'ACTIVE' ? VERDE + '18' : c.bg }]}>
+                    <Text style={[s.chipTxt, { color: x.estado === 'ACTIVE' ? VERDE : c.textMute }]}>{x.estado === 'ACTIVE' ? '● Activa' : 'Pausada'}</Text>
+                  </View>
+                </View>
+                <Text style={[s.sub, { color: c.textMute }]}>{total} lead{total === 1 ? '' : 's'} · {conBot} con el bot</Text>
+                {/* Mini embudo: cuántos van en cada etapa */}
+                <View style={[s.barra, { backgroundColor: c.bg }]}>
+                  {seg.filter(z => z.v > 0).map((z, i) => <View key={i} style={{ flex: z.v, backgroundColor: z.color }} />)}
+                  {total > conBot && <View style={{ flex: total - conBot, backgroundColor: c.border }} />}
+                </View>
+                <View style={[s.fila, { gap: 6, flexWrap: 'wrap' }]}>
+                  {[['💬', n('pendiente') + n('conversando') + n('listo'), '#0284c7'], ['👤', n('asignado'), MORADO], ['✖', n('no_interesa') + n('sin_respuesta'), '#dc2626']].map(([ic, v, col]) => (
+                    <View key={String(ic)} style={[s.chip, { backgroundColor: String(col) + '18' }]}>
+                      <Text style={[s.chipTxt, { color: String(col) }]}>{ic} {v}</Text>
+                    </View>
+                  ))}
+                  <View style={{ flex: 1 }} />
+                  <Text style={[s.sub, { color: x.modo_bot ? TEAL : c.textMute, fontWeight: '700' }]}>{x.modo_bot ? '🤖 Bot automático' : 'Bot manual'} ›</Text>
+                </View>
+              </TouchableOpacity>
+            )
+  }
   const nombreDe = useMemo(() => Object.fromEntries(asesores.map(a => [a.id, a.nombre])), [asesores])
   const q = buscar.trim().toLowerCase()
   const pasa = (n: string | null, t: string | null) => !q || (n ?? '').toLowerCase().includes(q) || (t ?? '').includes(q)
@@ -382,49 +423,26 @@ export default function BotCampanias() {
         // ── Lista de campañas ──
         <ScrollView contentContainerStyle={[s.contenido, ancho && { flexDirection: 'row', flexWrap: 'wrap' }]}>
           <TarjetaConsumoIA />
-          {[...camps].sort((a, b) => {
-            const peso = (x: Camp) => (conteos[x.id] || x.modo_bot ? 0 : x.estado === 'ACTIVE' ? 1 : leadsPorCamp[x.id] ? 2 : 3)
-            return peso(a) - peso(b)
-          }).map(x => {
-            const k = conteos[x.id] ?? {}
-            const n = (e: string) => k[e] ?? 0
-            const conBot = Object.values(k).reduce((a, b) => a + b, 0)
-            const total = Math.max(leadsPorCamp[x.id] ?? 0, conBot)
-            const seg = [
-              { v: n('pendiente') + n('conversando') + n('listo'), color: '#0284c7' },
-              { v: n('asignado'), color: MORADO }, { v: n('no_interesa') + n('sin_respuesta'), color: '#dc2626' },
-            ]
-            return (
-              <TouchableOpacity key={x.id} activeOpacity={0.85}
-                style={[s.campCard, { backgroundColor: c.card, borderColor: c.border }, ancho && { width: '32%' as any, minWidth: 300 }]}
-                onPress={() => {
-                  setSel(x.id); setElegidos(new Set()); setLeadsSel(new Set()); setCargando(true)
-                  setEtapa(n('conversando') || n('listo') ? 'conversando' : 'leads')
-                }}>
-                <View style={[s.fila, { gap: 8 }]}>
-                  <Text style={[s.nombre, { color: c.text, flex: 1 }]} numberOfLines={1}>{x.nombre}</Text>
-                  <View style={[s.chip, { backgroundColor: x.estado === 'ACTIVE' ? VERDE + '18' : c.bg }]}>
-                    <Text style={[s.chipTxt, { color: x.estado === 'ACTIVE' ? VERDE : c.textMute }]}>{x.estado === 'ACTIVE' ? '● Activa' : 'Pausada'}</Text>
-                  </View>
-                </View>
-                <Text style={[s.sub, { color: c.textMute }]}>{total} lead{total === 1 ? '' : 's'} · {conBot} con el bot</Text>
-                {/* Mini embudo: cuántos van en cada etapa */}
-                <View style={[s.barra, { backgroundColor: c.bg }]}>
-                  {seg.filter(z => z.v > 0).map((z, i) => <View key={i} style={{ flex: z.v, backgroundColor: z.color }} />)}
-                  {total > conBot && <View style={{ flex: total - conBot, backgroundColor: c.border }} />}
-                </View>
-                <View style={[s.fila, { gap: 6, flexWrap: 'wrap' }]}>
-                  {[['💬', n('pendiente') + n('conversando') + n('listo'), '#0284c7'], ['👤', n('asignado'), MORADO], ['✖', n('no_interesa') + n('sin_respuesta'), '#dc2626']].map(([ic, v, col]) => (
-                    <View key={String(ic)} style={[s.chip, { backgroundColor: String(col) + '18' }]}>
-                      <Text style={[s.chipTxt, { color: String(col) }]}>{ic} {v}</Text>
-                    </View>
-                  ))}
-                  <View style={{ flex: 1 }} />
-                  <Text style={[s.sub, { color: x.modo_bot ? TEAL : c.textMute, fontWeight: '700' }]}>{x.modo_bot ? '🤖 Bot automático' : 'Bot manual'} ›</Text>
-                </View>
-              </TouchableOpacity>
-            )
-          })}
+          {(() => {
+            const orden = [...camps].sort((a, b) => {
+              const peso = (x: Camp) => (conteos[x.id] || x.modo_bot ? 0 : x.estado === 'ACTIVE' ? 1 : leadsPorCamp[x.id] ? 2 : 3)
+              return peso(a) - peso(b)
+            })
+            // Activas arriba; las pausadas se archivan (se abren con el botón).
+            const activas = orden.filter(x => x.estado === 'ACTIVE')
+            const archivadas = orden.filter(x => x.estado !== 'ACTIVE')
+            return <>
+              {activas.map(tarjetaCamp)}
+              {archivadas.length > 0 && (
+                <TouchableOpacity onPress={() => setVerArchivadas(v => !v)} activeOpacity={0.8}
+                  style={[s.campCard, { backgroundColor: c.bg, borderColor: c.border, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', paddingVertical: 14 }, ancho && { width: '100%' as any }]}>
+                  <Text style={{ color: c.textSub, fontWeight: '800' }}>{verArchivadas ? '▾' : '▸'} 📦 Archivadas · campañas pausadas ({archivadas.length})</Text>
+                </TouchableOpacity>
+              )}
+              {verArchivadas && archivadas.map(tarjetaCamp)}
+            </>
+          })()}
+
           {!camps.length && <Text style={[s.sub, { color: c.textMute, textAlign: 'center', marginTop: 30 }]}>Todavía no hay campañas.</Text>}
         </ScrollView>
       ) : (
