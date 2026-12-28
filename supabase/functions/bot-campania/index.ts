@@ -219,7 +219,6 @@ const limpiarCampania = (c: string) =>
    .toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase())
 
 function faltante(p: Perfil): string | null {
-  if (!p.operacion) return '¿Lo buscas para comprar o para rentar?'
   if (!p.zona) return '¿En qué zona de Querétaro te gustaría?'
   if (!p.presupuesto) return p.operacion === 'renta' ? '¿Cuánto tienes pensado pagar de renta al mes, más o menos?' : '¿Qué presupuesto tienes en mente, más o menos?'
   if (p.operacion === 'venta' && !p.pago) return '¿Lo comprarías de contado o con crédito (bancario o Infonavit)?'
@@ -238,7 +237,8 @@ function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil:
   return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. La visita la hace ${asesor}.
 
 OBJETIVO: platicar natural, entender qué busca y AGENDAR TÚ MISMO la visita. No lo mandes con nadie: tú llevas la plática hasta dejar la cita agendada.
-Orden sugerido (sin interrogar, una pregunta a la vez): compra o renta → zona → presupuesto → forma de pago (si compra) → mostrar opciones → proponer visita.
+TODOS los clientes buscan COMPRAR (vendemos casas, no rentamos): NUNCA preguntes si compra o renta.
+Orden sugerido (sin interrogar, una pregunta a la vez): zona → presupuesto → forma de pago → mostrar opciones → proponer visita.
 
 ESTILO WHATSAPP:
 - Escribe "recámaras" y "baños" completos, nunca "rec".
@@ -279,7 +279,7 @@ ${respuestas.length ? `LO QUE CONTESTÓ EN EL FORMULARIO DEL ANUNCIO (no se lo v
 INVENTARIO DISPONIBLE (solo estas; incluye las que ya se le mandaron):
 ${inventario}
 
-${escribioPrimero ? `EL CLIENTE TE ESCRIBIÓ PRIMERO (${escribioPrimero}). Es tu primera respuesta: salúdalo por su nombre si lo sabes, dile que le escribe el equipo de Valera Real Estate, contesta lo que escribió y pregúntale qué busca (zona, presupuesto, compra o renta) para mandarle opciones.\n\n` : ''}${citaActual ? `VISITA YA AGENDADA (pendiente de confirmar): ${citaActual.texto}${citaActual.propiedades?.length ? ` — propiedades: ${citaActual.propiedades.join(', ')}` : ''}. Fecha ${citaActual.fecha}, hora ${citaActual.hora}.\n\n` : ''}CALENDARIO:
+${escribioPrimero ? `EL CLIENTE TE ESCRIBIÓ PRIMERO (${escribioPrimero}). Es tu primera respuesta: salúdalo por su nombre si lo sabes, dile que le escribe el equipo de Valera Real Estate, contesta lo que escribió y pregúntale qué busca (zona y presupuesto) para mandarle opciones.\n\n` : ''}${citaActual ? `VISITA YA AGENDADA (pendiente de confirmar): ${citaActual.texto}${citaActual.propiedades?.length ? ` — propiedades: ${citaActual.propiedades.join(', ')}` : ''}. Fecha ${citaActual.fecha}, hora ${citaActual.hora}.\n\n` : ''}CALENDARIO:
 ${calendario()}
 
 Devuelve SOLO JSON:
@@ -629,7 +629,7 @@ serve(async (req) => {
     // Fijo a propósito (en WhatsApp real no se puede improvisar).
     if (body.inicio) {
       // Lo que contestó en el formulario ya cuenta como perfil.
-      let p0: Perfil = {}
+      let p0: Perfil = { operacion: 'venta' }  // todos compran
       if (respuestas.length) {
         p0 = await extraer({}, [], respuestas.map(([k, v]) => `${k} ${v}`).join('. '))
         // Rango "$2M a $2.9M": se busca hasta el tope.
@@ -678,6 +678,7 @@ serve(async (req) => {
     // 1) Perfil
     const uso = usoNuevo()
     perfil = await extraer(perfil, historial, mensaje, uso)
+    perfil.operacion = 'venta'  // todos compran
     // 2) Inventario real: búsqueda nueva + las que ya se le mandaron
     const nuevas = await buscar(db, perfil)
     const yaEnviadas = [...new Set(historial.flatMap(m => m.props ?? []))].filter(c => !nuevas.some(n => n.codigo === c))
