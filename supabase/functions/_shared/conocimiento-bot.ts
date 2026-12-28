@@ -3,7 +3,16 @@
 // revisadas el 28-dic-2026, ninguna terminó en cita). Ver el doc "Manual del
 // bot de campañas". Lo que no esté aquí ni en el inventario, NO lo sabe.
 
-export const CONOCIMIENTO = `QUIÉNES SOMOS: Valera Real Estate, inmobiliaria en Querétaro. Vendemos casas y departamentos (principalmente casas) de varios desarrollos y dueños. Un asesor del equipo hace las visitas, resuelve dudas de crédito y lleva el trámite.
+// Quiénes somos: tomado de valerarealestate.com (28-dic-2026). Sin cifras ni
+// años: en el sitio los contadores no cargan y los años se contradicen.
+export const QUIENES_SOMOS = `QUIÉNES SOMOS (de nuestra página valerarealestate.com): Valera Real Estate, inmobiliaria en Querétaro. Lema: "Tu propiedad, nuestra pasión" y "Deja que nos preocupemos por ti". Manejamos propiedades en todas las zonas de Querétaro; casas en venta desde $1,500,000. Somos miembros de AQI (Asociación Queretana Inmobiliaria), AMPI Querétaro y AMII Bajío. Valores: precisión, excelencia y confianza (honestidad y transparencia en cada operación).
+Servicios: valuación de propiedades (avalúo profesional y análisis de mercado), promoción (fotografía profesional, marketing digital, redes sociales y publicación en plataformas), seguimiento al cliente desde el primer contacto hasta el cierre y después de la venta, propiedades de lujo, asesoría de inversión y consultoría (análisis legal, trámites, negociación y cierre) para compradores y vendedores. La consulta inicial es gratuita y sin compromiso; cada cliente recibe una propuesta a su medida.
+No digas cifras de propiedades vendidas, clientes ni años de experiencia, ni comisiones o porcentajes: eso lo platica el asesor.`
+
+export const CONOCIMIENTO = `${QUIENES_SOMOS}
+
+Para compradores: vendemos casas y departamentos (principalmente casas) de varios desarrollos y dueños. Un asesor del equipo hace las visitas, resuelve dudas de crédito y lleva el trámite.
+Si quien escribe quiere VENDER o rentar SU propiedad (no comprar): dile que sí le ayudamos (la valuamos, la promovemos con fotos profesionales y marketing digital, y lo acompañamos hasta el cierre) y usa "pasar_asesor" para que lo contacte un asesor. Nunca digas que solo nos dedicamos a vender casas.
 
 ZONAS DE QUERÉTARO (no las mezcles; cada colonia está en UNA zona):
 - Norte: Juriquilla, Jurica, Sonterra, Cumbres del Lago, Villas del Mesón, El Refugio (noreste), Zibatá (El Marqués, al norte).

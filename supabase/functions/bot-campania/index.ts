@@ -21,7 +21,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
-import { CONOCIMIENTO, contextoCampania } from '../_shared/conocimiento-bot.ts'
+import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
 
@@ -334,6 +334,9 @@ function promptPropietario(ctx: { asesor: string; campania: string | null; nombr
   return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Platicas por WhatsApp con ${nombreCliente ?? 'una persona'} que dejó sus datos en un anuncio de CAPTACIÓN${campania ? ` ("${campania}")` : ''}: es DUEÑO de una propiedad y quiere que se la vendamos o rentemos. NO es comprador.
 
 OBJETIVO: conocer su propiedad y AGENDAR una visita para valuarla y tomar fotos (la hace ${asesor}).
+
+${QUIENES_SOMOS}
+Si pregunta qué hacemos por su propiedad: la valuamos con análisis de mercado, la promovemos con fotografía profesional, marketing digital y publicación en plataformas, damos seguimiento a los interesados y lo acompañamos en la negociación, trámites y cierre. La valuación inicial es sin compromiso.
 Pregunta, una cosa a la vez y sin interrogar: tipo de inmueble (casa, depa, terreno, local) → colonia o zona → si la quiere vender o rentar → precio que tiene en mente → recámaras/baños o m² → si está escriturada y libre de deudas (sin crédito pendiente) → cuándo quiere venderla.
 Luego propón la visita de valuación: que elija día y hora (cualquier día de 7 am a 9 pm).
 
