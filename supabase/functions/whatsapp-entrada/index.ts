@@ -53,6 +53,19 @@ async function mensajeReal(sid: string | undefined, de: string, cuenta?: string)
 // Alguien le escribió al número nuevo sin tener plática: lead + plática con el bot.
 // La campaña sale del anuncio (Twilio manda el id del anuncio en ReferralSourceId).
 // deno-lint-ignore no-explicit-any
+// ¿Su asesor ya lo contactó? (primer contacto, WhatsApp desde la app o una
+// llamada / mensaje / visita registrada). Si nunca lo contactó, no se le
+// regresa: el bot lo atiende como lead nuevo de la campaña.
+// deno-lint-ignore no-explicit-any
+async function fueContactado(db: any, clienteId: string | null): Promise<boolean> {
+  if (!clienteId) return false
+  const { data: c } = await db.from('clientes').select('primer_contacto_at, wa_count').eq('id', clienteId).maybeSingle()
+  if (c?.primer_contacto_at || (c?.wa_count ?? 0) > 0) return true
+  const { count } = await db.from('interacciones').select('id', { count: 'exact', head: true })
+    .eq('cliente_id', clienteId).in('tipo', ['mensaje', 'llamada', 'visita'])
+  return (count ?? 0) > 0
+}
+
 async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: string): Promise<{ conv: any; anuncio: string | null } | null> {
   const nombre = String(params.ProfileName ?? '').trim().slice(0, 80) || 'Cliente WhatsApp'
   let campMeta: { id: string; name: string } | null = null
@@ -73,15 +86,23 @@ async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: s
   const { data: clis } = await db.from('clientes').select('id, telefono, responsable_id, created_at')
     .is('eliminado_at', null).ilike('telefono', `%${de.slice(-7)}%`).order('created_at', { ascending: false }).limit(10)
   // deno-lint-ignore no-explicit-any
-  const cliente = (clis ?? []).find((c: any) => tel10(c.telefono) === de) ?? null
+  const clienteTel = (clis ?? []).find((c: any) => tel10(c.telefono) === de) ?? null
+  // Solo se liga a su asesor si de verdad lo atendió.
+  const cliente = clienteTel && await fueContactado(db, clienteTel.id) ? clienteTel : null
   if (!campMeta) {
     const { data: previos } = await db.from('leads_campania').select('id, campania_id, telefono, cliente_id, campanias(nombre, asignado_a)')
       .ilike('telefono', `%${de.slice(-7)}%`).order('created_at', { ascending: false }).limit(10)
     // deno-lint-ignore no-explicit-any
     const previo = (previos ?? []).find((l: any) => tel10(l.telefono) === de && l.campania_id)
     if (previo) {
-      const cid = previo.cliente_id ?? cliente?.id ?? null
-      const resp = cid === cliente?.id ? cliente?.responsable_id ?? null : null
+      // El cliente del formulario anterior también: si nadie lo contactó, va suelto.
+      const cidPrevio = previo.cliente_id && await fueContactado(db, previo.cliente_id) ? previo.cliente_id : null
+      const cid = cidPrevio ?? cliente?.id ?? null
+      let resp: string | null = cid && cid === cliente?.id ? cliente?.responsable_id ?? null : null
+      if (cid && !resp) {
+        const { data: rc } = await db.from('clientes').select('responsable_id').eq('id', cid).maybeSingle()
+        resp = rc?.responsable_id ?? null
+      }
       const { data: conv } = await db.from('bot_conversaciones').upsert({
         lead_id: previo.id, campania_id: previo.campania_id, nombre, telefono: `+52${de}`, simulacion: false, estado: 'conversando', mensajes: [],
         cliente_id: cid, asignado_a: resp,
