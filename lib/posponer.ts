@@ -22,7 +22,7 @@ export const MINUTOS_MAS_TARDE = 4 * 60
 export const MINUTOS_UN_DIA = 24 * 60
 
 /** Nombres de los popups que se pueden posponer. */
-export type ClavePopup = 'leads-campania' | 'retro-pendientes' | 'anuncios'
+export type ClavePopup = 'leads-campania' | 'retro-pendientes' | 'anuncios' | 'atencion-bot'
 
 /**
  * `sufijo` sirve para posponer UNA cosa en vez del popup entero.

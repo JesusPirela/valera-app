@@ -229,6 +229,7 @@ function faltante(p: Perfil): string | null {
 // Paso 3: la respuesta.
 function promptRespuesta(ctx: { asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][]; citaActual?: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null; escribioPrimero?: string | null }): string {
   const { asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero } = ctx
+  const quienTe = asesor === 'uno de nuestros asesores' ? 'uno de mis compañeros asesores' : `mi compañero ${asesor}`
   const conocido = Object.entries(perfil).filter(([, v]) => v != null && v !== '')
     .map(([k, v]) => `${k}: ${k === 'presupuesto' ? dinero(Number(v)) : v}`).join(' · ') || 'nada todavía'
   const inventario = props.length
@@ -266,7 +267,7 @@ REGLAS FIRMES:
 - Se puede visitar CUALQUIER día (incluye domingos y fechas lejanas) de 7:00 am a 9:00 pm. Acepta el día y hora que pida dentro de ese horario. Solo si pide una hora antes de las 7 am o después de las 9 pm, dile amablemente que las visitas son de 7 am a 9 pm y pregúntale qué hora le queda. Nunca digas que solo hay ciertas fechas.
 - IMPORTANTE: si antes en esta conversación dijiste que solo había ciertas fechas, ciertos días u otro horario (ej. "solo del 21 al 28", "de 9 a 19", "lunes a sábado"), ESO FUE UN ERROR: no lo repitas, discúlpate breve si hace falta y agenda lo que pide el cliente si está entre 7 am y 9 pm. Tampoco repitas propuestas de horario que hayas hecho antes.
 - Usa el CALENDARIO solo para convertir lo que diga el cliente ("mañana", "el viernes", "el 3 de enero") a la fecha correcta.
-- Solo si PIDE EXPLÍCITAMENTE hablar con una persona o está molesto: accion "pasar_asesor" (dile que un asesor lo contactará; sin dar contactos). Todo lo demás lo resuelves tú.
+- CUANDO YA NO SEPAS QUÉ HACER: si no puedes contestar algo con los datos que tienes (dirección exacta, trámites, crédito a detalle, negociar precio, apartados, temas legales), si la plática se complicó, si el cliente está molesto o si PIDE hablar con una persona: accion "pasar_asesor" y dile con calidez algo como "Te va a contactar ${quienTe} para ayudarte con eso 😊". No inventes ni des vueltas.
 - No digas por tu cuenta que eres asistente, bot, IA o sistema automático: escribe como el equipo, natural y cálido.
 - Si el cliente saluda ("hola", "buenas", "buen día"), devuélvele el saludo con calidez y por su nombre si lo sabes, dile que le escribe el equipo de Valera Real Estate y que con gusto le ayuda a encontrar casa, y luego haz tu pregunta. Nunca contestes un saludo con solo una pregunta seca.
 - Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace un asesor en persona.
@@ -770,6 +771,7 @@ serve(async (req) => {
       }
       // Ya era cliente de un asesor (lo mandaron al bot desde Leads de campaña):
       // en cuanto está listo se le actualiza SU ficha y se le avisa.
+      let asesorFinal: string | null = conv.asignado_a ?? null
       if (estado === 'listo' && conv.cliente_id) {
         const credito: Record<string, string> = { contado: 'contado', bancario: 'bancario', infonavit: 'infonavit', cofinavit: 'infonavit', fovissste: 'fovisste', fovisste: 'fovisste' }
         const citaTxt = cita?.texto ?? conv.cita?.texto ?? null
@@ -817,8 +819,22 @@ serve(async (req) => {
             const { data: pd } = await db.from('profiles').select('nombre').eq('id', destino).maybeSingle()
             estado = 'asignado'; asignadoA = pd?.nombre ? String(pd.nombre).replace(/^Asesor\s+/i, '') : asesor
             await avisarAsesorWA(db, destino, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, cita?.texto ?? conv.cita?.texto)
+            asesorFinal = destino
             if (conv.simulacion === false) await mandarContactoAsesor(db, conv.id, destino, telefono, lineaR)
           }
+        }
+      }
+      // El bot ya no supo seguir (o pidió una persona): popup al asesor en la
+      // app ("🚨 Requiere atención"). Sin asesor, al dueño de la campaña.
+      if (accion === 'pasar_asesor' && conv.simulacion === false) {
+        const aQuien = asesorFinal ?? conv.campanias?.asignado_a ?? null
+        if (aQuien) {
+          await db.from('notificaciones').insert({
+            user_id: aQuien, tipo: 'lead_caliente', cliente_id: conv.cliente_id ?? null,
+            titulo: `🚨 Requiere atención · ${conv.nombre ?? 'Cliente'}`,
+            mensaje: `${conv.nombre ?? 'Un cliente'}: el bot ya no supo cómo seguir y le dijo que lo vas a contactar. Último mensaje: "${String(mensaje).slice(0, 120)}"`,
+            accion_url: `/(prospectador)/platica-bot?conv=${conv.id}`, leida: false, push_enviado: false,
+          })
         }
       }
     }
