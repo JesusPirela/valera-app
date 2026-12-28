@@ -1711,10 +1711,13 @@ export default function ProspectadorPropiedades() {
   const { width: screenWidth, height: windowHeight } = useWindowDimensions()
   const isWeb = Platform.OS === 'web'
   const FiltrosPanelWrapper: any = isWeb ? View : ScrollView
-  const numCols = isWeb ? 4 : 1
+  // En web las columnas dependen del ancho: en un celular (Safari / acceso
+  // en la pantalla de inicio) 4 columnas dejaban tarjetas de ~70 px.
+  const numCols = !isWeb ? 1 : screenWidth < 640 ? 1 : screenWidth < 960 ? 2 : screenWidth < 1280 ? 3 : 4
   const CARD_GAP = 16
   const contentWidth = screenWidth - 64
-  const cardWidth = isWeb ? (contentWidth - CARD_GAP * (numCols - 1)) / numCols : undefined
+  // Una columna: ancho completo menos el padding de 16 px de cada lado.
+  const cardWidth = !isWeb ? undefined : numCols === 1 ? screenWidth - 32 : (contentWidth - CARD_GAP * (numCols - 1)) / numCols
 
   const filtrosHeader = (
     <View>

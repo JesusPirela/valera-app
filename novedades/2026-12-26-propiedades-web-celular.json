@@ -1,0 +1,8 @@
+{
+  "titulo": "Propiedades se ve bien en la web desde el celular",
+  "resumen": "Si abres la app en el navegador del celular, las propiedades ya no salen apretadas.",
+  "puntos": [
+    "En el celular las tarjetas de propiedades salen una debajo de otra, a lo ancho de la pantalla.",
+    "En la computadora siguen saliendo en columnas, según el tamaño de la ventana."
+  ]
+}
