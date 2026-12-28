@@ -574,13 +574,41 @@ serve(async (req) => {
       }
       const { data, error } = await q
       if (error) return json({ error: error.message }, 400)
+      // ¿Ya está en el CRM? Por teléfono: en el CRM normal o en la bandeja de
+      // Leads de campaña, y si ya lo contactaron. Al asesor le importa el SUYO;
+      // al staff, el de quien sea (con el nombre del dueño).
       // deno-lint-ignore no-explicit-any
-      return json({ chats: (data ?? []).map((v: any) => {
+      const filas = (data ?? []) as any[]
+      const tels = [...new Set(filas.map(v => tel10(String(v.telefono ?? ''))).filter(t => t.length === 10))]
+      // deno-lint-ignore no-explicit-any
+      const clis: any[] = []
+      for (let i = 0; i < tels.length; i += 40) {
+        const trozo = tels.slice(i, i + 40)
+        let qc = db.from('clientes').select('id, telefono, responsable_id, es_lead_campania, enviado_crm, primer_contacto_at, wa_count, call_count, estado')
+          .is('eliminado_at', null).or(trozo.map(t => `telefono.ilike.%${t.slice(-8)}`).join(','))
+        if (!staff) qc = qc.eq('responsable_id', quien.id)
+        const { data: cs } = await qc.limit(400)
+        clis.push(...(cs ?? []))
+      }
+      const resp = [...new Set(clis.map(c => c.responsable_id).filter(Boolean))]
+      const { data: profs } = resp.length ? await db.from('profiles').select('id, nombre').in('id', resp) : { data: [] }
+      const nomDe = new Map(((profs ?? []) as { id: string; nombre: string }[]).map(p => [p.id, String(p.nombre ?? '').replace(/^Asesor\s+/i, '')]))
+      const crmDe = (tel: string) => {
+        const t = tel10(tel)
+        const mios = clis.filter(c => tel10(String(c.telefono ?? '')) === t)
+        if (!mios.length) return null
+        // Primero el del CRM normal, luego el de leads.
+        const c = mios.find(x => !x.es_lead_campania || x.enviado_crm) ?? mios[0]
+        const enCrm = !c.es_lead_campania || !!c.enviado_crm
+        const contactado = !!c.primer_contacto_at || (c.wa_count ?? 0) > 0 || (c.call_count ?? 0) > 0
+        return { donde: enCrm ? 'crm' : 'leads', contactado, mio: c.responsable_id === quien.id, de: nomDe.get(c.responsable_id) ?? null, cliente_id: c.id }
+      }
+      return json({ chats: filas.map((v: any) => {
         const ms = Array.isArray(v.mensajes) ? v.mensajes : []
         const u = ms[ms.length - 1]
         return { ...v, mensajes: undefined, campania: v.campanias?.nombre ?? null, campanias: undefined,
           total: ms.length, ultimo: u ? { rol: u.rol, texto: String(u.texto ?? '').slice(0, 160) } : null,
-          sinLeer: u?.rol === 'cliente' }
+          sinLeer: u?.rol === 'cliente', crm: crmDe(String(v.telefono ?? '')) }
       }) })
     }
 

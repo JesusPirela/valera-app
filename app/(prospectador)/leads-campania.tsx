@@ -232,6 +232,22 @@ export default function LeadsCampania() {
     },
   })
   const sinBot = useMemo(() => ordenados.filter(l => !convsBot[l.id]), [ordenados, convsBot])
+  // Filtro "🤖 Con el bot": solo los que el bot ya está contactando.
+  const [soloBot, setSoloBot] = useState(false)
+  const conBot = useMemo(() => ordenados.filter(l => convsBot[l.id]).length, [ordenados, convsBot])
+  const visibles = useMemo(() => soloBot ? ordenados.filter(l => convsBot[l.id]) : ordenados, [soloBot, ordenados, convsBot])
+  // Etiqueta morada junto al nombre: qué está pasando con el bot.
+  const ChipBot = ({ id }: { id: string }) => {
+    const b = convsBot[id]
+    if (!b) return null
+    const txt = b.pausado ? '✋ Atiende persona' : ({ pendiente: '🤖 Bot: escribiéndole', conversando: '🤖 Bot: platicando', listo: '🤖 Bot: listo', asignado: '🤖 Bot: te lo pasó', no_interesa: '🤖 Bot: no le interesa', sin_respuesta: '🤖 Bot: no contestó' } as Record<string, string>)[b.estado] ?? '🤖 Con el bot'
+    return (
+      <TouchableOpacity onPress={() => router.push(`/(prospectador)/platica-bot?conv=${b.id}` as any)} hitSlop={6}
+        style={{ backgroundColor: '#7c3aed', borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' }}>
+        <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }} numberOfLines={1}>{txt}</Text>
+      </TouchableOpacity>
+    )
+  }
   // Elegir cuáles mandar al bot (casillas). Solo cuentan los que siguen sin bot.
   const [elegidosBot, setElegidosBot] = useState<Set<string>>(new Set())
   const elegidosVivos = useMemo(() => sinBot.filter(l => elegidosBot.has(l.id)).map(l => l.id), [sinBot, elegidosBot])
@@ -477,6 +493,7 @@ export default function LeadsCampania() {
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.mNombre, { color: c.text }]} numberOfLines={1}>{l.nombre}</Text>
             <Text style={[styles.mSub, { color: c.textMute }]} numberOfLines={1}>{fechaIngreso(l.created_at)}</Text>
+            {!!bot && <View style={{ marginTop: 4 }}><ChipBot id={l.id} /></View>}
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.textMute} />
         </TouchableOpacity>
@@ -605,6 +622,14 @@ export default function LeadsCampania() {
           </View>
         )}
 
+        {tab !== 'campanias' && conBot > 0 && (
+          <TouchableOpacity onPress={() => setSoloBot(v => !v)} activeOpacity={0.8}
+            style={[styles.botTodos, { backgroundColor: soloBot ? '#7c3aed' : 'rgba(124,58,237,0.12)' }]}>
+            <Text style={[styles.enviarTxt, { color: soloBot ? '#fff' : '#7c3aed' }]}>
+              {soloBot ? `✓ Viendo solo los que tiene el bot (${conBot}) · ver todos` : `🤖 Ver solo los que está contactando el bot (${conBot})`}
+            </Text>
+          </TouchableOpacity>
+        )}
         {esAdmin && tab === 'activos' && ordenados.length > 0 && sinBot.length === 0 && (
           <View style={[styles.botTodos, { backgroundColor: 'rgba(124,58,237,0.12)' }]}>
             <Text style={[styles.enviarTxt, { color: '#7c3aed' }]}>🤖 Todos ya están con el bot</Text>
@@ -671,12 +696,12 @@ export default function LeadsCampania() {
         >
           {movil ? (
             <View style={{ paddingHorizontal: 12, paddingTop: 4, gap: 12 }}>
-              {ordenados.length === 0 && (
+              {visibles.length === 0 && (
                 <Text style={[styles.emptyTxt, { color: c.textMute, textAlign: 'center', marginTop: 24 }]}>
                   {busqueda ? `Sin resultados para “${busqueda}”.` : tab === 'activos' ? 'No tienes leads por atender 🎉' : 'Aún no has enviado ninguno a tu CRM normal.'}
                 </Text>
               )}
-              {ordenados.map(tarjetaMovil)}
+              {visibles.map(tarjetaMovil)}
             </View>
           ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.hScrollContent}>
@@ -699,7 +724,7 @@ export default function LeadsCampania() {
               </View>
 
               {/* Filas */}
-              {ordenados.length === 0 && (
+              {visibles.length === 0 && (
                 <View style={{ padding: 24, alignItems: 'center' }}>
                   <Text style={[styles.emptyTxt, { color: c.textMute }]}>
                     {busqueda ? `Sin resultados para “${busqueda}”.`
@@ -708,13 +733,14 @@ export default function LeadsCampania() {
                   </Text>
                 </View>
               )}
-              {ordenados.map((l, i) => (
+              {visibles.map((l, i) => (
                 <View key={l.id} style={[styles.tr, { backgroundColor: i % 2 === 0 ? c.card : c.bg2, borderColor: c.border }]}>
                   <TouchableOpacity style={[styles.td, { width: 200 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <View style={[styles.semDot, { backgroundColor: semaforo(l).color }]} />
                       <Text style={[styles.tdTxt, { color: c.text, fontWeight: '700', flex: 1 }]} numberOfLines={2}>{l.nombre}</Text>
                     </View>
+                    {!!convsBot[l.id] && <View style={{ marginTop: 4, marginLeft: 16 }}><ChipBot id={l.id} /></View>}
                   </TouchableOpacity>
                   <TouchableOpacity style={[styles.td, { width: 128 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>
                     <Text style={[styles.tdTxt, { color: c.textSub }]} numberOfLines={1}>{l.telefono}</Text>

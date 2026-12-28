@@ -12,6 +12,15 @@ type Chat = {
   id: string; nombre: string | null; telefono: string | null; estado: string; motivo_listo: string | null
   cita: { texto?: string } | null; updated_at: string; simulacion: boolean; bot_pausado: boolean
   campania: string | null; total: number; ultimo: { rol: string; texto: string } | null; sinLeer: boolean
+  // ¿Ya está en el CRM? (por teléfono): normal o bandeja de leads, y si ya lo contactaron.
+  crm: { donde: 'crm' | 'leads'; contactado: boolean; mio: boolean; de: string | null; cliente_id: string } | null
+}
+const etiquetaCrm = (c: NonNullable<Chat['crm']>) => {
+  const de = c.mio ? '' : c.de ? ` de ${c.de.split(' ')[0]}` : ''
+  if (c.donde === 'crm') return { txt: `📋 En ${c.mio ? 'tu ' : ''}CRM${de}`, color: '#22c55e' }
+  return c.contactado
+    ? { txt: `📣 Leads${de} · contactado`, color: '#38bdf8' }
+    : { txt: `📣 Leads${de} · sin contactar`, color: '#f5a623' }
 }
 const WA = { fondo: '#111b21', barra: '#202c33', input: '#202c33', texto: '#e9edef', gris: '#8696a0', verde: '#00a884', linea: '#222d34' }
 const ESTADO: Record<string, { txt: string; color: string }> = {
@@ -117,7 +126,17 @@ export default function ChatsBot() {
                 <View style={[s.avatar, { backgroundColor: color }]}><Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>{ini || '?'}</Text></View>
                 <View style={s.cuerpo}>
                   <View style={s.linea1}>
-                    <Text style={s.nombre} numberOfLines={1}>{x.nombre ?? x.telefono ?? 'Lead'}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+                      <Text style={[s.nombre, { flexShrink: 1 }]} numberOfLines={1}>{x.nombre ?? x.telefono ?? 'Lead'}</Text>
+                      {x.crm ? (() => { const t = etiquetaCrm(x.crm!); return (
+                        <TouchableOpacity onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${x.crm!.cliente_id}` as any)} hitSlop={6}
+                          style={[s.chip, { borderColor: t.color + '88', backgroundColor: t.color + '1a', paddingVertical: 1 }]}>
+                          <Text style={[s.chipTxt, { color: t.color }]} numberOfLines={1}>{t.txt}</Text>
+                        </TouchableOpacity>
+                      ) })() : (
+                        <View style={[s.chip, { borderColor: WA.gris + '55', paddingVertical: 1 }]}><Text style={[s.chipTxt, { color: WA.gris }]}>No está en tu CRM</Text></View>
+                      )}
+                    </View>
                     <Text style={[s.hora, x.sinLeer && { color: '#25d366' }]}>{cuando(x.updated_at)}</Text>
                   </View>
                   <View style={s.linea1}>
