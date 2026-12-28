@@ -21,7 +21,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
-import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania } from '../_shared/conocimiento-bot.ts'
+import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
 import { resolverZona, ubicar } from './zonas.ts'
@@ -254,6 +254,27 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
       extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null,
     }
   })
+}
+
+// La(s) casa(s) del anuncio, con la foto en JPG para WhatsApp: se piden a la
+// misma búsqueda del inventario (solo trae disponibles y con foto válida),
+// usando su zona y su precio exacto como tope.
+// deno-lint-ignore no-explicit-any
+async function propsDelAnuncio(db: any, codigos: string[]): Promise<Prop[]> {
+  const { data: fs } = await db.from('propiedades').select('codigo, precio, tipo, operacion, estado, direccion, titulo').in('codigo', codigos)
+  const out: Prop[] = []
+  const base = Deno.env.get('SUPABASE_URL')!
+  // deno-lint-ignore no-explicit-any
+  for (const f of (fs ?? []) as any[]) {
+    if (f.estado !== 'disponible') continue
+    const zona = String(f.direccion ?? '').split(',')[0].trim() || String(f.titulo ?? '')
+    const { data } = await db.rpc('propiedades_campana_buscar', { p_zona: zona, p_operacion: f.operacion, p_tipo: f.tipo, p_presupuesto: Number(f.precio) })
+    // deno-lint-ignore no-explicit-any
+    const fila = ((data ?? []) as any[]).find(x => x.codigo === f.codigo)
+    const [d] = await datosDe(db, [f.codigo])
+    if (d) out.push({ ...d, foto: fila?.foto_path ? `${base}/${fila.foto_path}` : null })
+  }
+  return out
 }
 
 // Datos de propiedades que ya se le mandaron (para que el bot las siga
@@ -1003,7 +1024,11 @@ serve(async (req) => {
     const enviadas = new Set(historial.flatMap(m => m.props ?? []))
     // Captación: son PROPIETARIOS que quieren vender o rentar su inmueble, no compradores.
     const esCaptacion = /captaci/i.test(String(conv?.campanias?.nombre ?? campania ?? ''))
-    const nuevas = esCaptacion ? [] : await buscar(db, perfil, enviadas)
+    // La casa del anuncio va primero (si sigue disponible y no se la han mandado).
+    const delAnuncio = esCaptacion ? [] : propiedadesAnuncio(conv?.campanias?.nombre ?? campania).filter(c => !enviadas.has(c))
+    const anuncioProps = delAnuncio.length ? await propsDelAnuncio(db, delAnuncio) : []
+    const encontradas = esCaptacion ? [] : await buscar(db, perfil, new Set([...enviadas, ...delAnuncio]))
+    const nuevas = [...anuncioProps, ...encontradas].slice(0, 3)
     const yaEnviadas = [...enviadas].filter(c => !nuevas.some(n => n.codigo === c))
     const props = esCaptacion ? [] : [...nuevas, ...(await datosDe(db, yaEnviadas.slice(-8)))]
     // 3) Respuesta

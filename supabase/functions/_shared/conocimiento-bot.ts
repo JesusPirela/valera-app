@@ -41,12 +41,16 @@ LO QUE FUNCIONA:
 
 // Contexto por campaña (lo que promociona el anuncio). Se busca por nombre.
 // Llénalo con lo que dice cada anuncio: así el bot sabe de qué casa le hablan.
-const CAMPANIAS: { re: RegExp; texto: string }[] = [
-  { re: /capital sur/i, texto: 'Anuncio de casas en CAPITAL SUR (El Marqués, al sureste de Querétaro), anuncio "CAPITAL SUR 2.995M": la casa exacta del anuncio (VR-455, $2,995,000, 3 recámaras, 3 baños) YA SE VENDIÓ. Si pregunta por ella, dile con honestidad que esa ya se vendió y ofrécele las parecidas en Capital Sur que estén en el INVENTARIO (p. ej. VR-657 de $3 millones con 3 recámaras y 3 baños, o las de $2.94 millones como VR-346, VR-1400, VR-972, VR-1009). Capital Sur NO es Centro Sur: si el cliente esperaba Centro Sur, dale la razón y ofrécele opciones en Centro Sur. El formulario preguntó zona y presupuesto.' },
+const CAMPANIAS: { re: RegExp; texto: string; codigos?: string[] }[] = [
+  { re: /capital sur/i, codigos: ['VR-455'], texto: 'Anuncio de casas en CAPITAL SUR (El Marqués, al sureste de Querétaro), anuncio "CAPITAL SUR 2.995M". LA CASA DEL ANUNCIO ES LA VR-455: $2,995,000, 3 recámaras, 3 baños, 147 m², en Fraccionamiento Capital Sur, El Marqués. Está DISPONIBLE: si pregunta por "la del anuncio", "la de 2.9" o "la de 2.995", es esa; mándasela y ofrécele visitarla. Si busca algo distinto, ofrécele también otras de Capital Sur del inventario. Capital Sur NO es Centro Sur: si esperaba Centro Sur, dale la razón y ofrécele opciones en Centro Sur.' },
   { re: /santaluz|mirador/i, texto: 'Anuncio de casas en la zona sur, El Mirador / Santaluz (Querétaro). El formulario preguntó zona, presupuesto y recámaras. OJO: existe "Lomas del Mirador" en Monterrey; nunca la ofrezcas.' },
   { re: /mixta/i, texto: 'Anuncio mixto de Andrés con varias zonas de Querétaro. Pregunta qué zona le interesa si no la dio.' },
   { re: /captaci/i, texto: 'Campaña de CAPTACIÓN: quien escribe es DUEÑO de una propiedad y quiere venderla o rentarla con nosotros. No le ofrezcas casas.' },
 ]
+// Casas que promociona el anuncio de la campaña (van primero en las opciones).
+export function propiedadesAnuncio(nombre: string | null | undefined): string[] {
+  return nombre ? CAMPANIAS.find(c => c.re.test(nombre))?.codigos ?? [] : []
+}
 export function contextoCampania(nombre: string | null | undefined, anuncio?: string | null): string | null {
   const base = nombre ? CAMPANIAS.find(c => c.re.test(nombre))?.texto ?? null : null
   const ad = anuncio ? `El anuncio exacto que vio este cliente se llama "${anuncio}" (el nombre suele decir zona y precio).` : null
