@@ -45,7 +45,9 @@ export function lineaDe(numero?: string | null): Linea | null {
 }
 // Línea para las pláticas que empiezan ahora (cuando Meta apruebe las
 // plantillas del número nuevo se pone BOT_LINEA=nuevo).
-export const lineaActiva = (): Linea => (Deno.env.get('BOT_LINEA') === 'nuevo' ? 'nuevo' : 'principal')
+// Meta aprobó las plantillas del número nuevo (28-dic-2026): es la línea por
+// defecto. BOT_LINEA=principal regresa al 5197.
+export const lineaActiva = (): Linea => (Deno.env.get('BOT_LINEA') === 'principal' ? 'principal' : 'nuevo')
 // La última línea usada en una plática (los mensajes viejos no la traen: principal).
 export function lineaDePlatica(mensajes?: { desde?: string }[] | null): Linea {
   for (const m of [...(mensajes ?? [])].reverse()) { const l = lineaDe(m.desde); if (l) return l }

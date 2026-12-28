@@ -391,6 +391,30 @@ serve(async (req) => {
       return json({ mes, diasMes, diasVan, total: tot, porCampania: porCamp, porModelo, porDia })
     }
 
+    // ── Retomar con el bot: la plática vuelve al bot (sin asesor) y se le
+    // escribe con la plantilla aprobada (sirve aunque pasaron más de 24 h).
+    // Conserva la plática anterior para que el bot tenga el contexto.
+    if (typeof body.retomar === 'string') {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const { data: cv } = await db.from('bot_conversaciones').select('id, nombre, telefono, perfil, mensajes').eq('id', body.retomar).maybeSingle()
+      if (!cv?.telefono) return json({ error: 'No existe esa conversación.' }, 404)
+      const zona = typeof body.zona === 'string' && body.zona.trim() ? body.zona.trim() : 'Querétaro'
+      // El nombre que dio en el formulario, no el de su perfil de WhatsApp ("M de Lujo").
+      const nom = String((cv.perfil as any)?.nombre || cv.nombre || '').trim().split(/\s+/)[0] || 'hola'
+      const lin = lineaActiva()
+      const pc = primerContacto(lin, nom, zona)
+      const env = await enviarWA(String(cv.telefono), { plantilla: pc.plantilla, variables: pc.variables, linea: lin })
+      if (!env.ok) return json({ error: `No se pudo mandar el WhatsApp: ${env.error}` }, 502)
+      const perfilN = { ...(cv.perfil ?? {}) } as Record<string, unknown>
+      if (typeof body.zona === 'string') perfilN.zona = zona
+      await db.from('bot_conversaciones').update({
+        mensajes: [...((cv.mensajes ?? []) as Msg[]), { rol: 'bot', texto: pc.texto, sid: env.sid, at: new Date().toISOString(), desde: datosLinea(lin).from }],
+        perfil: perfilN, estado: 'conversando', asignado_a: null, asignado_at: null, cliente_id: null,
+        bot_pausado: false, simulacion: false, updated_at: new Date().toISOString(),
+      }).eq('id', cv.id)
+      return json({ ok: true, texto: pc.texto, linea: lin })
+    }
+
     // ── Asignar leads listos a un asesor (le llegan a su CRM + WhatsApp) ──
     if (body.asignar && typeof body.asignar.asesor === 'string' && Array.isArray(body.asignar.ids)) {
       if (!staff) return json({ error: 'Solo admin o supervisor asignan.' }, 403)
