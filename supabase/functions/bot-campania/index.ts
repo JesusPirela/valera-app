@@ -1019,8 +1019,12 @@ serve(async (req) => {
     // En modo bot todavía no hay asesor (salvo el automático de la campaña).
     const asesorId = conv ? conv.asignado_a ?? conv.campanias?.bot_asesor_auto ?? null : cliente?.responsable_id ?? quien.id
     const { data: asesorP } = asesorId
-      ? await db.from('profiles').select('nombre').eq('id', asesorId).maybeSingle() : { data: null }
-    const asesor = asesorP?.nombre ? String(asesorP.nombre).replace(/^Asesor\s+/i, '') : 'uno de nuestros asesores'
+      ? await db.from('profiles').select('nombre, telefono').eq('id', asesorId).maybeSingle() : { data: null }
+    // El nombre del asesor solo se le dice al cliente si se le puede mandar su
+    // contacto (tiene teléfono): "te va a contactar mi compañero X" + su número.
+    // Sin teléfono, se habla de "uno de nuestros asesores".
+    const telAsesorOk = String(asesorP?.telefono ?? '').replace(/\D/g, '').slice(-10).length === 10
+    const asesor = asesorP?.nombre && telAsesorOk ? String(asesorP.nombre).replace(/^Asesor\s+/i, '') : 'uno de nuestros asesores'
 
     let campania: string | null = null
     if (cliente) {
