@@ -411,6 +411,8 @@ export default function LeadsCampania() {
   function enviarACrm(l: Lead) {
     patchLead(l.id, { enviado_crm: true, enviado_crm_at: new Date().toISOString(), en_bandeja_leads: false } as any)
     qc.invalidateQueries({ queryKey: ['clientes'] }) // que el CRM normal lo tome
+    // Ya es del asesor: el bot deja de escribirle (hasta que se lo devuelvan).
+    if (!soloLectura) supabase.functions.invoke('bot-campania', { body: { pausar_cliente: l.id } }).then(() => refetchBot(), () => {})
   }
   // Pasarlo a la CARTERA DE PROPIETARIOS: es la misma ficha, marcada como
   // captación y con lo del inmueble. Sale de "Activos" igual que al mandarlo

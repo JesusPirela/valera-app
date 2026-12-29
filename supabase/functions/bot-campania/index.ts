@@ -548,13 +548,20 @@ async function correrSeguimientos(db: any) {
   const res = { revisadas: 0, enviados: 0, sinRespuesta: 0, errores: [] as string[] }
   if (mmAhora < 570 || mmAhora >= 1260) return { ...res, nota: 'fuera de horario (9:30 am a 9 pm)' }
   const { data: convs } = await db.from('bot_conversaciones')
-    .select('id, nombre, telefono, perfil, mensajes, asignado_a, cliente_id, campanias(asignado_a, nombre)')
+    .select('id, nombre, telefono, perfil, mensajes, asignado_a, cliente_id, created_at, pausado_at, campanias(asignado_a, nombre)')
     .eq('simulacion', false).in('estado', ['conversando', 'pendiente']).eq('bot_pausado', false)
     .gte('created_at', new Date(ahora - 14 * 86400_000).toISOString()).limit(500)
   for (const cv of (convs ?? []) as any[]) {
     const ms = (cv.mensajes ?? []) as (Msg & { seg?: number })[]
     if (!ms.length || ms[0].rol !== 'bot' || ms.some(m => m.rol !== 'bot')) continue   // ya contestó (o escribió él primero)
     if (/captaci/i.test(String(cv.campanias?.nombre ?? ''))) continue   // los recordatorios son para compradores
+    // Si su asesor ya lo contactó, el bot no le manda recordatorios (se pausa).
+    if (cv.cliente_id && cv.asignado_a) {
+      const desde = [cv.created_at, cv.pausado_at].filter(Boolean).sort().pop()
+      const { count } = await db.from('interacciones').select('id', { count: 'exact', head: true })
+        .eq('cliente_id', cv.cliente_id).in('tipo', ['mensaje', 'llamada', 'visita']).gt('created_at', desde)
+      if ((count ?? 0) > 0) { await db.from('bot_conversaciones').update({ bot_pausado: true, pausado_por: cv.asignado_a, pausado_at: new Date().toISOString() }).eq('id', cv.id); continue }
+    }
     res.revisadas++
     const t0 = Date.parse(ms[0].at ?? '')
     if (!isFinite(t0)) continue
@@ -1005,6 +1012,19 @@ serve(async (req) => {
       return json({ lugar: pb.cerca_de ? await ubicarLugar(pb.cerca_de) : null, resultados: await buscarAvanzado(db, pb) })
     }
 
+    // ── El asesor pasó al cliente a su CRM ("A mis clientes"): el bot se calla
+    // para ese teléfono hasta que se lo devuelvan.
+    if (typeof body.pausar_cliente === 'string') {
+      const { data: cli } = await db.from('clientes').select('id, telefono, responsable_id').eq('id', body.pausar_cliente).maybeSingle()
+      if (!cli) return json({ error: 'No existe ese cliente.' }, 404)
+      if (!staff && cli.responsable_id !== quien.id) return json({ error: 'Ese cliente no es tuyo.' }, 403)
+      const t = tel10(String(cli.telefono ?? ''))
+      const { data: cvs } = t.length === 10 ? await db.from('bot_conversaciones').select('id, telefono').eq('simulacion', false).ilike('telefono', `%${t}`) : { data: [] }
+      const ids = ((cvs ?? []) as { id: string; telefono: string }[]).filter(c => tel10(c.telefono) === t).map(c => c.id)
+      if (ids.length) await db.from('bot_conversaciones').update({ bot_pausado: true, pausado_por: quien.id ?? cli.responsable_id, pausado_at: new Date().toISOString() }).in('id', ids)
+      return json({ ok: true, pausadas: ids.length })
+    }
+
     // ── Seguimientos automáticos (los corre el sync cada 15 min) ──
     if (body.seguimientos === true) {
       if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
@@ -1113,7 +1133,7 @@ serve(async (req) => {
         if (ex && ex.simulacion === false && (ex.mensajes?.length ?? 0) > 0) { res.yaContactados++; continue }
         let id = ex?.id as string | undefined
         if (id) {
-          await db.from('bot_conversaciones').update({ cliente_id: it.cliente_id, asignado_a: it.asesor, mensajes: [], estado: 'pendiente' }).eq('id', id)
+          await db.from('bot_conversaciones').update({ cliente_id: it.cliente_id, asignado_a: it.asesor, mensajes: [], estado: 'pendiente', bot_pausado: false, pausado_at: new Date().toISOString() }).eq('id', id)
         } else {
           const { data: nuevo, error } = await db.from('bot_conversaciones').insert({
             lead_id: it.lead_id, campania_id: it.campania_id, nombre: it.nombre, telefono: it.telefono,
@@ -1155,7 +1175,8 @@ serve(async (req) => {
       if (typeof body.pausar === 'boolean') {
         await db.from('bot_conversaciones').update({
           bot_pausado: body.pausar, pausado_por: body.pausar ? quien.id : null,
-          pausado_at: body.pausar ? new Date().toISOString() : null, updated_at: new Date().toISOString(),
+          // Al devolverla también se marca la fecha: desde ahí cuenta si el asesor lo vuelve a tomar.
+          pausado_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         }).eq('id', conv.id)
         return json({ ok: true, pausado: body.pausar })
       }

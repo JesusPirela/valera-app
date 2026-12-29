@@ -70,7 +70,7 @@ async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: s
   // Carrera con el formulario de Facebook: si al mismo tiempo llegó su lead y se
   // abrió su plática (Sandra: 2 segundos de diferencia), se usa ESA.
   const { data: yaHay } = await db.from('bot_conversaciones')
-    .select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').eq('simulacion', false)
+    .select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, pausado_at, asignado_a, cliente_id, created_at').eq('simulacion', false)
     .ilike('telefono', `%${de.slice(-7)}%`).order('created_at', { ascending: false }).limit(10)
   // deno-lint-ignore no-explicit-any
   const existente = ((yaHay ?? []) as any[]).find(c => tel10(c.telefono) === de)
@@ -114,7 +114,7 @@ async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: s
       const { data: conv } = await db.from('bot_conversaciones').upsert({
         lead_id: previo.id, campania_id: previo.campania_id, nombre, telefono: `+52${de}`, simulacion: false, estado: 'conversando', mensajes: [],
         cliente_id: cid, asignado_a: resp,
-      }, { onConflict: 'lead_id' }).select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').single()
+      }, { onConflict: 'lead_id' }).select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, pausado_at, asignado_a, cliente_id, created_at').single()
       if (conv) {
         const aQuien = resp ?? previo.campanias?.asignado_a ?? null
         if (aQuien) {
@@ -148,7 +148,7 @@ async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: s
   const { data: conv } = await db.from('bot_conversaciones').upsert({
     lead_id: lead.id, campania_id: lead.campania_id, nombre, telefono, simulacion: false, estado: 'conversando', mensajes: [],
     cliente_id: cliente?.id ?? null, asignado_a: cliente?.responsable_id ?? null,
-  }, { onConflict: 'lead_id' }).select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').single()
+  }, { onConflict: 'lead_id' }).select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, pausado_at, asignado_a, cliente_id, created_at').single()
   if (!conv) return null
   const avisar = cliente?.responsable_id ?? camp.asignado_a
   if (avisar) {
@@ -175,7 +175,7 @@ serve(async (req) => {
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const { data: convs } = await db.from('bot_conversaciones')
-      .select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').eq('simulacion', false)
+      .select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, pausado_at, asignado_a, cliente_id, created_at').eq('simulacion', false)
       .ilike('telefono', `%${de.slice(-7)}%`).order('updated_at', { ascending: false }).limit(10)
     const lineaNueva = lineaDe(params.To) === 'nuevo' || (!!params.AccountSid && params.AccountSid !== Deno.env.get('TWILIO_SID'))
     // deno-lint-ignore no-explicit-any
@@ -202,6 +202,19 @@ serve(async (req) => {
     const texto = String(params.ButtonText || params.Body || '').trim()
       || (Number(params.NumMedia ?? 0) > 0 ? '(mandó una foto o audio)' : '')
     if (!texto) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
+
+    // ¿El asesor ya lo tomó? Si desde que el bot lo atiende (o desde que se lo
+    // devolvieron al bot) el asesor le escribió, le llamó o lo visitó, el bot
+    // se calla: la plática queda pausada a nombre del asesor.
+    if (!conv.bot_pausado && conv.cliente_id && conv.asignado_a) {
+      const desde = [conv.created_at, conv.pausado_at].filter(Boolean).sort().pop()
+      const { count } = await db.from('interacciones').select('id', { count: 'exact', head: true })
+        .eq('cliente_id', conv.cliente_id).in('tipo', ['mensaje', 'llamada', 'visita']).gt('created_at', desde)
+      if ((count ?? 0) > 0) {
+        await db.from('bot_conversaciones').update({ bot_pausado: true, pausado_por: conv.asignado_a, pausado_at: new Date().toISOString() }).eq('id', conv.id)
+        conv.bot_pausado = true; conv.pausado_por = conv.asignado_a
+      }
+    }
 
     // Una persona tomó la plática, o ya está con su asesor: el bot no
     // contesta (ni Make). Se guarda el mensaje y se le avisa a esa persona.
