@@ -158,6 +158,17 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     const lug = await ubicarLugar(f.cerca_de)
     if (lug) { centro = { lat: lug.lat, lng: lug.lng }; refCentro = f.cerca_de }
   }
+  // Cómo se nombra el lugar en las descripciones ("estadio corregidora",
+  // "estadio"): muchas fichas no tienen coordenadas exactas (comparten el punto
+  // de su zona), pero su descripción dice "a 5 minutos del Estadio Corregidora".
+  const clavesLugar: string[] = []
+  if (f.cerca_de) {
+    const conocido = LUGARES.find(l => l.dice.test(normal(f.cerca_de!)))
+    const limpio = normal(f.cerca_de).replace(/^(cerca|por|junto|a lado|al lado)( de| del| a| al)?\s+/, '').replace(/^(el|la|los|las)\s+/, '').trim()
+    for (const k of [conocido ? normal(conocido.nombre) : '', limpio]) if (k.length >= 3 && !clavesLugar.includes(k)) clavesLugar.push(k)
+    // "Estadio Corregidora" también se escribe solo "el estadio".
+    if (conocido && /^estadio/.test(normal(conocido.nombre))) clavesLugar.push('estadio')
+  }
   if (f.cerca_de && !centro && !(f.zonas ?? []).length) {
     // No se ubicó en el mapa: se busca como colonia/zona por su nombre.
     const r0 = resolverZona(f.cerca_de)
@@ -179,7 +190,20 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     if (error) { console.warn('[inventario] buscar', error.message); return }
     for (const p of data ?? []) if (!filas.some(x => x.codigo === p.codigo)) filas.push(p)
   }
+  // Lo mismo, pero buscando en la DESCRIPCIÓN de la ficha (sin acentos).
+  const traerDesc = async (textos: string[], tope = 120) => {
+    const ts = textos.map(t => normal(t)).filter(t => t.length >= 3).slice(0, 15)
+    if (!ts.length) return
+    const { data, error } = await base(db, f).or(ts.map(t => `descripcion_busqueda.like.%${t}%`).join(',')).limit(tope)
+    if (error) { console.warn('[inventario] buscar desc', error.message); return }
+    for (const p of data ?? []) if (!filas.some(x => x.codigo === p.codigo)) filas.push(p)
+  }
   if (principales.size) await traer([...principales])
+  // Cerca de un lugar: también las que lo nombran en su descripción.
+  if (clavesLugar.length) await traerDesc(clavesLugar)
+  // Pocas en la colonia que pidió: las que la mencionan en su descripción
+  // ("a minutos de Centro Sur") entran de respaldo, con menos puntos.
+  if (principales.size && filas.length < limite) await traerDesc([...principales], 60)
   // Las colonias "de respaldo" (el resto de la zona) solo si el cliente habló de
   // la zona completa. Si pidió una colonia ("Centro Sur"), se busca SOLO ahí y,
   // si no hay, el bot lo pasa al asesor (no le manda de Milenio o El Mirador).
@@ -188,7 +212,7 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   if (!principales.size && !secundarios.size) {
     // Sin zona: o por distancia a la de referencia, o lo mejor dentro del presupuesto.
     const { data } = await base(db, f).limit(300)
-    filas.push(...(data ?? []))
+    for (const p of data ?? []) if (!filas.some(x => x.codigo === p.codigo)) filas.push(p)
   }
   const zonasNo = (f.excluir_zonas ?? []).map(normal).filter(Boolean)
   const carac = (f.caracteristicas ?? []).map(c => ({ c, ss: sinonimos(c) }))
@@ -197,8 +221,14 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     const dir = normal(`${p.titulo ?? ''} ${p.direccion ?? ''}`)
     const desc = normal(`${p.caracteristicas_texto ?? ''} ${p.descripcion_corta ?? ''} ${p.descripcion ?? ''}`)
     let pts = 0
+    // Lo que su descripción dice de la ubicación (para que el bot lo pueda citar).
+    let menciona: string | null = null
+    const frag = (k: string) => { const i = desc.indexOf(k); return i < 0 ? null : desc.slice(Math.max(0, i - 45), i + k.length + 35).replace(/\s+/g, ' ').trim() }
     if ([...principales].some(k => dir.includes(normal(k)))) pts += 4
     else if ([...secundarios].some(k => dir.includes(normal(k)))) pts += 1.5
+    else { const k = [...principales].map(normal).find(k => desc.includes(k)); if (k) { pts += 1.5; menciona = frag(k) } }
+    const lugarEnDesc = clavesLugar.find(k => desc.includes(k)) ?? null
+    if (lugarEnDesc) { pts += 3.5; menciona = frag(lugarEnDesc) }
     if (recMin) pts += (p.recamaras ?? 0) >= recMin ? 3 : -3
     // Características: cada una que tenga suma; "2 estacionamientos" se mide con el campo.
     const tiene: string[] = []
@@ -214,15 +244,18 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     if (p.destacada) pts += 0.5
     let dist: number | null = null
     if (centro && p.lat && p.lng) { dist = km(centro, { lat: Number(p.lat), lng: Number(p.lng) }); pts += dist <= (f.radio_km ?? 4) ? 3 : dist <= (f.radio_km ?? 4) * 2 ? 1 : -2 }
-    else if (centro) pts -= 3   // sin ubicación en el mapa: no se puede saber si está cerca
+    else if (centro && !lugarEnDesc) pts -= 3   // sin ubicación en el mapa ni en la descripción: no se puede saber si está cerca
     // A cuál de las zonas que pidió pertenece (para alternarlas).
     const grupo = porZona.findIndex(ks => ks.some(k => dir.includes(normal(k))))
-    return { p, pts, tiene, dist, dir, grupo }
+    return { p, pts, tiene, dist, dir, grupo, menciona, lugarEnDesc }
   }).filter(x => !excluir.has(x.p.codigo) && !zonasNo.some(z => x.dir.includes(z))
     // Si pidió un mínimo de recámaras, no se mandan las que tienen menos ni las sin dato.
     && !(recMin && (x.p.recamaras == null || Number(x.p.recamaras) < recMin))
-    // "Cerca de un lugar": solo las que de verdad quedan cerca (máx. 2 veces el radio).
-    && !(f.cerca_de && centro && (x.dist == null || x.dist > (f.radio_km ?? 4) * 2)))
+    // "Cerca de un lugar": las que de verdad quedan cerca en el mapa (máx. 2 veces
+    // el radio) o las que su descripción dice que están cerca de ese lugar (las
+    // coordenadas de muchas fichas son el punto de su zona, no la casa exacta).
+    && !(f.cerca_de && centro && !x.lugarEnDesc && (x.dist == null || x.dist > (f.radio_km ?? 4) * 2))
+    && !(f.cerca_de && x.lugarEnDesc && x.dist != null && x.dist > (f.radio_km ?? 4) * 4))
   // Con presupuesto: lo más cercano al tope primero. Sin presupuesto: de menor a mayor precio.
   puntuadas.sort((a, b) => b.pts - a.pts || (f.presupuesto_max ? Number(b.p.precio) - Number(a.p.precio) : Number(a.p.precio) - Number(b.p.precio)))
   // Si pidió varias zonas ("El Mirador y Corregidora"), se alternan: la mejor
@@ -242,11 +275,12 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     const { data: im } = await db.from('propiedad_imagenes').select('propiedad_id, url, orden').in('propiedad_id', ids).order('orden')
     for (const x of (im ?? []) as { propiedad_id: string; url: string }[]) if (!fotos[x.propiedad_id] && /\.(jpe?g|png)(\?|$)/i.test(x.url)) fotos[x.propiedad_id] = x.url
   }
-  return elegidas.map(({ p, tiene, dist }) => ({
+  return elegidas.map(({ p, tiene, dist, menciona }) => ({
     codigo: p.codigo, titulo: p.titulo, precio: Number(p.precio), foto: fotos[p.id] ?? null,
     recamaras: p.recamaras ?? null, banos: p.banos ?? null, m2: p.m2 ?? null, estacionamientos: p.estacionamientos ?? null,
     zona: ubicar(p.direccion, p.titulo) ?? p.zona ?? null, ubicacion: ubicar(p.direccion, p.titulo),
     extras: [tiene.length ? `Tiene: ${tiene.join(', ')}` : '', dist != null ? `a ${dist.toFixed(1)} km de ${refCentro}` : '',
+      menciona ? `Su descripción dice: "…${menciona}…"` : '',
       String(p.caracteristicas_texto || p.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 200)].filter(Boolean).join(' · ') || null,
   }))
 }

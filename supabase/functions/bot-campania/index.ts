@@ -812,8 +812,23 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
       continue
     }
     // 2a) Lead que el bot nunca saludó.
+    // Si el primer WhatsApp falló (p. ej. Twilio caído), se reintenta aquí en
+    // horario, hasta 5 por vuelta y solo leads de los últimos 3 días.
     if (cv.estado === 'pendiente' && !ms.some(m => m.rol === 'bot')) {
-      if (ahora - Date.parse(cv.created_at) > 45 * 60_000) inf.sinPrimerMensaje.push(nom)
+      const edad = ahora - Date.parse(cv.created_at)
+      if (edad > 10 * 60_000) inf.sinPrimerMensaje.push(nom)
+      if (ejecutar && enHorario && edad > 10 * 60_000 && edad < 3 * 86400_000 && reintentosHechos < 5) {
+        reintentosHechos++
+        try {
+          const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/bot-campania`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ conversacion_id: cv.id, inicio: true, real: true }),
+            signal: AbortSignal.timeout(45_000),
+          })
+          if (!r.ok) inf.errores.push(`${nom}: primer mensaje ${r.status}`)
+        } catch (e) { inf.errores.push(`${nom}: primer mensaje ${String((e as Error)?.message ?? e)}`) }
+      }
       continue
     }
     // 2b) Nunca contestó: ¿los recordatorios van al día?
@@ -1669,7 +1684,16 @@ serve(async (req) => {
     // La casa del anuncio va primero (si sigue disponible y no se la han mandado).
     const delAnuncio = esCaptacion ? [] : propiedadesAnuncio(conv?.campanias?.nombre ?? campania).filter(c => !enviadas.has(c))
     const anuncioProps = delAnuncio.length ? await propsDelAnuncio(db, delAnuncio) : []
-    const encontradas = esCaptacion ? [] : await buscar(db, perfil, new Set([...enviadas, ...delAnuncio]))
+    // Si dio un lugar ("cerca del Estadio Corregidora"), la búsqueda avanzada:
+    // mide distancia en el mapa y lee la descripción de cada ficha.
+    const encontradas: Prop[] = esCaptacion ? [] : perfil.cerca_de
+      ? await buscarAvanzado(db, {
+        zonas: perfil.zona ? [String(perfil.zona)] : [], cerca_de: String(perfil.cerca_de),
+        presupuesto_max: perfil.presupuesto ?? undefined, presupuesto_min: perfil.presupuesto_min ?? undefined,
+        recamaras_min: perfil.recamaras ?? undefined, tipo: perfil.tipo ?? undefined,
+        excluir_codigos: [...enviadas, ...delAnuncio], limite: 4,
+      })
+      : await buscar(db, perfil, new Set([...enviadas, ...delAnuncio]))
     const nuevas = [...anuncioProps, ...encontradas].slice(0, 3)
     const yaEnviadas = [...enviadas].filter(c => !nuevas.some(n => n.codigo === c))
     const props = esCaptacion ? [] : [...nuevas, ...(await datosDe(db, yaEnviadas.slice(-8)))]

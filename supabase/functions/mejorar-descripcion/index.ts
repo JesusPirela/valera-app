@@ -148,6 +148,40 @@ const PLANTILLAS = [
   { precio: '🤝 ',         distribucion: '🚶 Recorrido',           equipo: '📦 Lo que incluye', amenidades: '🎪 Zona común',     cierre: 'Le atendemos con gusto para programar su visita.' },
 ]
 
+// ── Referencias de ubicación de la descripción original ──────────────────
+// "a 5 minutos del estadio Corregidora, central de autobuses y blvd. Bernardo
+// Quintana" → ["Estadio Corregidora", "Central de autobuses", "Blvd. Bernardo
+// Quintana"]. También las líneas cortas de listas tipo "🏟️ Estadio Corregidora"
+// que nombran un lugar conocido. Sin teléfonos ni nombres de inmobiliarias.
+const sinAcentos = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const LUGAR_CLAVE = /\b(estadio|plaza|centro comercial|galerias|antea|uptown|heb|h-e-b|walmart|soriana|costco|sams|chedraui|comercial mexicana|la comer|liverpool|hospital|clinica|imss|issste|star medica|universidad|uaq|unam|anahuac|tec de monterrey|tecnologico|colegio|escuela|aeropuerto|central de autobuses|terminal|parque industrial|autodromo|parque|bernardo quintana|constituyentes|5 de febrero|zaragoza|libramiento|carretera|paseo de la republica|prolongacion|boulevard|blvd|avenida|av\.|acueducto|cimatario|alameda|centro historico|juriquilla|zibata|zakia|refugio|el pueblito|corregidora|el marques|mirador|milenio|centro sur|capital sur)\b/
+export function referenciasUbicacion(original: string): string[] {
+  const out: string[] = []
+  const meter = (crudo: string) => {
+    let s = crudo.replace(/[\p{Extended_Pictographic}\u200d\ufe0f•·*_#>-]+/gu, ' ').replace(/\s+/g, ' ').trim()
+      .replace(/^(frente|junto|cerca)\s+(a|al|de|del)\s+/i, '').replace(/^(de|del|a|al|la|el|los|las)\s+/i, '').replace(/[.:;!¡?¿)]+$/, '').trim()
+    if (s.length < 4 || s.length > 70 || /\d{5,}|inmobiliaria|asesor|whats|tel[eé]fono|@|https?:/i.test(s)) return
+    if (s.split(' ').length > 7) return
+    if (!LUGAR_CLAVE.test(sinAcentos(s))) return
+    s = s.charAt(0).toUpperCase() + s.slice(1)
+    if (!out.some(o => sinAcentos(o) === sinAcentos(s))) out.push(s)
+  }
+  // "Blvd. Bernardo Quintana", "Av. Constituyentes": el punto de la abreviatura no corta la frase.
+  const texto = original.replace(/\r/g, '').replace(/\b(blvd|av|prol|col|fracc|carr)\.\s*/gi, '$1 ')
+  // 1) Frases "cerca de / a N minutos de / frente a / sobre Av. …".
+  const re = /(?:cerca\s+(?:de|del|a|al)|a\s+(?:unos\s+|escasos\s+|solo\s+|s[oó]lo\s+)?\d+\s*(?:min(?:utos)?\.?|km|kil[oó]metros|cuadras|pasos)\s*(?:de|del|a|al)?|a\s+pasos\s+(?:de|del)|a\s+minutos\s+(?:de|del)|frente\s+(?:a|al)|junto\s+(?:a|al)|a\s+un\s+costado\s+(?:de|del)|sobre)\s+([^.;\n]{3,160})/gi
+  for (const m of texto.matchAll(re)) for (const parte of m[1].split(/,|\s+y\s+|\s+e\s+|\s+o\s+/)) meter(parte)
+  // 2) Líneas cortas de lista que nombran un lugar ("🏟️ Estadio Corregidora").
+  for (const l of texto.split('\n')) if (l.trim().length <= 70 && /^[\s\p{Extended_Pictographic}\u200d\ufe0f•·*-]/u.test(l)) for (const parte of l.split(/,|\s+y\s+/)) meter(parte)
+  return out.slice(0, 12)
+}
+// ¿El texto mejorado ya menciona esa referencia? (sus palabras importantes)
+export function mencionada(ref: string, texto: string): boolean {
+  const t = sinAcentos(texto)
+  const palabras = sinAcentos(ref).replace(/[^a-z0-9ñ ]/g, ' ').split(/\s+/).filter(w => w.length > 3 && !['cerca', 'minutos', 'plaza', 'avenida', 'boulevard'].includes(w))
+  return palabras.length ? palabras.every(w => t.includes(w)) : true
+}
+
 serve(async (req) => {
   // Gasta IA pagada: solo gente de la app. (auditoría 9/dic/2026)
   if (req.method !== 'OPTIONS') {
@@ -217,7 +251,7 @@ DATOS (usa estos números exactos, no inventes):
 7. TRATO DE USTED en todo el texto. Nada de "descubre", "ven", "tu hogar": va "descubra", "venga", "su hogar". Es un anuncio formal, no un mensaje entre amigos.
 8. Si abajo aparece la línea "🏷️ Modelo: …", CONSÉRVALA TAL CUAL y EXACTAMENTE en su lugar: justo DEBAJO de la línea del precio. No la muevas al final ni a otra sección, no la borres ni la modifiques.
 9. NO INVENTES NADA. Cada espacio, acabado, instalación o amenidad que escribas tiene que estar dicho en la "Descripción original". Si la descripción original no menciona cocina, no escribas cocina. Si no menciona jardín, no escribas jardín. Si no menciona clóset, no escribas clóset. NO completes la lista con lo que suele traer una propiedad así, NO deduzcas "lo típico" y NO rellenes para que el anuncio se vea más largo: una descripción corta y verdadera está bien, una larga con cosas supuestas se rechaza y se borra.
-10. En la sección de ubicación (📍) puedes hablar de la zona que aparece arriba en "Zona", pero NO afirmes qué hay cerca (escuelas, plazas comerciales, restaurantes, avenidas, hospitales, parques) si la descripción original no lo dice. Habla del carácter de la zona, no de un inventario de lo que la rodea.
+10. UBICACIÓN — OBLIGATORIO: en la sección 📍 CONSERVA TODAS las referencias de ubicación que trae la descripción original: colonia, fraccionamiento, privada o coto, avenidas y vialidades, y CADA lugar cercano que nombre (estadio, plazas, centros comerciales, supermercados, hospitales, escuelas y universidades, parques industriales, aeropuerto, central de autobuses, etc.), con su nombre propio tal cual ("cerca del Estadio Corregidora", "a unos minutos de Plaza Antea", "sobre Bernardo Quintana"). No omitas ninguna: los clientes buscan casas por esos lugares. Como en la prosa no van números, "a 5 minutos de" se escribe "a unos minutos de". Lo que NO está en la descripción original no lo agregues: no afirmes que hay cerca algo que no dice.
 11. En la sección ✨ describe el carácter y para quién es, con lo que ya se sabe. No le atribuyas espacios, acabados ni amenidades que no estén en la descripción original.
 
 Responde ÚNICAMENTE con la descripción en este formato exacto:
@@ -248,7 +282,7 @@ ${t.amenidades}
 
 (una línea por amenidad, SOLO las que la descripción original nombra)
 (línea en blanco)]
-` : ''}📍 [2-3 oraciones sobre la ubicación, con el carácter y el ambiente de la zona que aparece en "Zona". Si la descripción original nombra el fraccionamiento/colonia, vialidades o lugares cercanos, puedes retomarlos; si NO los nombra, no los inventes ni listes qué hay cerca. Sin números, sin nombres de inmobiliarias/personas, sin teléfonos]
+` : ''}📍 [2-4 oraciones sobre la ubicación: la zona que aparece en "Zona" y TODAS las referencias de ubicación de la descripción original (colonia/fraccionamiento, vialidades y cada lugar cercano con su nombre propio). Si NO nombra lugares, no los inventes. Sin números, sin nombres de inmobiliarias/personas, sin teléfonos]
 
 📲 ${cierreResuelto}`
 
@@ -262,7 +296,21 @@ ${t.amenidades}
       if (r.quitadas.length) {
         console.warn(`[mejorar-descripcion] ${modelo}: ${r.quitadas.length} linea(s) sin respaldo en la descripcion original -> ${r.quitadas.join(' | ')}`)
       }
-      return new Response(JSON.stringify({ texto: r.texto, modelo, quitadas: r.quitadas }), { headers: CORS })
+      // Las referencias de ubicación de la original ("cerca del Estadio
+      // Corregidora") NUNCA se pierden: el bot de WhatsApp busca casas por
+      // ellas. Las que la IA omitió se agregan en una línea "📍 Cerca de: …".
+      const faltan = referenciasUbicacion(descripcion ?? '').filter(ref => !mencionada(ref, r.texto))
+      let final = r.texto
+      if (faltan.length) {
+        console.warn(`[mejorar-descripcion] ${modelo}: se reponen ${faltan.length} referencia(s) de ubicacion -> ${faltan.join(' | ')}`)
+        const linea = `📍 Cerca de: ${faltan.join(', ')}.`
+        const ls = final.split('\n')
+        const i = ls.findIndex(l => /^\s*📲/u.test(l))
+        if (i >= 0) ls.splice(i, 0, linea, '')
+        else ls.push('', linea)
+        final = ls.join('\n')
+      }
+      return new Response(JSON.stringify({ texto: final, modelo, quitadas: r.quitadas, ubicaciones_repuestas: faltan }), { headers: CORS })
     }
 
     const errores: string[] = []
