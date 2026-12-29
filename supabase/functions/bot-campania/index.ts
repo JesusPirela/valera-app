@@ -22,7 +22,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
 import { claudeDisponible, modeloClaude, llamarClaude, agenteClaude, PRECIOS_CLAUDE, type Herramienta } from '../_shared/claude.ts'
-import { buscarAvanzado, verPropiedad, revisarRespuesta, type Filtros } from './inventario.ts'
+import { buscarAvanzado, verPropiedad, revisarRespuesta, ubicarLugar, type Filtros } from './inventario.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
@@ -431,6 +431,11 @@ ESTILO WHATSAPP:
 - Mensajes cortos (1 a 3 renglones), cálidos, en español de México. SIEMPRE de TÚ (nunca "usted", "le escribe", "le comparto"). Máximo 1 emoji.
 - Manda MÁXIMO 3 propiedades por mensaje ("mostrar" con 3 códigos como mucho): las que mejor encajen.
 - Contesta primero lo que el cliente preguntó.
+- NO PIDAS PERMISO PARA AYUDAR: nunca "¿te late que busque…?", "¿quieres que te mande…?", "¿te gustaría que busquemos más?". Si el cliente dice una zona, pide más opciones o algo distinto, BÚSCALO y MÁNDALO en ese mismo mensaje. Él ya te dijo qué quiere.
+- SI NO HAY EN LO QUE PIDE (zona, lugar o rango): no le preguntes qué hacer ni le ofrezcas otras zonas. Dile en una frase que ahí no tenemos ahorita algo que encaje y usa accion "pasar_asesor" ("te va a contactar … para buscarte opciones por ahí").
+- Si dice "cerca de…", "por el…" o un lugar (Estadio Corregidora, un HEB, la UAQ, su trabajo), busca con cerca_de: así se ubica en el mapa.
+- UBICACIÓN: di la colonia y zona que trae cada casa en el INVENTARIO o tus herramientas, nunca otra. Si pidió Centro Sur y la casa es de El Mirador, dilo claro ("esta es de El Mirador, no de Centro Sur").
+- Si pide la ficha o detalles de UNA casa, contéstale de esa casa y deja "mostrar" vacío (ya tiene su foto); no mandes otras casas en ese mensaje.
 - NO SEAS PREGUNTÓN: como mucho UNA pregunta por mensaje, y no en todos. Si ya preguntaste en tu mensaje anterior, o el cliente está viendo opciones, cierra con una invitación suave en lugar de pregunta ("Cuando quieras te la agendo 😊", "Si alguna te late, me dices y la vamos a ver"). Pregunta solo cuando de verdad necesites un dato para avanzar. Si el cliente dice que lo va a revisar, pensar o que luego te dice ("las reviso", "lo pienso", "luego te aviso", "gracias"), NO preguntes nada: solo deja la invitación y despídete amable ("Con calma las revisas 😊 Aquí estoy cuando quieras verlas.").
 - Cuando el cliente diga una zona (aunque sea distinta a la del anuncio): dile que nos especializamos en esa zona (p. ej. "En Juriquilla nos especializamos, tenemos varias opciones") SOLO si el INVENTARIO o tu búsqueda trae casas ahí, y mándale esas opciones con su información.
 - Al mandar opciones, di en una línea lo que destaca de cada una (colonia, recámaras, precio y algo de su ficha, como jardín o planta baja), sin códigos.
@@ -986,7 +991,18 @@ serve(async (req) => {
     // ── Probar la búsqueda avanzada (solo servidor / pruebas) ──
     if (body.probar_busqueda && typeof body.probar_busqueda === 'object') {
       if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
-      return json({ resultados: await buscarAvanzado(db, body.probar_busqueda as Filtros) })
+      if (body.probar_busqueda.diag) {
+        const out: Record<string, unknown> = {}
+        for (const [n, u, h] of [
+          ['nominatim', 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=mx&q=Estadio%20Corregidora%2C%20Quer%C3%A9taro', { 'User-Agent': 'ValeraApp-bot/1.0' }],
+          ['photon', 'https://photon.komoot.io/api/?limit=1&q=Estadio%20Corregidora%2C%20Quer%C3%A9taro', {}],
+        ] as [string, string, Record<string, string>][]) {
+          try { const r = await fetch(u, { headers: h }); out[n] = { status: r.status, cuerpo: (await r.text()).slice(0, 200) } } catch (e) { out[n] = String(e) }
+        }
+        return json(out)
+      }
+      const pb = body.probar_busqueda as Filtros
+      return json({ lugar: pb.cerca_de ? await ubicarLugar(pb.cerca_de) : null, resultados: await buscarAvanzado(db, pb) })
     }
 
     // ── Seguimientos automáticos (los corre el sync cada 15 min) ──
@@ -1355,8 +1371,9 @@ serve(async (req) => {
           recamaras_min: { type: 'number' },
           tipo: { type: 'string', enum: ['casa', 'departamento', 'terreno'] },
           caracteristicas: { type: 'array', items: { type: 'string' }, description: 'Lo que pide: "jardín", "recámara en planta baja", "alberca", "2 estacionamientos", "privada", "nueva".' },
+          cerca_de: { type: 'string', description: 'Un lugar de Querétaro que diga el cliente: "Estadio Corregidora", "HEB El Mirador", "UAQ", "Antea", "mi trabajo en Bernardo Quintana y Zaragoza". Se ubica en el mapa y se buscan casas a menos de radio_km. Úsalo cuando diga "cerca de…", "por el…", "a un lado de…".' },
           parecida_a: { type: 'string', description: 'Código VR de una casa para buscar parecidas cerca de ella.' },
-          radio_km: { type: 'number', description: 'Con parecida_a: qué tan cerca (km). Por defecto 4.' },
+          radio_km: { type: 'number', description: 'Con cerca_de o parecida_a: qué tan cerca (km). Por defecto 4.' },
           limite: { type: 'number', description: 'Cuántas regresar (máx. 8).' },
         } },
       },
@@ -1367,8 +1384,10 @@ serve(async (req) => {
       },
     ]
     const INSTR_HERRAMIENTAS = `\n\nHERRAMIENTAS: el INVENTARIO de arriba es una primera búsqueda con su perfil. Si el cliente pide otra zona, varias zonas, características, algo parecido a una casa, otro presupuesto, o no le gustaron las opciones, usa buscar_propiedades ANTES de contestar (puedes usarla varias veces). Si pregunta un detalle de una casa, usa ver_propiedad. Nunca menciones una propiedad que no salga del INVENTARIO o de tus herramientas, ni un dato que no venga en ellas. Al terminar responde SOLO el JSON.`
+    let buscoEnEstaVuelta = false
     const ejecutar = async (nombre: string, input: Record<string, unknown>) => {
       if (nombre === 'buscar_propiedades') {
+        buscoEnEstaVuelta = true
         const res = await buscarAvanzado(db, { ...(input as Filtros), excluir_codigos: [...enviadas] })
         for (const p of res) {
           if (!props.some(x => x.codigo === p.codigo)) props.push(p as unknown as Prop)
@@ -1422,8 +1441,10 @@ serve(async (req) => {
     // dice "te comparto/te mando…"): la IA a veces manda casas sin decir nada.
     // (ya no lleva códigos: cuenta si dice precio/"millones" o "te comparto…")
     const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van)|\$\s?\d|millones|\bmil\b)/i.test(texto)
+    // Pidió la ficha/detalles de una casa: no se le mandan fotos de OTRAS (pasó con Sandra).
+    const pideFicha = /ficha|detalle|m[aá]s informaci[oó]n de (esa|esta)|cu[aá]ntos? (metros|ba[ñn]os|rec[aá]maras|estacionamientos)|de (esa|esta) casa/i.test(mensaje)
     // Máximo 3 fotos por mensaje (más se vuelve una avalancha en WhatsApp), en el orden que eligió la IA.
-    const mostrar = compartiendo ? codigos.map(cod => props.find(p => p.codigo === cod)).filter((p): p is Prop => !!p && !enviadas.has(p.codigo)).slice(0, 3) : []
+    const mostrar = compartiendo && !(pideFicha && !buscoEnEstaVuelta) ? codigos.map(cod => props.find(p => p.codigo === cod)).filter((p): p is Prop => !!p && !enviadas.has(p.codigo)).slice(0, 3) : []
     // Dice "te comparto / te enviamos opciones" pero no mandó ninguna: se mandan.
     if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van) (las |unas |algunas )?(opciones|casas|fotos))/i.test(String(r?.data?.mensaje ?? '')))
       mostrar.push(...props.filter(p => !enviadas.has(p.codigo)).slice(0, 3))

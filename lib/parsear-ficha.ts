@@ -54,7 +54,7 @@ export function parsearFicha(texto: string) {
   // sólo se leía "recámaras": una ficha que dijera "4 habitaciones" entraba
   // sin recámaras.
   let recamaras: number | null = null
-  const mRec = texto.match(/(\d+)\s*(?:rec[aá]maras?|rec\.?|habitaciones?|dormitorios?)/i)
+  const mRec = texto.match(/(\d+)\s*(?:rec[aá]maras?|rec\b\.?|habitaciones?|dormitorios?)/i)
   if (mRec) recamaras = conteo(parseInt(mRec[1]), TOPE.recamaras)
 
   let banos: number | null = null

@@ -67,6 +67,14 @@ async function fueContactado(db: any, clienteId: string | null): Promise<boolean
 }
 
 async function nuevoDesdeWhatsApp(db: any, params: Record<string, string>, de: string): Promise<{ conv: any; anuncio: string | null } | null> {
+  // Carrera con el formulario de Facebook: si al mismo tiempo llegó su lead y se
+  // abrió su plática (Sandra: 2 segundos de diferencia), se usa ESA.
+  const { data: yaHay } = await db.from('bot_conversaciones')
+    .select('id, telefono, estado, nombre, mensajes, bot_pausado, pausado_por, asignado_a, cliente_id').eq('simulacion', false)
+    .ilike('telefono', `%${de.slice(-7)}%`).order('created_at', { ascending: false }).limit(10)
+  // deno-lint-ignore no-explicit-any
+  const existente = ((yaHay ?? []) as any[]).find(c => tel10(c.telefono) === de)
+  if (existente) return { conv: existente, anuncio: null }
   const nombre = String(params.ProfileName ?? '').trim().slice(0, 80) || 'Cliente WhatsApp'
   let campMeta: { id: string; name: string } | null = null
   let adSet: string | null = null, adName: string | null = null

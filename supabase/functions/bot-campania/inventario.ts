@@ -25,6 +25,7 @@ export type Filtros = {
   recamaras_min?: number; tipo?: string
   caracteristicas?: string[]
   parecida_a?: string; radio_km?: number
+  cerca_de?: string   // un lugar: "Estadio Corregidora", "HEB El Mirador", "UAQ"…
   limite?: number; excluir_codigos?: string[]
 }
 
@@ -57,6 +58,72 @@ const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
   return 12742 * Math.asin(Math.sqrt(x))
 }
 
+// Lugares conocidos de Querétaro con sus coordenadas (sacadas de OpenStreetMap,
+// el mismo mapa de la app, dic 2026). Los servicios gratuitos de mapas bloquean
+// las peticiones desde los servidores de Supabase, así que se buscan aquí
+// primero. Para agregar uno: su forma de decirlo (sin acentos) y lat/lng.
+const LUGARES: { nombre: string; dice: RegExp; lat: number; lng: number }[] = [
+  { nombre: 'Estadio Corregidora', dice: /estadio/, lat: 20.57764, lng: -100.36632 },
+  { nombre: 'Centro Histórico', dice: /centro historico|plaza de armas|jardin zenea|el centro de queretaro/, lat: 20.59304, lng: -100.3916 },
+  { nombre: 'Antea', dice: /antea/, lat: 20.67448, lng: -100.43622 },
+  { nombre: 'Galerías Querétaro', dice: /galerias/, lat: 20.57781, lng: -100.40527 },
+  { nombre: 'Uptown Juriquilla', dice: /uptown/, lat: 20.67573, lng: -100.43141 },
+  { nombre: 'Paseo Querétaro', dice: /paseo queretaro/, lat: 20.65678, lng: -100.47558 },
+  { nombre: 'Plaza Boulevares', dice: /boulevares/, lat: 20.61434, lng: -100.38792 },
+  { nombre: 'UAQ', dice: /\buaq\b|universidad autonoma de queretaro/, lat: 20.57974, lng: -100.41088 },
+  { nombre: 'Tec de Monterrey', dice: /\btec\b|tecnologico de monterrey/, lat: 20.61319, lng: -100.40591 },
+  { nombre: 'Universidad Anáhuac', dice: /anahuac/, lat: 20.68098, lng: -100.31381 },
+  { nombre: 'UNAM Juriquilla', dice: /unam/, lat: 20.70555, lng: -100.4443 },
+  { nombre: 'Aeropuerto', dice: /aeropuerto/, lat: 20.62173, lng: -100.19651 },
+  { nombre: 'Central de Autobuses', dice: /central de autobuses|camionera/, lat: 20.57768, lng: -100.35928 },
+  { nombre: 'Querétaro 2000', dice: /queretaro 2000/, lat: 20.62041, lng: -100.39708 },
+  { nombre: 'Alameda', dice: /alameda/, lat: 20.58792, lng: -100.3879 },
+  { nombre: 'Parque Bicentenario', dice: /bicentenario/, lat: 20.73505, lng: -100.45195 },
+  { nombre: 'Hospital General', dice: /hospital general/, lat: 20.57501, lng: -100.41735 },
+  { nombre: 'Hospital Ángeles', dice: /hospital angeles|angeles/, lat: 20.58139, lng: -100.41574 },
+  { nombre: 'Star Médica', dice: /star medica/, lat: 20.61731, lng: -100.40737 },
+  { nombre: 'HEB El Mirador', dice: /heb.*mirador|mirador.*heb|h-e-b.*mirador/, lat: 20.59136, lng: -100.33425 },
+  { nombre: 'Costco', dice: /costco/, lat: 20.61408, lng: -100.39344 },
+  { nombre: 'Walmart El Pueblito', dice: /walmart.*pueblito/, lat: 20.53917, lng: -100.43529 },
+  { nombre: 'La Pirámide (El Pueblito)', dice: /piramide/, lat: 20.54216, lng: -100.45218 },
+  { nombre: 'Plaza de Toros Santa María', dice: /plaza de toros|santa maria/, lat: 20.5749, lng: -100.40529 },
+  { nombre: 'Acueducto', dice: /acueducto|los arcos/, lat: 20.59514, lng: -100.37448 },
+  { nombre: 'Cimatario', dice: /cimatario/, lat: 20.58112, lng: -100.39176 },
+  { nombre: 'Bernardo Quintana', dice: /bernardo quintana/, lat: 20.54496, lng: -100.39547 },
+  { nombre: 'Constituyentes', dice: /constituyentes/, lat: 20.62455, lng: -100.39067 },
+  { nombre: 'Parque Industrial El Marqués', dice: /parque industrial.*marques/, lat: 20.56061, lng: -100.27802 },
+  { nombre: 'Parque Industrial Querétaro', dice: /parque industrial/, lat: 20.82607, lng: -100.43816 },
+]
+
+// Ubicar un lugar en el mapa (lo mismo que usa el mapa de la app: OpenStreetMap).
+// Solo dentro del área de Querétaro. Se guarda en memoria para no repetir.
+const lugares = new Map<string, { lat: number; lng: number; nombre: string } | null>()
+export async function ubicarLugar(lugar: string): Promise<{ lat: number; lng: number; nombre: string } | null> {
+  const k = normal(lugar)
+  const conocido = LUGARES.find(l => l.dice.test(k))
+  if (conocido) return { lat: conocido.lat, lng: conocido.lng, nombre: conocido.nombre }
+  if (lugares.has(k)) return lugares.get(k)!
+  const q = /quer[eé]taro|qro/i.test(lugar) ? lugar : `${lugar}, Querétaro`
+  let res: { lat: number; lng: number; nombre: string } | null = null
+  try {
+    // Caja del área metropolitana (Querétaro, Corregidora, El Marqués, Juriquilla).
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=mx&accept-language=es&viewbox=-100.60,20.85,-100.15,20.45&bounded=1&q=${encodeURIComponent(q)}`
+    const r = await fetch(url, { headers: { 'User-Agent': 'ValeraApp-bot/1.0' }, signal: AbortSignal.timeout(6000) })
+    const j = await r.json()
+    if (j?.[0]) res = { lat: Number(j[0].lat), lng: Number(j[0].lon), nombre: String(j[0].display_name ?? lugar).split(',').slice(0, 2).join(',') }
+  } catch (e) { console.warn('[inventario] nominatim', String(e)) }
+  if (!res) {
+    try {
+      const r = await fetch(`https://photon.komoot.io/api/?limit=1&lat=20.59&lon=-100.39&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(6000) })
+      const f = (await r.json())?.features?.[0]
+      const [lng, lat] = f?.geometry?.coordinates ?? []
+      if (lat && lng && lat > 20.4 && lat < 20.9 && lng > -100.65 && lng < -100.1) res = { lat, lng, nombre: String(f.properties?.name ?? lugar) }
+    } catch (e) { console.warn('[inventario] photon', String(e)) }
+  }
+  lugares.set(k, res)
+  return res
+}
+
 const COLS = 'id, codigo, titulo, precio, tipo, recamaras, banos, m2, estacionamientos, direccion, zona, estado_mx, lat, lng, destacada, caracteristicas_texto, descripcion_corta, descripcion'
 
 // deno-lint-ignore no-explicit-any
@@ -86,7 +153,19 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   }
   // "Parecida a la VR-455": misma zona aproximada por distancia.
   let centro: { lat: number; lng: number } | null = null
-  if (f.parecida_a) {
+  let refCentro = f.parecida_a ?? ''
+  if (f.cerca_de) {
+    const lug = await ubicarLugar(f.cerca_de)
+    if (lug) { centro = { lat: lug.lat, lng: lug.lng }; refCentro = f.cerca_de }
+  }
+  if (f.cerca_de && !centro && !(f.zonas ?? []).length) {
+    // No se ubicó en el mapa: se busca como colonia/zona por su nombre.
+    const r0 = resolverZona(f.cerca_de)
+    r0.principales.forEach(k => principales.add(k)); r0.secundarios.forEach(k => secundarios.add(k))
+    if (r0.principales.length) porZona.push(r0.principales)
+    f = { ...f, cerca_de: undefined }
+  }
+  if (!centro && f.parecida_a) {
     const { data: ref } = await db.from('propiedades').select('lat, lng, direccion').eq('codigo', f.parecida_a.toUpperCase()).maybeSingle()
     if (ref?.lat && ref?.lng) centro = { lat: Number(ref.lat), lng: Number(ref.lng) }
     excluir.add(f.parecida_a.toUpperCase())
@@ -131,10 +210,13 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     if (p.destacada) pts += 0.5
     let dist: number | null = null
     if (centro && p.lat && p.lng) { dist = km(centro, { lat: Number(p.lat), lng: Number(p.lng) }); pts += dist <= (f.radio_km ?? 4) ? 3 : dist <= (f.radio_km ?? 4) * 2 ? 1 : -2 }
+    else if (centro) pts -= 3   // sin ubicación en el mapa: no se puede saber si está cerca
     // A cuál de las zonas que pidió pertenece (para alternarlas).
     const grupo = porZona.findIndex(ks => ks.some(k => dir.includes(normal(k))))
     return { p, pts, tiene, dist, dir, grupo }
-  }).filter(x => !excluir.has(x.p.codigo) && !zonasNo.some(z => x.dir.includes(z)))
+  }).filter(x => !excluir.has(x.p.codigo) && !zonasNo.some(z => x.dir.includes(z))
+    // "Cerca de un lugar": solo las que de verdad quedan cerca (máx. 2 veces el radio).
+    && !(f.cerca_de && centro && (x.dist == null || x.dist > (f.radio_km ?? 4) * 2)))
   puntuadas.sort((a, b) => b.pts - a.pts || Number(b.p.precio) - Number(a.p.precio))
   // Si pidió varias zonas ("El Mirador y Corregidora"), se alternan: la mejor
   // de cada una, luego la segunda de cada una…
@@ -157,7 +239,7 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     codigo: p.codigo, titulo: p.titulo, precio: Number(p.precio), foto: fotos[p.id] ?? null,
     recamaras: p.recamaras ?? null, banos: p.banos ?? null, m2: p.m2 ?? null, estacionamientos: p.estacionamientos ?? null,
     zona: ubicar(p.direccion, p.titulo) ?? p.zona ?? null, ubicacion: ubicar(p.direccion, p.titulo),
-    extras: [tiene.length ? `Tiene: ${tiene.join(', ')}` : '', dist != null ? `a ${dist.toFixed(1)} km de ${f.parecida_a}` : '',
+    extras: [tiene.length ? `Tiene: ${tiene.join(', ')}` : '', dist != null ? `a ${dist.toFixed(1)} km de ${refCentro}` : '',
       String(p.caracteristicas_texto || p.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 200)].filter(Boolean).join(' · ') || null,
   }))
 }
