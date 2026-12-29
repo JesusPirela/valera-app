@@ -108,6 +108,7 @@ export default function BotCampanias() {
   const [contactar, setContactar] = useState<Conv | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [buscar, setBuscar] = useState('')
+  const [filtroAsesor, setFiltroAsesor] = useState<string | null>(null)   // null = todos · 'sin' = sin asesor
   const [miRol, setMiRol] = useState<string | null>(null)
   useEffect(() => {
     supabase.auth.getUser().then(async ({ data }) => {
@@ -244,12 +245,20 @@ export default function BotCampanias() {
   const nombreDe = useMemo(() => Object.fromEntries(asesores.map(a => [a.id, a.nombre])), [asesores])
   const q = buscar.trim().toLowerCase()
   const pasa = (n: string | null, t: string | null) => !q || (n ?? '').toLowerCase().includes(q) || (t ?? '').includes(q)
-  const leadsF = leads.filter(l => pasa(l.nombre, l.telefono))
+  // Filtro por asesor: en los leads cuenta el responsable de su ficha; en las pláticas, a quién se la asignó el bot.
+  const deAsesor = (id: string | null | undefined) => !filtroAsesor || (filtroAsesor === 'sin' ? !id : id === filtroAsesor)
+  const leadsF = leads.filter(l => pasa(l.nombre, l.telefono) && deAsesor(l.cli?.responsable_id))
   const porEtapa = useMemo(() => {
     const m: Record<Etapa, Conv[]> = { leads: [], pendiente: [], esperando: [], conversando: [], listo: [], asignado: [], descartado: [] }
-    for (const v of convs) if (pasa(v.nombre, v.telefono)) m[etapaDeConv(v as any)]?.push(v)
+    for (const v of convs) if (pasa(v.nombre, v.telefono) && deAsesor(v.asignado_a)) m[etapaDeConv(v as any)]?.push(v)
     return m
-  }, [convs, q])
+  }, [convs, q, filtroAsesor])
+  // Asesores que tienen algo en esta campaña (para los chips del filtro), con cuántos.
+  const asesoresCamp = useMemo(() => {
+    const n: Record<string, number> = {}
+    for (const v of convs) if (v.asignado_a) n[v.asignado_a] = (n[v.asignado_a] ?? 0) + 1
+    return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([id, k]) => ({ id, k }))
+  }, [convs])
   const cuenta = (k: Etapa) => k === 'leads' ? leadsF.length : porEtapa[k].length
   const listos = convs.filter(v => v.estado === 'listo')
 
@@ -490,6 +499,19 @@ export default function BotCampanias() {
               ))}
             </View>
           </View>
+          {asesoresCamp.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, gap: 8, paddingBottom: 4 }} style={{ flexGrow: 0 }}>
+              {[{ id: null as string | null, txt: 'Todos' }, ...asesoresCamp.map(a => ({ id: a.id as string | null, txt: `👤 ${nombreDe[a.id] ?? 'Asesor'} · ${a.k}` })), { id: 'sin', txt: 'Sin asesor' }].map(o => {
+                const on = filtroAsesor === o.id
+                return (
+                  <TouchableOpacity key={o.id ?? 'todos'} onPress={() => setFiltroAsesor(o.id)}
+                    style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: on ? MORADO : c.border, backgroundColor: on ? MORADO : c.card }}>
+                    <Text style={{ color: on ? '#fff' : c.text, fontWeight: '700', fontSize: 12 }}>{o.txt}</Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </ScrollView>
+          )}
 
           {vista === 'embudo' ? (
             // Columnas tipo tablero, una por etapa
