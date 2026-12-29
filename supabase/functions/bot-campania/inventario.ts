@@ -223,7 +223,8 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     && !(recMin && (x.p.recamaras == null || Number(x.p.recamaras) < recMin))
     // "Cerca de un lugar": solo las que de verdad quedan cerca (máx. 2 veces el radio).
     && !(f.cerca_de && centro && (x.dist == null || x.dist > (f.radio_km ?? 4) * 2)))
-  puntuadas.sort((a, b) => b.pts - a.pts || Number(b.p.precio) - Number(a.p.precio))
+  // Con presupuesto: lo más cercano al tope primero. Sin presupuesto: de menor a mayor precio.
+  puntuadas.sort((a, b) => b.pts - a.pts || (f.presupuesto_max ? Number(b.p.precio) - Number(a.p.precio) : Number(a.p.precio) - Number(b.p.precio)))
   // Si pidió varias zonas ("El Mirador y Corregidora"), se alternan: la mejor
   // de cada una, luego la segunda de cada una…
   let elegidas = puntuadas.slice(0, limite)

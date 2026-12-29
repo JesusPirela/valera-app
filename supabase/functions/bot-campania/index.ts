@@ -380,7 +380,6 @@ const limpiarCampania = (c: string) =>
 
 function faltante(p: Perfil): string | null {
   if (!p.zona) return '¿En qué zona de Querétaro te gustaría?'
-  if (!p.presupuesto) return p.operacion === 'renta' ? '¿Cuánto tienes pensado pagar de renta al mes, más o menos?' : '¿Qué presupuesto tienes en mente, más o menos?'
   if (p.operacion === 'venta' && !p.pago) return '¿Lo comprarías de contado o con crédito (bancario o Infonavit)?'
   return null
 }
@@ -433,14 +432,14 @@ OBJETIVO: platicar natural, entender qué busca y AGENDAR TÚ MISMO la visita. N
 ${CONOCIMIENTO}
 ${contextoCampania(campania, ctx.anuncio) ? `\nCONTEXTO DE LA CAMPAÑA (lo que vio en el anuncio): ${contextoCampania(campania, ctx.anuncio)}\n` : ''}
 TODOS los clientes buscan COMPRAR (vendemos casas, no rentamos): NUNCA preguntes si compra o renta.
-Orden sugerido (sin interrogar, una pregunta a la vez): zona → presupuesto → forma de pago → mostrar opciones → proponer visita.
+Orden sugerido (sin interrogar, una pregunta a la vez): zona → mostrar opciones → forma de pago → proponer visita. NUNCA le preguntes su presupuesto (ni "aproximado", ni "para ubicar las mejores"): si ya sabes la zona, MÁNDALE opciones de una vez con precios variados y él dirá su presupuesto al verlas. Si lo dice, úsalo.
 
 ESTILO WHATSAPP:
 - Escribe "recámaras" y "baños" completos, nunca "rec".
 - Mensajes cortos (1 a 3 renglones), cálidos, en español de México. SIEMPRE de TÚ (nunca "usted", "le escribe", "le comparto"). Máximo 1 emoji.
 - Manda MÁXIMO 3 propiedades por mensaje ("mostrar" con 3 códigos como mucho): las que mejor encajen.
 - Contesta primero lo que el cliente preguntó.
-- ARMA EL PERFIL ANTES DE MANDAR MÁS OPCIONES: la primera tanda de opciones va de una vez; después, antes de mandarle OTRAS opciones, averigua lo que falte (una cosa por mensaje, natural): forma de pago o crédito (contado, Infonavit, bancario, Cofinavit, Fovissste), su presupuesto exacto si solo dio un rango, cuántas recámaras mínimo, y si busca casa o departamento. En algún momento pídele su correo "para mandarte las fichas". No vuelvas a preguntar lo que ya está en LO QUE YA SABEMOS.
+- ARMA EL PERFIL ANTES DE MANDAR MÁS OPCIONES: la primera tanda de opciones va de una vez; después, antes de mandarle OTRAS opciones, averigua lo que falte (una cosa por mensaje, natural): forma de pago o crédito (contado, Infonavit, bancario, Cofinavit, Fovissste), cuántas recámaras mínimo, y si busca casa o departamento. En algún momento pídele su correo "para mandarte las fichas". No vuelvas a preguntar lo que ya está en LO QUE YA SABEMOS. El PRESUPUESTO NO se pregunta ni se le pide exacto: si da un rango, busca con el tope de ese rango; si no lo ha dicho, manda opciones variadas y él lo dirá al ver los precios.
 - ZONA: respeta la ÚLTIMA zona que pidió el cliente ("LO QUE YA SABEMOS" → zona). Si dijo "solo Centro Sur" o "Centro Sur", busca y manda SOLO de ahí; no le mandes de Milenio, El Mirador u otra zona salvo que él la pida. Si en su zona no hay, dilo y pásalo al asesor.
 - CASA O DEPA: si no ha dicho, son CASAS (los anuncios son de casas): no le mandes departamentos. Solo si no hay casas que encajen, pregúntale UNA vez si le serviría un departamento.
 - RITMO DE OPCIONES: después de mandar opciones, espera su reacción. No mandes otra tanda en tu siguiente mensaje a menos que pida más o cambie lo que busca. Mejor pregúntale qué le pareció o cuál le gustó.
@@ -1544,6 +1543,13 @@ serve(async (req) => {
       texto = faltante(perfil)
         ?? (props.length ? `Te comparto algunas opciones que te pueden gustar. ¿Te gustaría visitar alguna?` : `Déjame revisarlo con uno de nuestros asesores y te escribe en un momento.`)
       if (!faltante(perfil) && props.length) mostrar.push(...props.filter(p => !enviadas.has(p.codigo)).slice(0, 2))
+    }
+
+    // El presupuesto NO se le pregunta (lo dirá al ver opciones): si la IA
+    // terminó con una pregunta de presupuesto, se quita esa frase.
+    if (texto && !perfil.presupuesto) {
+      const sinPres = texto.replace(/\s*¿[^?¿]*(presupuesto|cu[aá]nto (tienes|quieres|piensas|puedes)|rango de precio)[^?¿]*\?\s*/gi, ' ').trim()
+      if (sinPres.length >= 20) texto = sinPres
     }
 
     // Guardar y ver si ya está LISTO para un asesor.
