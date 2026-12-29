@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, ActivityIndicator,
-  Image, KeyboardAvoidingView, Platform, useWindowDimensions,
+  Image, KeyboardAvoidingView, Platform, useWindowDimensions, Alert,
 } from 'react-native'
 import { abrirWhatsApp } from '../../lib/abrir-whatsapp'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -67,6 +67,7 @@ export default function SimuladorBot() {
 
   const [real, setReal] = useState(false)
   const [pausado, setPausado] = useState(false)
+  const [enCrm, setEnCrm] = useState(false)
   const [mio, setMio] = useState('')
   const realRef = useRef(false)
   useEffect(() => {
@@ -97,6 +98,7 @@ export default function SimuladorBot() {
           else if (llegaron > 0) { if (abajoRef.current) bajar(); else setNuevos(x => x + llegaron) }
         }
         if (v.cita?.texto) setCita(v.cita.texto)
+        setEnCrm(v.estado === 'asignado')
         if (v.estado === 'asignado') setEstado('Ya está en el CRM de un asesor: el bot ya no contesta')
         else if (v.estado === 'listo') setEstado('✅ Listo para asignar a un asesor')
         else if (v.estado === 'no_interesa') setEstado('No le interesa')
@@ -116,6 +118,23 @@ export default function SimuladorBot() {
     })
     if (error || data?.error) throw new Error(data?.error ?? error?.message ?? 'Error')
     return data
+  }
+
+  // Pasarlo YA al CRM de Leads de su asesor asignado: el bot se calla, al
+  // asesor le llega el aviso (popup + WhatsApp) y al cliente su contacto.
+  async function pasarAlCrm() {
+    if (!conv) return
+    const msg = 'Se va al CRM de Leads de su asesor asignado, el bot deja de contestarle y al asesor le llega el aviso. ¿Lo pasamos?'
+    const ok = Platform.OS === 'web' ? window.confirm(msg) : await new Promise<boolean>(r => Alert.alert('Pasar al CRM del asesor', msg, [{ text: 'Cancelar', style: 'cancel', onPress: () => r(false) }, { text: 'Pasar', onPress: () => r(true) }]))
+    if (!ok) return
+    setCargando(true)
+    const { data, error } = await supabase.functions.invoke('bot-campania', { body: { pasar_crm: [conv] } })
+    setCargando(false)
+    const err = data?.error ?? error?.message ?? data?.errores?.[0]
+    if (err) return setEstado(`⚠️ ${err}`)
+    if (data?.ya) return setEstado('Ya estaba en el CRM de su asesor.')
+    setEnCrm(true); setPausado(true)
+    setEstado(`✅ Pasó al CRM de Leads de ${String(data?.nombres?.[0] ?? 'su asesor').replace(/\s*\(\d+\)$/, '')}. Le avisamos en la app y por WhatsApp.`)
   }
 
   async function pausar(v: boolean) {
@@ -215,6 +234,11 @@ export default function SimuladorBot() {
         {(!conv || (!chat.length && !real)) && (
           <TouchableOpacity style={s.pill} onPress={iniciar} disabled={cargando}>
             <Text style={s.pillTxt}>{chat.length ? (angosto ? '↺' : '↺ Reiniciar') : conv ? '🤖 Contactar' : '▶ Empezar'}</Text>
+          </TouchableOpacity>
+        )}
+        {!!conv && real && !enCrm && (
+          <TouchableOpacity style={[s.pill, { backgroundColor: '#7c3aed' }]} onPress={pasarAlCrm} disabled={cargando}>
+            <Text style={[s.pillTxt, { color: '#fff' }]}>{angosto ? '📥' : '📥 Pasar al CRM del asesor'}</Text>
           </TouchableOpacity>
         )}
         {!!conv && (

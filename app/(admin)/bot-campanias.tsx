@@ -91,6 +91,7 @@ export default function BotCampanias() {
   const [config, setConfig] = useState(false)
   const [elegidos, setElegidos] = useState<Set<string>>(new Set())   // listos a asignar
   const [leadsSel, setLeadsSel] = useState<Set<string>>(new Set())   // leads a mandar al bot
+  const [alCrm, setAlCrm] = useState<Set<string>>(new Set())   // pláticas a pasar ya al CRM de su asesor
   const [picker, setPicker] = useState<null | 'asignar' | 'auto'>(null)
   const [pools, setPools] = useState<Pool[]>([])
   // Editar quién está en una pool (sacar a alguien temporalmente y regresarlo).
@@ -213,7 +214,7 @@ export default function BotCampanias() {
               <TouchableOpacity key={x.id} activeOpacity={0.85}
                 style={[s.campCard, { backgroundColor: c.card, borderColor: c.border }, ancho && { width: '32%' as any, minWidth: 300 }]}
                 onPress={() => {
-                  setSel(x.id); setElegidos(new Set()); setLeadsSel(new Set()); setCargando(true)
+                  setSel(x.id); setElegidos(new Set()); setLeadsSel(new Set()); setAlCrm(new Set()); setCargando(true)
                   setEtapa(n('conversando') || n('listo') ? 'conversando' : 'leads')
                 }}>
                 <View style={[s.fila, { gap: 8 }]}>
@@ -277,6 +278,26 @@ export default function BotCampanias() {
       avisar(ok ? `✅ ${ok} lead${ok === 1 ? '' : 's'} enviado${ok === 1 ? '' : 's'} a ${nombreDe[asesor] ?? 'el asesor'}` : 'No se pudo',
         err ?? (data?.errores?.length ? data.errores[0] : 'Ya le aparecen en su CRM con el perfil y la plática del bot, y le llegó un aviso por WhatsApp.'))
     }
+    cargar()
+  }
+  // Pasar ya al CRM de LEADS de su asesor asignado (o el que le toque de la
+  // campaña): el bot se calla, al asesor le llega el popup, la pestaña roja y
+  // el WhatsApp, y al cliente el contacto de su asesor.
+  async function pasarCrm(ids: string[]) {
+    if (!ids.length) return
+    if (!(await confirmar(`¿Pasar ${ids.length === 1 ? 'este cliente' : `${ids.length} clientes`} al CRM de su asesor?`,
+      'Llegan a su CRM de Leads con la etiqueta 🆕, el bot deja de contestarles y al asesor le llega el aviso en la app y por WhatsApp.', 'Pasar'))) return
+    setTrabajando(true)
+    const { data, error } = await supabase.functions.invoke('bot-campania', { body: { pasar_crm: ids } })
+    setTrabajando(false); setAlCrm(new Set())
+    const err = data?.error ?? error?.message
+    if (err) return avisar('No se pudo', err)
+    const partes = [
+      data?.ok ? `✅ ${data.ok} pasado${data.ok === 1 ? '' : 's'}${data?.nombres?.length ? `: ${data.nombres.join(', ')}` : ''}` : null,
+      data?.ya ? `${data.ya} ya estaba${data.ya === 1 ? '' : 'n'} en el CRM de su asesor` : null,
+      ...(data?.errores ?? []).slice(0, 5).map((e: string) => `⚠️ ${e}`),
+    ].filter(Boolean)
+    avisar(data?.ok ? 'Listo' : 'Sin cambios', partes.join('\n') || 'No había nada que pasar.')
     cargar()
   }
   async function ponerAuto(asesor: string | null) {
@@ -375,10 +396,15 @@ export default function BotCampanias() {
     const ultimo = v.mensajes?.[v.mensajes.length - 1]
     const nuevo = ultimo?.rol === 'cliente'
     const on = elegidos.has(v.id)
+    // Se puede pasar al CRM del asesor si es real y el bot todavía lo tiene.
+    const puedePasar = !v.simulacion && !['asignado', 'no_interesa', 'sin_respuesta'].includes(v.estado)
+    const onC = alCrm.has(v.id)
     return (
-      <View style={[s.card, { backgroundColor: c.card, borderColor: on ? VERDE : c.border }]}>
+      <View style={[s.card, { backgroundColor: c.card, borderColor: onC ? MORADO : on ? VERDE : c.border }]}>
         <View style={s.fila}>
-          {v.estado === 'listo' && <Check on={on} onPress={() => alternar(elegidos, setElegidos, v.id)} />}
+          {puedePasar
+            ? <Check on={onC} onPress={() => alternar(alCrm, setAlCrm, v.id)} />
+            : v.estado === 'listo' && <Check on={on} onPress={() => alternar(elegidos, setElegidos, v.id)} />}
           <Avatar n={v.nombre} color={et.color} />
           <TouchableOpacity style={{ flex: 1, minWidth: 0 }} onPress={() => v.estado === 'pendiente' ? setContactar(v) : abrirPlatica(v.id)}>
             <Text style={[s.nombre, { color: c.text }]} numberOfLines={1}>{v.nombre ?? 'Lead'}</Text>
@@ -406,6 +432,7 @@ export default function BotCampanias() {
             ? <Pastilla txt="🤖 Que el bot lo contacte" color={VERDE} solido onPress={() => setContactar(v)} />
             : <Pastilla txt={`💬 Ver plática (${v.mensajes?.length ?? 0})`} color={TEAL} solido onPress={() => abrirPlatica(v.id)} />}
           <Pastilla txt="📲 WhatsApp" color="#25a244" onPress={() => abrirWhatsApp(v.telefono)} />
+          {puedePasar && <Pastilla txt="📥 Pasar al CRM" color={MORADO} onPress={() => pasarCrm([v.id])} />}
           {v.estado === 'listo' && <Pastilla txt="👤 Asignar" color={MORADO} onPress={() => { setElegidos(new Set([v.id])); setPicker('asignar') }} />}
           {v.estado !== 'pendiente' && v.simulacion && !v.asignado_a && v.estado !== 'no_interesa' &&
             <Pastilla txt="📲 Contactar de verdad" color={VERDE} onPress={() => setContactar(v)} />}
@@ -428,7 +455,7 @@ export default function BotCampanias() {
   return (
     <View style={[s.page, { backgroundColor: c.bg }]}>
       <View style={s.header}>
-        <TouchableOpacity style={s.redondo} onPress={() => sel ? (setSel(null), setElegidos(new Set()), setLeadsSel(new Set()), setBuscar('')) : router.canGoBack() ? router.back() : router.replace('/(admin)/leads-campanias')}>
+        <TouchableOpacity style={s.redondo} onPress={() => sel ? (setSel(null), setElegidos(new Set()), setLeadsSel(new Set()), setAlCrm(new Set()), setBuscar('')) : router.canGoBack() ? router.back() : router.replace('/(admin)/leads-campanias')}>
           <Text style={s.redondoTxt}>←</Text>
         </TouchableOpacity>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -534,6 +561,17 @@ export default function BotCampanias() {
                       <Text style={{ color: c.text, fontWeight: '800', fontSize: 12 }}>{leadsSel.size === leadsF.length ? 'Quitar selección' : `Elegir todos (${leadsF.length})`}</Text>
                     </TouchableOpacity>
                   )}
+                  {['pendiente', 'esperando', 'conversando'].includes(e.k) && (() => {
+                    const ids = porEtapa[e.k].filter(v => !v.simulacion).map(v => v.id)
+                    if (!ids.length) return null
+                    const todos = ids.every(id => alCrm.has(id))
+                    return (
+                      <TouchableOpacity style={[s.pastilla, { backgroundColor: c.bg, alignSelf: 'stretch', alignItems: 'center' }]}
+                        onPress={() => { const n = new Set(alCrm); ids.forEach(id => todos ? n.delete(id) : n.add(id)); setAlCrm(n) }}>
+                        <Text style={{ color: c.text, fontWeight: '800', fontSize: 12 }}>{todos ? 'Quitar selección' : `📥 Elegir todos para pasar al CRM (${ids.length})`}</Text>
+                      </TouchableOpacity>
+                    )
+                  })()}
                   <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 90 }} showsVerticalScrollIndicator={false}>
                     {tarjetasDe(e.k)}
                   </ScrollView>
@@ -575,8 +613,18 @@ export default function BotCampanias() {
             </>
           )}
 
-          {(leadsSel.size > 0 || elegidos.size > 0) && (
+          {(leadsSel.size > 0 || elegidos.size > 0 || alCrm.size > 0) && (
             <View style={s.flotanteFila}>
+              {alCrm.size > 0 && (
+                <TouchableOpacity style={[s.flotante, { backgroundColor: MORADO }]} onPress={() => pasarCrm([...alCrm])} disabled={trabajando}>
+                  {trabajando ? <ActivityIndicator color="#fff" /> : <Text style={s.flotanteTxt}>📥 Pasar {alCrm.size} al CRM de su asesor</Text>}
+                </TouchableOpacity>
+              )}
+              {alCrm.size > 0 && (
+                <TouchableOpacity style={[s.flotante, { backgroundColor: '#475569' }]} onPress={() => setAlCrm(new Set())}>
+                  <Text style={s.flotanteTxt}>✕ Quitar selección</Text>
+                </TouchableOpacity>
+              )}
               {leadsSel.size > 0 && (
                 <TouchableOpacity style={[s.flotante, { backgroundColor: VERDE }]} onPress={() => mandarAlBot([...leadsSel])} disabled={trabajando}>
                   {trabajando ? <ActivityIndicator color="#fff" /> : <Text style={s.flotanteTxt}>🤖 Que el bot contacte a {leadsSel.size}</Text>}

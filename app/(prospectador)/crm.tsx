@@ -32,6 +32,7 @@ export { ErrorBoundary } from '../../components/PantallaError'
 import { parseZonasGuardadas } from '../../lib/zonas-interes'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import ProximoContactoModal from '../../components/ProximoContactoModal'
+import { useLeadsNuevos } from '../../lib/leads-nuevos'
 
 type Cliente = {
   id: string
@@ -731,6 +732,7 @@ export default function CRM() {
   // original (ver nota en el parche).
   const teal = tinta(TEAL, c.card)
   const queryClient = useQueryClient()
+  const { data: leadsNuevos } = useLeadsNuevos()
   const { isOnline, refreshPending, syncNow, pendingCount, isSyncing } = useOfflineSync()
   const [userRole, setUserRole]           = useState<string | null>(null)
   const [busqueda, setBusqueda]           = useState('')
@@ -1991,10 +1993,10 @@ export default function CRM() {
             resultados (cada quien las suyas; admin/supervisor todas). */}
         {!esAliado(userRole) && (
           <TouchableOpacity
-            style={[s.acceso, { backgroundColor: '#7c3aed' }]}
+            style={[s.acceso, { backgroundColor: !verUid && (leadsNuevos?.count ?? 0) > 0 ? '#dc2626' : '#7c3aed' }]}
             onPress={() => router.push(`/(prospectador)/leads-campania${verUid ? `?verUid=${verUid}` : ''}`)}
           >
-            <Text style={s.accesoTxt} numberOfLines={1}>📣 Leads</Text>
+            <Text style={s.accesoTxt} numberOfLines={1}>{!verUid && (leadsNuevos?.count ?? 0) > 0 ? `🆕 Leads · ${leadsNuevos!.count} nuevo${leadsNuevos!.count === 1 ? '' : 's'}` : '📣 Leads'}</Text>
             {/* La insignia solo cuando hay algo que atender: un "0" parece un
                 problema, y no lo es — es haber terminado. */}
             {leadsCampania.length > 0 && (

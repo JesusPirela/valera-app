@@ -29,6 +29,7 @@ import PopupTrasLlamada from '../../components/PopupTrasLlamada'
 import ValeraAIChatAdmin from '../../components/ValeraAIChatAdmin'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { TIPOS_CON_GLOBO } from '../../lib/notif-categorias'
+import { useLeadsNuevos } from '../../lib/leads-nuevos'
 
 const LOGO = require('../../assets/logo-recortado.png')
 
@@ -336,6 +337,10 @@ export default function ProspectadorLayout() {
     },
   })
   const verChats = asesorOArriba && !esAliado
+  // Le llegó un cliente a su CRM de Leads: la pestaña Clientes se pone roja
+  // con el número hasta que lo abre (ver lib/leads-nuevos.ts).
+  const { data: leadsNuevos } = useLeadsNuevos(!esAliado)
+  const nNuevos = leadsNuevos?.count ?? 0
 
   return (
     <>
@@ -446,8 +451,13 @@ export default function ProspectadorLayout() {
       <Tabs.Screen
         name="crm"
         options={{
-          title: 'Clientes',
-          tabBarIcon: tabIcon('people-outline', 'people'),
+          title: nNuevos > 0 ? 'Clientes 🆕' : 'Clientes',
+          tabBarIcon: nNuevos > 0
+            ? ({ focused }: { color: string; focused: boolean }) => <HoverTabIcon name="people-outline" nameFocused="people" focused={focused} color="#ef4444" />
+            : tabIcon('people-outline', 'people'),
+          tabBarBadge: nNuevos > 0 ? (nNuevos > 99 ? '99+' : nNuevos) : undefined,
+          tabBarBadgeStyle: { backgroundColor: '#dc2626', color: '#fff', fontWeight: '800' },
+          tabBarLabelStyle: nNuevos > 0 ? { color: '#ef4444', fontWeight: '800' } : undefined,
         }}
       />
       <Tabs.Screen

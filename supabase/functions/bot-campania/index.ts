@@ -621,6 +621,22 @@ async function correrSeguimientos(db: any) {
 // Al pasar el cliente a su asesor, el bot le manda el contacto del asesor
 // (nombre y su WhatsApp) para que sepa con quién sigue. Se guarda en la plática.
 // deno-lint-ignore no-explicit-any
+// ── Al CRM de Leads del asesor ─────────────────────────────────────────────
+// Todo cliente que le llega a un asesor (al llegar el lead, cuando el bot lo
+// pasa o cuando el admin lo pasa a mano) aterriza en su CRM de LEADS. La
+// notificación con este título es la que dispara el popup, pinta de rojo la
+// pestaña Clientes y pone la etiqueta "Recién añadido" (ver lib/leads-nuevos.ts).
+export const TITULO_LEAD = '📥 Nuevo en tu CRM de Leads'
+// deno-lint-ignore no-explicit-any
+async function alCrmDeLeads(db: any, clienteId: string, asesorId: string, detalle: string, mensaje: string) {
+  await db.from('clientes').update({ responsable_id: asesorId, es_lead_campania: true, enviado_crm: false, enviado_crm_at: null, en_bandeja_leads: false }).eq('id', clienteId)
+  await db.from('notificaciones').insert({
+    user_id: asesorId, tipo: 'nuevo_cliente', cliente_id: clienteId,
+    titulo: `${TITULO_LEAD} · ${detalle}`, mensaje,
+    accion_url: '/(prospectador)/leads-campania', leida: false, push_enviado: false,
+  })
+}
+
 // Nombre del asesor como lo ve el CLIENTE: sin "Asesor", sin emojis, y con su
 // nombre real si en la app usa un apodo (Rubén usa la cuenta "Rayo⚡").
 const NOMBRE_REAL: [RegExp, string][] = [[/^rayo\b/i, 'Ruben Lopez']]
@@ -788,6 +804,55 @@ serve(async (req) => {
     // se queda con él; si no, el siguiente de la pool. La ficha queda en su CRM
     // "por perfilar" (se reutiliza la que ya exista sin contactar, para no
     // duplicar) y el bot sigue platicando si el cliente contesta.
+    // ── Pasar al CRM del asesor (a mano, desde la plática o el embudo) ───────
+    // El cliente aterriza en el CRM de Leads de su asesor asignado (o el que le
+    // toque de la campaña), el bot se calla, al asesor le llega el aviso (popup
+    // y WhatsApp) y al cliente el contacto de su asesor.
+    if (Array.isArray(body.pasar_crm)) {
+      const ids = (body.pasar_crm as unknown[]).map(String).slice(0, 100)
+      const { data: cvs } = await db.from('bot_conversaciones')
+        .select('id, nombre, telefono, perfil, cita, cliente_id, lead_id, asignado_a, bot_pausado, simulacion, mensajes, campanias(nombre, bot_pool_id, bot_asesor_auto, asignado_a)')
+        .in('id', ids)
+      const res = { ok: 0, ya: 0, errores: [] as string[], asesores: {} as Record<string, number> }
+      // deno-lint-ignore no-explicit-any
+      for (const cv of (cvs ?? []) as any[]) {
+        if (!staff && cv.asignado_a !== quien.id) { res.errores.push(`${cv.nombre ?? 'Cliente'}: no es tuyo`); continue }
+        const destino: string | null = cv.asignado_a ?? cv.campanias?.bot_asesor_auto
+          ?? (cv.campanias?.bot_pool_id ? await siguienteDePool(db, cv.campanias.bot_pool_id) : null) ?? cv.campanias?.asignado_a ?? null
+        if (!destino) { res.errores.push(`${cv.nombre ?? 'Cliente'}: la campaña no tiene asesor`); continue }
+        let cid: string | null = cv.cliente_id ?? null
+        if (!cid) {
+          const { data, error } = await db.rpc('bot_asignar', { p_conv: cv.id, p_asesor: destino })
+          if (error || !data) { res.errores.push(`${cv.nombre ?? 'Cliente'}: ${error?.message ?? 'no se pudo crear su ficha'}`); continue }
+          cid = String(data)
+          await db.from('notificaciones').delete().eq('cliente_id', cid).eq('user_id', destino).like('titulo', '🤖%').gte('created_at', new Date(Date.now() - 120_000).toISOString())
+        } else {
+          // Ya lo tomó el asesor y lo pasó a su CRM normal: se queda ahí.
+          const { data: cl } = await db.from('clientes').select('enviado_crm, responsable_id').eq('id', cid).maybeSingle()
+          if (cl?.enviado_crm && cv.bot_pausado && cl.responsable_id === destino) { res.ya++; continue }
+        }
+        const pf = cv.perfil ?? {}
+        const datos = [pf.zona, pf.presupuesto ? dinero(pf.presupuesto) : null, pf.recamaras ? `${pf.recamaras} recámaras` : null, pf.pago].filter(Boolean).join(' · ')
+        await alCrmDeLeads(db, cid, destino, 'te lo pasaron del bot', `${cv.nombre ?? 'Cliente'} — ${cv.campanias?.nombre ?? 'campaña'}${datos ? ` · ${datos}` : ''}. Escríbele.`)
+        const ahora = new Date().toISOString()
+        await db.from('bot_conversaciones').update({
+          estado: 'asignado', asignado_a: destino, asignado_at: ahora, cliente_id: cid,
+          bot_pausado: true, pausado_por: destino, pausado_at: ahora, updated_at: ahora,
+        }).eq('id', cv.id)
+        if (cv.lead_id) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
+        if (cv.simulacion === false) {
+          await avisarAsesorWA(db, destino, { nombre: cv.nombre, telefono: cv.telefono, perfil: pf, campanias: cv.campanias }, cv.cita?.texto ?? null)
+          await mandarContactoAsesor(db, cv.id, destino, String(cv.telefono ?? ''), lineaDePlatica(cv.mensajes ?? []))
+        }
+        res.ok++
+        res.asesores[destino] = (res.asesores[destino] ?? 0) + 1
+      }
+      const ids2 = Object.keys(res.asesores)
+      const { data: ps } = ids2.length ? await db.from('profiles').select('id, nombre').in('id', ids2) : { data: [] }
+      const nombres = ((ps ?? []) as { id: string; nombre: string }[]).map(p => `${String(p.nombre ?? '').replace(/^Asesor\s+/i, '')} (${res.asesores[p.id]})`)
+      return json({ ...res, nombres })
+    }
+
     if (body.asignar_pendientes === true) {
       if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
       const { data: pend } = await db.from('bot_conversaciones')
@@ -819,12 +884,12 @@ serve(async (req) => {
           // Ficha sin contactar que ya existía (p. ej. en la bandeja de Martin): se reusa.
           const libre = clis[0]
           if (libre) {
-            await db.from('clientes').update({ responsable_id: asesor, es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora }).eq('id', libre.id)
+            await db.from('clientes').update({ responsable_id: asesor, es_lead_campania: true, enviado_crm: false, enviado_crm_at: null }).eq('id', libre.id)
             cid = libre.id
           } else {
             const { data: nuevo } = await db.from('clientes').insert({
               nombre: String(pf.nombre || cv.nombre || 'Lead de campaña'), telefono: cv.telefono, fuente_lead: 'campana_fb', estado: 'por_perfilar',
-              responsable_id: asesor, es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora,
+              responsable_id: asesor, es_lead_campania: true, enviado_crm: false,
               zona_busqueda: pf.zona ?? null, presupuesto: pf.presupuesto ? String(pf.presupuesto) : null,
             }).select('id').single()
             cid = nuevo?.id ?? null
@@ -832,12 +897,8 @@ serve(async (req) => {
         }
         await db.from('bot_conversaciones').update({ asignado_a: asesor, asignado_at: ahora, cliente_id: cid }).eq('id', cv.id)
         if (cv.lead_id && cid) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
-        await db.from('notificaciones').insert({
-          user_id: asesor, tipo: 'nuevo_cliente', cliente_id: cid,
-          titulo: '📢 Te asignaron un lead que ya platica con el bot',
-          mensaje: `${cv.nombre ?? 'Lead'} — ${cv.campanias?.nombre ?? 'campaña'}. Revisa cómo va la plática y entra cuando quieras.`,
-          accion_url: `/(prospectador)/platica-bot?conv=${cv.id}`, leida: false, push_enviado: false,
-        })
+        if (cid && !contactado) await alCrmDeLeads(db, cid, asesor, 'el bot ya le escribe',
+          `${cv.nombre ?? 'Lead'} — ${cv.campanias?.nombre ?? 'campaña'}. Revisa cómo va la plática y entra cuando quieras.`)
         const { data: pa } = await db.from('profiles').select('nombre').eq('id', asesor).maybeSingle()
         res.push({ nombre: cv.nombre, asesor: pa?.nombre ?? asesor, como })
       }
@@ -1649,7 +1710,6 @@ serve(async (req) => {
           .map(m => `${m.rol === 'cliente' ? 'Cliente' : 'Valera'}: ${m.texto}`).join('\n')
         const upd: Record<string, unknown> = {
           estado: citaTxt ? 'cita_por_agendar' : 'buscando_opciones', respuesta_cliente: true,
-          enviado_crm: true, enviado_crm_at: new Date().toISOString(), en_bandeja_leads: false,
         }
         if (perfil.operacion) upd.tipo_operacion = perfil.operacion
         if (perfil.zona) upd.zona_busqueda = perfil.zona
@@ -1658,12 +1718,8 @@ serve(async (req) => {
         await db.from('clientes').update(upd).eq('id', conv.cliente_id)
         if (conv.asignado_a) {
           await db.from('interacciones').insert({ cliente_id: conv.cliente_id, user_id: conv.asignado_a, tipo: 'nota', descripcion: `${nota}\n\n💬 Plática con el bot:\n${platica}` })
-          await db.from('notificaciones').insert({
-            user_id: conv.asignado_a, tipo: 'nuevo_cliente', cliente_id: conv.cliente_id,
-            titulo: citaTxt ? '🤖📅 El bot le agendó cita a tu lead' : '🤖 El bot perfiló a tu lead',
-            mensaje: `${conv.nombre ?? 'Tu lead'}${citaTxt ? ` quiere visitar: ${citaTxt}. Confírmale por WhatsApp.` : ' ya está perfilado. Escríbele.'}`,
-            accion_url: `/(prospectador)/detalle-cliente?id=${conv.cliente_id}`, leida: false, push_enviado: false,
-          })
+          await alCrmDeLeads(db, conv.cliente_id, conv.asignado_a, citaTxt ? 'el bot le agendó cita' : 'perfilado por el bot',
+            `${conv.nombre ?? 'Tu lead'}${citaTxt ? ` quiere visitar: ${citaTxt}. Confírmale por WhatsApp.` : ' ya está perfilado. Escríbele.'}`)
           await avisarAsesorWA(db, conv.asignado_a, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, citaTxt)
         }
         await db.from('bot_conversaciones').update({ estado: 'asignado', asignado_at: new Date().toISOString() }).eq('id', conv.id)
@@ -1678,9 +1734,15 @@ serve(async (req) => {
           destino = await siguienteDePool(db, conv.campanias.bot_pool_id)
         }
         if (destino) {
-          const { error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: destino })
+          const { data: cidA, error } = await db.rpc('bot_asignar', { p_conv: conv.id, p_asesor: destino })
           if (error) console.warn('[bot-campania] asignar', error.message)
           else {
+            if (cidA) {
+              // La función de la base deja su propio aviso: se cambia por el de "CRM de Leads".
+              await db.from('notificaciones').delete().eq('cliente_id', cidA).eq('user_id', destino).like('titulo', '🤖%').gte('created_at', new Date(Date.now() - 120_000).toISOString())
+              await alCrmDeLeads(db, String(cidA), destino, cita?.texto ?? conv.cita?.texto ? 'el bot le agendó cita' : 'perfilado por el bot',
+                `${conv.nombre ?? 'Un lead'} de ${conv.campanias?.nombre ?? 'campaña'} ya está perfilado. Escríbele.`)
+            }
             const { data: pd } = await db.from('profiles').select('nombre').eq('id', destino).maybeSingle()
             estado = 'asignado'; asignadoA = pd?.nombre ? String(pd.nombre).replace(/^Asesor\s+/i, '') : asesor
             await avisarAsesorWA(db, destino, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, cita?.texto ?? conv.cita?.texto)

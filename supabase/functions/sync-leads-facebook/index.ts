@@ -110,7 +110,9 @@ serve(async (req) => {
           const { data: cli } = await db.from('clientes').insert({
             nombre, telefono: n.telefono || '', email: n.email || null,
             fuente_lead: 'campana_fb', estado: 'por_perfilar', responsable_id: asesor,
-            es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora,
+            // Aterriza en su CRM de LEADS (no en el normal): ahí lo ve con la
+            // etiqueta "Recién añadido" mientras el bot le escribe.
+            es_lead_campania: true, enviado_crm: false,
             zona_busqueda: respuesta(n.extra, 'zona'),
             presupuesto: respuesta(n.extra, 'presupuesto'),
           }).select('id').single()
@@ -142,9 +144,9 @@ serve(async (req) => {
           } else if (cv && n.telefono) convs.push(cv.id)
           await db.from('notificaciones').insert({
             user_id: asesor, tipo: 'nuevo_cliente', cliente_id: cli.id,
-            titulo: '📢 Nuevo lead de campaña (el bot ya le escribe)',
+            titulo: '📥 Nuevo en tu CRM de Leads · el bot ya le escribe',
             mensaje: `${nombre} · ${n.telefono || ''} — ${camp.nombre}. Puedes ver cómo va la plática y entrar cuando quieras.`,
-            accion_url: `/(prospectador)/detalle-cliente?id=${cli.id}`,
+            accion_url: '/(prospectador)/leads-campania', leida: false, push_enviado: false,
           })
         }
         // Primer mensaje del bot (plantilla aprobada), de 5 en 5.

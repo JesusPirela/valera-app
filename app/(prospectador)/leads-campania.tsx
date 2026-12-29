@@ -15,6 +15,7 @@ import { abrirWhatsApp } from './crm'
 import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 import CampaniasEmbudo from '../../components/CampaniasEmbudo'
 import { ETAPA_BOT, etapaBot } from '../../lib/etapa-bot'
+import { useLeadsNuevos, marcarLeadVisto, LEADS_NUEVOS_KEY } from '../../lib/leads-nuevos'
 
 // Marca de "ya vistos" para el popup que molesta: al abrir esta tabla se
 // registran todos los ids actuales como vistos, así el popup deja de insistir.
@@ -133,6 +134,14 @@ export default function LeadsCampania() {
   // ?verUid=<id> → ver el CRM de campaña de OTRA persona, en solo lectura.
   const { verUid } = useLocalSearchParams<{ verUid?: string }>()
   const soloLectura = !!verUid
+  // "🆕 Recién añadido": le acaban de llegar (del bot, del reparto o se lo pasaron).
+  const { data: leadsNuevos } = useLeadsNuevos(!soloLectura)
+  const nuevosSet = useMemo(() => new Set(soloLectura ? [] : leadsNuevos?.ids ?? []), [leadsNuevos, soloLectura])
+  const TagNuevo = ({ id }: { id: string }) => nuevosSet.has(id) ? (
+    <View style={{ backgroundColor: '#dc2626', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' }}>
+      <Text style={{ color: '#fff', fontSize: 10.5, fontWeight: '800' }}>🆕 Recién añadido</Text>
+    </View>
+  ) : null
   const [sort, setSort] = useState<Sort>({ col: 'ingreso', dir: 'desc' })
   const [busqueda, setBusqueda] = useState('')
   const [tab, setTab] = useState<'activos' | 'historial' | 'campanias'>('activos')
@@ -194,6 +203,9 @@ export default function LeadsCampania() {
           normalizar(prettyPresu(l.presupuesto)).includes(q))
       : [...base]
     arr.sort((a, b) => {
+      // Los recién añadidos siempre arriba.
+      const na = nuevosSet.has(a.id) ? 1 : 0, nb = nuevosSet.has(b.id) ? 1 : 0
+      if (na !== nb) return nb - na
       let cmp = 0
       if (sort.col === 'nombre') cmp = a.nombre.localeCompare(b.nombre, 'es')
       else if (sort.col === 'telefono') cmp = (a.telefono || '').localeCompare(b.telefono || '')
@@ -203,7 +215,7 @@ export default function LeadsCampania() {
       return sort.dir === 'asc' ? cmp : -cmp
     })
     return arr
-  }, [activos, historial, tab, sort, busqueda])
+  }, [activos, historial, tab, sort, busqueda, nuevosSet])
 
   // ── Bot de campañas: que el bot contacte a uno o a toda la lista ──────
   // (antes había una regla de "24 h sin que marques que contestó"; ahora el
@@ -305,6 +317,7 @@ export default function LeadsCampania() {
     qc.setQueryData<Lead[]>(['leads-campania', verUid ?? 'mio'], old =>
       (old ?? []).map(l => l.id === id ? { ...l, ...patch } : l))
     supabase.from('clientes').update(patch).eq('id', id).then(undefined, () => {})
+    if (nuevosSet.has(id)) marcarLeadVisto(id).then(() => qc.invalidateQueries({ queryKey: LEADS_NUEVOS_KEY }))
   }
 
   // El reloj de 24h para el chatbot automático arranca en el PRIMER toque
@@ -505,6 +518,7 @@ export default function LeadsCampania() {
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.mNombre, { color: c.text }]} numberOfLines={1}>{l.nombre}</Text>
+            <TagNuevo id={l.id} />
             <Text style={[styles.mSub, { color: c.textMute }]} numberOfLines={1}>{fechaIngreso(l.created_at)}</Text>
             {!!bot && <View style={{ marginTop: 4 }}><ChipBot id={l.id} /></View>}
           </View>
@@ -753,6 +767,7 @@ export default function LeadsCampania() {
                       <View style={[styles.semDot, { backgroundColor: semaforo(l).color }]} />
                       <Text style={[styles.tdTxt, { color: c.text, fontWeight: '700', flex: 1 }]} numberOfLines={2}>{l.nombre}</Text>
                     </View>
+                    {nuevosSet.has(l.id) && <View style={{ marginTop: 4, marginLeft: 16 }}><TagNuevo id={l.id} /></View>}
                     {!!convsBot[l.id] && <View style={{ marginTop: 4, marginLeft: 16 }}><ChipBot id={l.id} /></View>}
                   </TouchableOpacity>
                   <TouchableOpacity style={[styles.td, { width: 128 }]} onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${l.id}` as any)}>

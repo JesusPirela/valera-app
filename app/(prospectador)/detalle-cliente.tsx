@@ -30,6 +30,7 @@ import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MensajeGrupoCitas from '../../components/MensajeGrupoCitas'
 import { guardarCitaNueva } from '../../lib/valeria-cita'
 import { OperacionCita, ContextoCita } from '../../lib/mensaje-grupo-citas'
+import { marcarLeadVisto, LEADS_NUEVOS_KEY } from '../../lib/leads-nuevos'
 
 /** Una cita todavía viva de este cliente (ver la consulta más abajo). */
 type CitaPendiente = {
@@ -318,6 +319,11 @@ export default function DetalleCliente() {
   const { id, ro, agendar, reagendar } = useLocalSearchParams<{ id: string; ro?: string; agendar?: string; reagendar?: string }>()
   const soloLectura = ro === '1'  // viendo el cliente de otra persona: no se edita
   const queryClient = useQueryClient()
+  // Abrir su ficha apaga la etiqueta "Recién añadido" (y el rojo de la pestaña).
+  useEffect(() => {
+    if (!id || soloLectura) return
+    marcarLeadVisto(String(id)).then(() => queryClient.invalidateQueries({ queryKey: LEADS_NUEVOS_KEY }))
+  }, [id, soloLectura])
   const { refreshPending } = useOfflineSync()
 
   const { data, isLoading, refetch } = useQuery({
