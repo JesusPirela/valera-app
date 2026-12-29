@@ -274,7 +274,7 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
 // usando su zona y su precio exacto como tope.
 // deno-lint-ignore no-explicit-any
 async function propsDelAnuncio(db: any, codigos: string[]): Promise<Prop[]> {
-  const { data: fs } = await db.from('propiedades').select('codigo, precio, tipo, operacion, estado, direccion, titulo').in('codigo', codigos)
+  const { data: fs } = await db.from('propiedades').select('id, codigo, precio, tipo, operacion, estado, direccion, titulo').in('codigo', codigos)
   const out: Prop[] = []
   const base = Deno.env.get('SUPABASE_URL')!
   // deno-lint-ignore no-explicit-any
@@ -285,9 +285,16 @@ async function propsDelAnuncio(db: any, codigos: string[]): Promise<Prop[]> {
     // deno-lint-ignore no-explicit-any
     const fila = ((data ?? []) as any[]).find(x => x.codigo === f.codigo)
     const [d] = await datosDe(db, [f.codigo])
-    if (d) out.push({ ...d, foto: fila?.foto_path ? `${base}/${fila.foto_path}` : null })
+    let foto = fila?.foto_path ? `${base}/${fila.foto_path}` : null
+    // Respaldo: la primera foto JPG/PNG de la ficha (WhatsApp no acepta webp).
+    if (!foto) {
+      const { data: ims } = await db.from('propiedad_imagenes').select('url, orden').eq('propiedad_id', f.id).order('orden').limit(20)
+      foto = ((ims ?? []) as { url: string }[]).find(x => /\.(jpe?g|png)(\?|$)/i.test(x.url))?.url ?? null
+    }
+    if (d) out.push({ ...d, foto })
   }
-  return out
+  // De la más barata a la más cara (así se ven en el anuncio).
+  return out.sort((a, b) => a.precio - b.precio)
 }
 
 // Datos de propiedades que ya se le mandaron (para que el bot las siga
@@ -1195,6 +1202,7 @@ serve(async (req) => {
       }
       return await pedirJson(ordenGratis, sysPrompt, userPrompt + nota, 700, 9000, uso, claudeElegido)
     }
+    let revision: { problema: string; original: string } | null = null
     let r = primeraAuto ? { data: { mensaje: textoAuto, mostrar: nuevas.map(p => p.codigo), accion: 'seguir' }, modelo: 'automatico' } : await generar('')
     // SUPERVISOR: no se manda una respuesta con códigos inventados, precios que
     // no coinciden o promesas que la ficha no respalda. Se pide corregir una vez;
@@ -1204,6 +1212,7 @@ serve(async (req) => {
       const prob = revisarRespuesta(String(r.data.mensaje), conocidas, presup)
       if (prob) {
         console.warn('[bot-campania] supervisor:', prob)
+        revision = { problema: prob, original: String(r.data.mensaje).slice(0, 400) }
         const r2 = await generar(`\n\nCORRIGE TU RESPUESTA (no la repitas igual): ${prob}`)
         if (r2?.data?.mensaje && !revisarRespuesta(String(r2.data.mensaje), conocidas, presup)) r = r2
         else {
@@ -1379,7 +1388,7 @@ serve(async (req) => {
     }
 
     return json({
-      estado, motivo, asignadoA,
+      estado, motivo, asignadoA, revision,
       mensajes: [texto], perfil, propiedades: mostrar, accion, cita,
       encontradas: props.length, modelo: r?.modelo ?? 'respaldo', asesor, campania, uso,
       cliente: cliente ? { id: cliente.id, nombre: cliente.nombre } : null,

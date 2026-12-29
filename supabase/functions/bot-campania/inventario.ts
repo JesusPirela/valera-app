@@ -191,7 +191,10 @@ export function revisarRespuesta(texto: string, conocidas: Map<string, { precio:
   const raras = codigos.filter(c => !conocidas.has(c))
   if (raras.length) return `Mencionaste ${raras.join(', ')}, que no está en el inventario que tienes. Solo menciona propiedades que te devolvió la búsqueda.`
   // Precios: cada monto grande que diga debe ser de una propiedad conocida o un presupuesto del cliente.
-  const montos = [...t.replace(/(\d),(\d{3})/g, '$1$2').matchAll(/\$?\s?(\d+(?:\.\d+)?)\s*(millones|millón|mdp|m\b|mil)?/gi)]
+  // Sin separadores de miles ("$2,550,000" → 2550000). "107 m²" son metros, no millones.
+  let limpio = t
+  while (/(\d),(\d{3})/.test(limpio)) limpio = limpio.replace(/(\d),(\d{3})/, '$1$2')
+  const montos = [...limpio.matchAll(/\$?\s?(\d+(?:\.\d+)?)\s*(millones|millón|mdp|m(?![²2a-zá-ú])|mil\b)?/gi)]
     .map(m => { const n = Number(m[1]); const u = (m[2] ?? '').toLowerCase(); return u.startsWith('m') && u !== 'mil' ? n * 1e6 : u === 'mil' ? n * 1000 : n })
     .filter(n => n >= 300_000)
   const precios = [...conocidas.values()].map(v => v.precio).filter(Boolean)
