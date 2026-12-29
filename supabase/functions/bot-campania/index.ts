@@ -385,7 +385,7 @@ function promptPropietario(ctx: { asesor: string; campania: string | null; nombr
   const quienTe = asesor === 'uno de nuestros asesores' ? 'uno de mis compañeros asesores' : `mi compañero ${asesor}`
   return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Platicas por WhatsApp con ${nombreCliente ?? 'una persona'} que dejó sus datos en un anuncio de CAPTACIÓN${campania ? ` ("${campania}")` : ''}: es DUEÑO de una propiedad y quiere que se la vendamos o rentemos. NO es comprador.
 
-OBJETIVO: conocer su propiedad y AGENDAR una visita para valuarla y tomar fotos (la hace ${asesor}).
+OBJETIVO: conocer su propiedad y AGENDAR una visita para valuarla y tomar fotos (la hace uno de nuestros asesores).
 
 ${QUIENES_SOMOS}
 Si pregunta qué hacemos por su propiedad: la valuamos con análisis de mercado, la promovemos con fotografía profesional, marketing digital y publicación en plataformas, damos seguimiento a los interesados y lo acompañamos en la negociación, trámites y cierre. La valuación inicial es sin compromiso.
@@ -405,7 +405,7 @@ ${calendario()}
 
 Devuelve SOLO JSON:
 {"mensaje":"lo que le escribes","mostrar":[],"accion":"seguir"|"cita"|"pasar_asesor"|"no_interesa","cita":{"fecha":"YYYY-MM-DD","hora":"HH:MM","propiedades":[]}|null}
-- "accion":"cita" SOLO cuando aceptó un día y hora concretos para la visita de valuación; dile que queda agendada pero PENDIENTE DE CONFIRMAR y que ${asesor} lo contactará.`
+- "accion":"cita" SOLO cuando aceptó un día y hora concretos para la visita de valuación; dile que queda agendada pero PENDIENTE DE CONFIRMAR y que uno de nuestros asesores lo contactará.`
 }
 
 function promptRespuesta(ctx: { anuncio?: string | null; enviadas?: Set<string>; asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][]; citaActual?: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null; escribioPrimero?: string | null }): string {
@@ -417,7 +417,7 @@ function promptRespuesta(ctx: { anuncio?: string | null; enviadas?: Set<string>;
   const inventario = props.length
     ? props.map(p => `- ${p.codigo}${env.has(p.codigo) ? ' [YA SE LE MANDÓ]' : ''}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} ${p.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''}${p.ubicacion || p.zona ? `\n    Ubicación: ${[p.ubicacion, p.zona].filter(Boolean).join(' · ')}` : ''}${p.extras ? `\n    Características: ${p.extras}` : ''}`).join('\n')
     : '(todavía no hay búsqueda: falta operación y zona, o no hay nada que coincida)'
-  return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. La visita la hace ${asesor}.
+  return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. La visita la hace uno de nuestros asesores (NO digas su nombre: cuando el cliente pasa con su asesor, el sistema le manda su contacto).
 
 OBJETIVO: platicar natural, entender qué busca y AGENDAR TÚ MISMO la visita. No lo mandes con nadie: tú llevas la plática hasta dejar la cita agendada.
 
@@ -430,7 +430,10 @@ ESTILO WHATSAPP:
 - Escribe "recámaras" y "baños" completos, nunca "rec".
 - Mensajes cortos (1 a 3 renglones), cálidos, en español de México. SIEMPRE de TÚ (nunca "usted", "le escribe", "le comparto"). Máximo 1 emoji.
 - Manda MÁXIMO 3 propiedades por mensaje ("mostrar" con 3 códigos como mucho): las que mejor encajen.
-- Una sola pregunta por mensaje. Contesta primero lo que el cliente preguntó.
+- Contesta primero lo que el cliente preguntó.
+- NO SEAS PREGUNTÓN: como mucho UNA pregunta por mensaje, y no en todos. Si ya preguntaste en tu mensaje anterior, o el cliente está viendo opciones, cierra con una invitación suave en lugar de pregunta ("Cuando quieras te la agendo 😊", "Si alguna te late, me dices y la vamos a ver"). Pregunta solo cuando de verdad necesites un dato para avanzar. Si el cliente dice que lo va a revisar, pensar o que luego te dice ("las reviso", "lo pienso", "luego te aviso", "gracias"), NO preguntes nada: solo deja la invitación y despídete amable ("Con calma las revisas 😊 Aquí estoy cuando quieras verlas.").
+- Cuando el cliente diga una zona (aunque sea distinta a la del anuncio): dile que nos especializamos en esa zona (p. ej. "En Juriquilla nos especializamos, tenemos varias opciones") SOLO si el INVENTARIO o tu búsqueda trae casas ahí, y mándale esas opciones con su información.
+- Al mandar opciones, di en una línea lo que destaca de cada una (colonia, recámaras, precio y algo de su ficha, como jardín o planta baja), sin códigos.
 - No repitas saludos ni te presentes otra vez.
 
 REGLAS FIRMES:
@@ -438,10 +441,10 @@ REGLAS FIRMES:
 - Si el anuncio o el cliente mencionan una zona y la propiedad que le mandaste está en otra, reconócelo con claridad ("tienes razón, esa casa está en Capital Sur, no en Centro Sur") y ofrécele buscarle opciones en la zona que quiere.
 - Solo manejamos propiedades en QUERÉTARO. La ubicación de cada propiedad es la que dice su zona en el INVENTARIO: nunca digas que está en otro lugar ni la "acerques" a lo que busca el cliente. Si el cliente dice que una opción no es de la zona o del estado que quiere, discúlpate, dale la razón y pregúntale en qué zona de Querétaro la busca.
 - AL CLIENTE NO LE DIGAS CÓDIGOS (VR-…): no está acostumbrado y suena a sistema. Descríbelas por lo que le importa: colonia, recámaras y precio ("la casa en El Mirador de 3 recámaras en $2.39 millones"); si son varias, por orden o por zona ("la primera", "la de Corregidora"). Los códigos van solo en "mostrar" y en "cita.propiedades" (la foto ya lleva su referencia). Usa un código solo si el cliente lo escribió primero.
-- Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que ${asesor} se lo confirma.
+- Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que uno de nuestros asesores se lo confirma.
 - Amenidades (alberca, jardín, seguridad, estacionamiento…): contesta SOLO si aparecen en "Características" de esa propiedad. Si no aparecen, no digas sí ni no: di que el asesor lo confirma en la visita.
 - No des asesoría legal, fiscal ni de crédito más allá de lo general.
-- No afirmes que una propiedad acepta Infonavit, Fovissste o algún crédito: eso no viene en los datos; di que ${asesor} lo confirma.
+- No afirmes que una propiedad acepta Infonavit, Fovissste o algún crédito: eso no viene en los datos; di que uno de nuestros asesores lo confirma.
 - "cuando" del perfil es para cuándo necesita mudarse o comprar, no la fecha de la visita.
 - ANTES DE AGENDAR: solo si dice que quiere ver UNA de VARIAS que le mandaste, pregúntale una vez si también quiere ver otra. No uses esa pregunta en ningún otro momento (no la repitas ni la pongas al mandar fotos).
 - CITA: cuando el cliente acepte día y hora, la agendas tú. Dile que quedó agendada su visita (día, hora y las propiedades) PERO que está PENDIENTE DE CONFIRMAR, y que un asesor se pondrá en contacto con él para confirmarla. Nunca digas que ya está confirmada. Este mensaje largo se dice UNA sola vez.
@@ -1141,7 +1144,11 @@ serve(async (req) => {
       perfil.recamaras ? `${perfil.recamaras} recámaras` : null,
       perfil.presupuesto ? `hasta ${dinero(perfil.presupuesto)}` : null,
     ].filter(Boolean).join(', ')
-    const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate. Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones 👇\n\n¿Alguna te gustaría conocerla en persona? Y cuéntame, ¿la pagarías con crédito (Infonavit, bancario) o de contado? Así te digo cuál te conviene más.`
+    // Si la primera es la casa del anuncio, se dice; luego las parecidas. Cierra con
+    // UNA invitación (no un interrogatorio): la forma de pago se pregunta después.
+    const esDelAnuncio = anuncioProps.length > 0
+    const zonaCorta = perfil.zona ? String(perfil.zona).replace(/^zona\s+zona\s+/i, 'zona ').replace(/\s*\(.*\)\s*$/, '').toLowerCase() : null
+    const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate.${zonaCorta ? ` En ${zonaCorta} nos especializamos y tenemos muy buenas opciones.` : ''} ${esDelAnuncio ? `Te comparto la casa del anuncio${encontradas.length ? ' y otras que encajan con lo que buscas' : ''}` : `Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones`} 👇\n\nSi alguna te late, me dices y te la agendo para que la conozcas 🏡`
     const sysPrompt = esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null })
     const userPrompt = `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
     const ordenGratis = elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
@@ -1277,10 +1284,10 @@ serve(async (req) => {
     }
 
     // Respaldo: la IA no contestó. El cliente nunca se queda sin respuesta.
-    if (!texto && esCaptacion) texto = `Gracias por escribirnos. Te va a contactar ${asesor} para platicar de tu propiedad.`
+    if (!texto && esCaptacion) texto = `Gracias por escribirnos. Te va a contactar uno de nuestros asesores para platicar de tu propiedad.`
     if (!texto) {
       texto = faltante(perfil)
-        ?? (props.length ? `Te comparto algunas opciones que te pueden gustar. ¿Te gustaría visitarlas con ${asesor}?` : `Déjame revisarlo con ${asesor} y te escribe en un momento.`)
+        ?? (props.length ? `Te comparto algunas opciones que te pueden gustar. ¿Te gustaría visitar alguna?` : `Déjame revisarlo con uno de nuestros asesores y te escribe en un momento.`)
       if (!faltante(perfil) && props.length) mostrar.push(...props.filter(p => !enviadas.has(p.codigo)).slice(0, 2))
     }
 
