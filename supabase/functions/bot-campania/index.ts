@@ -21,7 +21,8 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
-import { claudeDisponible, modeloClaude, llamarClaude, PRECIOS_CLAUDE } from '../_shared/claude.ts'
+import { claudeDisponible, modeloClaude, llamarClaude, agenteClaude, PRECIOS_CLAUDE, type Herramienta } from '../_shared/claude.ts'
+import { buscarAvanzado, verPropiedad, revisarRespuesta, type Filtros } from './inventario.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
@@ -729,6 +730,12 @@ serve(async (req) => {
       return json({ mes, diasMes, diasVan, total: tot, porCampania: porCamp, porModelo, porDia })
     }
 
+    // ── Probar la búsqueda avanzada (solo servidor / pruebas) ──
+    if (body.probar_busqueda && typeof body.probar_busqueda === 'object') {
+      if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
+      return json({ resultados: await buscarAvanzado(db, body.probar_busqueda as Filtros) })
+    }
+
     // ── Seguimientos automáticos (los corre el sync cada 15 min) ──
     if (body.seguimientos === true) {
       if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
@@ -1065,13 +1072,84 @@ serve(async (req) => {
       perfil.presupuesto ? `hasta ${dinero(perfil.presupuesto)}` : null,
     ].filter(Boolean).join(', ')
     const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate. Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones 👇\n\n¿Alguna te gustaría conocerla en persona? Y cuéntame, ¿la pagarías con crédito (Infonavit, bancario) o de contado? Así te digo cuál te conviene más.`
-    const r = primeraAuto ? { data: { mensaje: textoAuto, mostrar: nuevas.map(p => p.codigo), accion: 'seguir' }, modelo: 'automatico' } : await pedirJson(
-      elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
-        : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
-      esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null }),
-      `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
-      700, 9000, uso, claudeElegido,
-    )
+    const sysPrompt = esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null })
+    const userPrompt = `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
+    const ordenGratis = elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
+      : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/]
+    // Lo que el bot "conoce" en esta vuelta (para el supervisor): el inventario
+    // que se le pasó, lo que ya se le mandó, la visita y lo que traigan las herramientas.
+    const conocidas = new Map<string, { precio: number; texto: string }>(props.map(p => [p.codigo, { precio: p.precio, texto: `${p.titulo} ${p.extras ?? ''}` }]))
+    for (const cod of citaActual?.propiedades ?? []) if (!conocidas.has(cod)) conocidas.set(cod, { precio: 0, texto: '' })
+    // AGENTE (con Claude): decide qué buscar y qué ficha revisar antes de contestar.
+    const usarAgente = claudeDisponible() && !esCaptacion && !primeraAuto
+    const HERRAMIENTAS: Herramienta[] = [
+      {
+        name: 'buscar_propiedades',
+        description: 'Busca casas y departamentos DISPONIBLES en venta en Querétaro en el inventario real de Valera. Úsala cuando el cliente pida otra zona, varias zonas, características (jardín, recámara en planta baja, alberca, 2 estacionamientos, privada…), algo parecido a una casa, otro presupuesto, o cuando no le gustaron las opciones. Devuelve hasta 8 propiedades ordenadas por qué tan bien encajan. Excluye automáticamente las que ya se le mandaron.',
+        input_schema: { type: 'object', properties: {
+          zonas: { type: 'array', items: { type: 'string' }, description: 'Zonas o colonias como las dice el cliente: "zona norte", "Juriquilla", "El Mirador", "Corregidora", "El Refugio".' },
+          excluir_zonas: { type: 'array', items: { type: 'string' }, description: 'Zonas o municipios que NO quiere, p. ej. "El Marqués".' },
+          presupuesto_max: { type: 'number', description: 'Tope en pesos.' },
+          presupuesto_min: { type: 'number', description: 'Piso en pesos (si dio un rango).' },
+          recamaras_min: { type: 'number' },
+          tipo: { type: 'string', enum: ['casa', 'departamento', 'terreno'] },
+          caracteristicas: { type: 'array', items: { type: 'string' }, description: 'Lo que pide: "jardín", "recámara en planta baja", "alberca", "2 estacionamientos", "privada", "nueva".' },
+          parecida_a: { type: 'string', description: 'Código VR de una casa para buscar parecidas cerca de ella.' },
+          radio_km: { type: 'number', description: 'Con parecida_a: qué tan cerca (km). Por defecto 4.' },
+          limite: { type: 'number', description: 'Cuántas regresar (máx. 8).' },
+        } },
+      },
+      {
+        name: 'ver_propiedad',
+        description: 'Ficha completa de una propiedad por su código (precio, recámaras, baños, m², estacionamientos, colonia y municipio, descripción, si sigue disponible). Úsala cuando el cliente pregunte un detalle de una casa.',
+        input_schema: { type: 'object', properties: { codigo: { type: 'string', description: 'Ej. VR-455' } }, required: ['codigo'] },
+      },
+    ]
+    const INSTR_HERRAMIENTAS = `\n\nHERRAMIENTAS: el INVENTARIO de arriba es una primera búsqueda con su perfil. Si el cliente pide otra zona, varias zonas, características, algo parecido a una casa, otro presupuesto, o no le gustaron las opciones, usa buscar_propiedades ANTES de contestar (puedes usarla varias veces). Si pregunta un detalle de una casa, usa ver_propiedad. Nunca menciones una propiedad que no salga del INVENTARIO o de tus herramientas, ni un dato que no venga en ellas. Al terminar responde SOLO el JSON.`
+    const ejecutar = async (nombre: string, input: Record<string, unknown>) => {
+      if (nombre === 'buscar_propiedades') {
+        const res = await buscarAvanzado(db, { ...(input as Filtros), excluir_codigos: [...enviadas] })
+        for (const p of res) {
+          if (!props.some(x => x.codigo === p.codigo)) props.push(p as unknown as Prop)
+          conocidas.set(p.codigo, { precio: p.precio, texto: `${p.titulo} ${p.extras ?? ''}` })
+        }
+        return res.length ? res.map(p => ({ codigo: p.codigo, titulo: p.titulo, precio: p.precio, recamaras: p.recamaras, banos: p.banos, m2: p.m2, estacionamientos: p.estacionamientos, ubicacion: p.zona, extras: p.extras })) : { resultado: 'Ninguna propiedad disponible con esos filtros.' }
+      }
+      if (nombre === 'ver_propiedad') {
+        const v = await verPropiedad(db, String(input.codigo ?? ''))
+        if (!('error' in v)) conocidas.set(v.codigo, { precio: v.precio, texto: `${v.titulo} ${v.descripcion}` })
+        return v
+      }
+      return { error: 'herramienta desconocida' }
+    }
+    const generar = async (nota: string) => {
+      if (usarAgente) {
+        const a = await agenteClaude({ modelo: claudeElegido ?? modeloClaude(), system: sysPrompt + INSTR_HERRAMIENTAS, user: userPrompt + nota, herramientas: HERRAMIENTAS, ejecutar, maxTokens: 900 })
+        uso.entrada += a.uso.entrada; uso.salida += a.uso.salida; uso.llamadas++
+        if (a.llamadas.length) console.log('[bot-campania] agente:', a.llamadas.join(' | '))
+        const data = a.ok ? sacarJson(a.texto ?? '') : null
+        if (data) return { data, modelo: a.modelo ?? 'claude' }
+        console.warn('[bot-campania] agente', a.err ?? 'sin JSON')
+      }
+      return await pedirJson(ordenGratis, sysPrompt, userPrompt + nota, 700, 9000, uso, claudeElegido)
+    }
+    let r = primeraAuto ? { data: { mensaje: textoAuto, mostrar: nuevas.map(p => p.codigo), accion: 'seguir' }, modelo: 'automatico' } : await generar('')
+    // SUPERVISOR: no se manda una respuesta con códigos inventados, precios que
+    // no coinciden o promesas que la ficha no respalda. Se pide corregir una vez;
+    // si sigue mal, el dato se lo confirma el asesor.
+    if (!primeraAuto && !esCaptacion && r?.data?.mensaje) {
+      const presup = [perfil.presupuesto, perfil.presupuesto_min].filter((x): x is number => !!x)
+      const prob = revisarRespuesta(String(r.data.mensaje), conocidas, presup)
+      if (prob) {
+        console.warn('[bot-campania] supervisor:', prob)
+        const r2 = await generar(`\n\nCORRIGE TU RESPUESTA (no la repitas igual): ${prob}`)
+        if (r2?.data?.mensaje && !revisarRespuesta(String(r2.data.mensaje), conocidas, presup)) r = r2
+        else {
+          const quien = asesor === 'uno de nuestros asesores' ? 'uno de mis compañeros asesores' : `mi compañero ${asesor}`
+          r = { data: { mensaje: `Ese dato te lo confirma ${quien} para no darte información equivocada 😊 ¿Te parece si te contacta?`, mostrar: [], accion: 'pasar_asesor' }, modelo: `${r?.modelo ?? ''}+supervisor` }
+        }
+      }
+    }
 
     let texto = String(r?.data?.mensaje ?? '').trim()
     let accion = ['seguir', 'cita', 'pasar_asesor', 'no_interesa'].includes(r?.data?.accion) ? r!.data.accion : 'seguir'
