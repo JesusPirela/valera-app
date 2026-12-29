@@ -287,6 +287,17 @@ serve(async (req) => {
       seguimientos = await r.json().catch(() => null)
     } catch (e) { seguimientos = { error: String((e as any)?.message ?? e) } }
 
+    // ── 5) Supervisor del bot: revisa todas las pláticas (en el aire, muertas,
+    // recordatorios, calidad) y corrige. Corre en segundo plano: puede tardar.
+    const supervisor = fetch(`${url}/functions/v1/bot-campania`, {
+      method: 'POST', headers: { Authorization: `Bearer ${service}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ supervisor: true }),
+    }).then(async r => { if (!r.ok) console.error('[sync] supervisor', r.status, (await r.text()).slice(0, 300)) })
+      .catch(e => console.error('[sync] supervisor', e))
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime
+    if (rt?.waitUntil) rt.waitUntil(supervisor)
+
     return new Response(JSON.stringify({
       ok: true,
       seguimientos,

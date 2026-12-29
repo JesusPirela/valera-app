@@ -50,6 +50,39 @@ async function mensajeReal(sid: string | undefined, de: string, cuenta?: string)
   } catch { return false }
 }
 
+// Nota de voz → texto (Whisper en Groq: ~$0.04 USD por HORA de audio, o sea
+// casi gratis). El audio está en Twilio; se baja con las credenciales de la
+// cuenta principal (sirven para la subcuenta). Si algo falla, el bot recibe
+// "(audio que no se pudo escuchar)" y le pide que lo escriba.
+async function transcribirAudio(params: Record<string, string>): Promise<string | null> {
+  const n = Number(params.NumMedia ?? 0)
+  let i = -1
+  for (let k = 0; k < n; k++) if (String(params[`MediaContentType${k}`] ?? '').startsWith('audio/')) { i = k; break }
+  if (i < 0) return null
+  const url = params[`MediaUrl${i}`], tipo = String(params[`MediaContentType${i}`])
+  const acc = Deno.env.get('TWILIO_SID'), tok = Deno.env.get('TWILIO_TOKEN'), groq = Deno.env.get('GROQ_API_KEY')
+  if (!url || !groq) return '🎤 (audio que no se pudo escuchar)'
+  try {
+    const a = await fetch(url, { headers: acc && tok ? { Authorization: `Basic ${btoa(`${acc}:${tok}`)}` } : {}, signal: AbortSignal.timeout(6000) })
+    if (!a.ok) throw new Error(`media ${a.status}`)
+    const audio = await a.blob()
+    if (audio.size > 20 * 1024 * 1024) throw new Error('audio muy grande')
+    const ext = tipo.includes('ogg') ? 'ogg' : tipo.includes('mpeg') ? 'mp3' : tipo.includes('mp4') || tipo.includes('m4a') ? 'm4a' : tipo.includes('amr') ? 'amr' : 'ogg'
+    const fd = new FormData()
+    fd.append('file', new File([audio], `nota.${ext}`, { type: tipo }))
+    fd.append('model', 'whisper-large-v3-turbo')
+    fd.append('language', 'es')
+    fd.append('response_format', 'json')
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${groq}` }, body: fd, signal: AbortSignal.timeout(8000) })
+    if (!r.ok) throw new Error(`groq ${r.status} ${(await r.text()).slice(0, 120)}`)
+    const txt = String((await r.json()).text ?? '').trim()
+    return txt ? `🎤 ${txt}` : '🎤 (audio que no se pudo escuchar)'
+  } catch (e) {
+    console.warn('[whatsapp-entrada] audio', String((e as Error)?.message ?? e))
+    return '🎤 (audio que no se pudo escuchar)'
+  }
+}
+
 // Alguien le escribió al número nuevo sin tener plática: lead + plática con el bot.
 // La campaña sale del anuncio (Twilio manda el id del anuncio en ReferralSourceId).
 // deno-lint-ignore no-explicit-any
@@ -199,8 +232,10 @@ serve(async (req) => {
     }
 
     // Texto del cliente; un botón de respuesta rápida llega como texto también.
+    // Nota de voz: se pasa a texto para que el bot la entienda.
     const texto = String(params.ButtonText || params.Body || '').trim()
-      || (Number(params.NumMedia ?? 0) > 0 ? '(mandó una foto o audio)' : '')
+      || (await transcribirAudio(params))
+      || (Number(params.NumMedia ?? 0) > 0 ? '(mandó una foto)' : '')
     if (!texto) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
 
     // ¿El asesor ya lo tomó? Si desde que el bot lo atiende (o desde que se lo
@@ -235,13 +270,20 @@ serve(async (req) => {
     // Descartado o sin interés: tampoco contesta nadie.
     if (!['conversando', 'listo'].includes(conv.estado)) return new Response(VACIO, { headers: { 'Content-Type': 'text/xml' } })
 
+    // El mensaje se guarda YA (espera:true): si el bot falla, no se pierde y el
+    // supervisor lo ve y reintenta. El bot lo reemplaza al guardar su respuesta.
+    if (params.MessageSid) {
+      await db.from('bot_conversaciones').update({
+        mensajes: [...(conv.mensajes ?? []), { rol: 'cliente', texto, sid: params.MessageSid, espera: true, at: new Date().toISOString() }], updated_at: new Date().toISOString(),
+      }).eq('id', conv.id)
+    }
     // Se le contesta a Twilio YA y el bot trabaja en segundo plano: si Twilio
     // espera más de ~15 s, da el mensaje por perdido y se lo manda a Make.
     const trabajo = fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/bot-campania`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
       // Si respondió citando una foto, WhatsApp manda el id de ese mensaje.
-      body: JSON.stringify({ conversacion_id: conv.id, mensaje: texto, respondio_a: params.OriginalRepliedMessageSid || null, a: params.To || null, anuncio }),
+      body: JSON.stringify({ conversacion_id: conv.id, mensaje: texto, sid: params.MessageSid || null, respondio_a: params.OriginalRepliedMessageSid || null, a: params.To || null, anuncio }),
     }).then(async r => { if (!r.ok) console.error('[whatsapp-entrada] bot', r.status, (await r.text()).slice(0, 300)) })
       .catch(e => console.error('[whatsapp-entrada] bot', e))
     // deno-lint-ignore no-explicit-any

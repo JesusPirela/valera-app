@@ -35,7 +35,13 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string; desde?: string }
+type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string; desde?: string; sid?: string; espera?: boolean; seg?: number; rev?: string; reeng?: boolean }
+// El texto que Facebook escribe solo cuando el cliente le pica "Enviar mensaje"
+// en el anuncio ("¡Hola! Completé el formulario…") NO es que haya contestado:
+// sigue "esperando respuesta" y le tocan los recordatorios.
+const AUTOMATICO_RE = /^\s*(¡?\s*hola!?\s*)?(complet[eé] el formulario|i filled out (your|the) form)|gracias por (su|tu) mensaje|lo responderemos|(te|le) (responderemos|atenderemos) (lo antes|en breve|a la brevedad)|mensaje autom[aá]tico/i
+const esRespuestaReal = (m: { rol?: string; texto?: string }) => m.rol === 'cliente' && !AUTOMATICO_RE.test(String(m.texto ?? ''))
+const respondioDeVerdad = (ms: { rol?: string; texto?: string }[]) => ms.some(esRespuestaReal)
 type Perfil = {
   nombre?: string | null
   operacion?: 'venta' | 'renta' | null
@@ -427,7 +433,7 @@ function promptRespuesta(ctx: { anuncio?: string | null; enviadas?: Set<string>;
     : '(todavía no hay búsqueda: falta operación y zona, o no hay nada que coincida)'
   return `Escribes como "el equipo de Valera Real Estate" (inmobiliaria en Querétaro, México), sin nombre propio. Hablas en plural cuando conviene ("te compartimos", "tenemos"). Platicas por WhatsApp con ${nombreCliente ? nombreCliente : 'un cliente'} que dejó sus datos en un anuncio de Facebook${campania ? ` ("${campania}")` : ''}. La visita la hace uno de nuestros asesores (NO digas su nombre: cuando el cliente pasa con su asesor, el sistema le manda su contacto).
 
-OBJETIVO: platicar natural, entender qué busca y AGENDAR TÚ MISMO la visita. No lo mandes con nadie: tú llevas la plática hasta dejar la cita agendada.
+OBJETIVO: platicar natural, entender qué busca y dejar ACORDADO un día y hora tentativos para la visita. Tú llevas la plática hasta ahí; quien confirma la cita es su asesor asignado.
 
 ${CONOCIMIENTO}
 ${contextoCampania(campania, ctx.anuncio) ? `\nCONTEXTO DE LA CAMPAÑA (lo que vio en el anuncio): ${contextoCampania(campania, ctx.anuncio)}\n` : ''}
@@ -451,6 +457,7 @@ ESTILO WHATSAPP:
 - NO SEAS PREGUNTÓN: como mucho UNA pregunta por mensaje, y no en todos. Si ya preguntaste en tu mensaje anterior, o el cliente está viendo opciones, cierra con una invitación suave en lugar de pregunta ("Cuando quieras te la agendo.", "Si alguna te interesa, me dices y la vamos a ver."). Pregunta solo cuando de verdad necesites un dato para avanzar. Si el cliente dice que lo va a revisar, pensar o que luego te dice ("las reviso", "lo pienso", "luego te aviso", "gracias"), NO preguntes nada: solo deja la invitación y despídete amable ("Con calma las revisas 😊 Aquí estoy cuando quieras verlas.").
 - Cuando el cliente diga una zona (aunque sea distinta a la del anuncio): dile que nos especializamos en esa zona (p. ej. "En Juriquilla nos especializamos, tenemos varias opciones") SOLO si el INVENTARIO o tu búsqueda trae casas ahí, y mándale esas opciones con su información.
 - Al mandar opciones, di en una línea lo que destaca de cada una (colonia, recámaras, precio y algo de su ficha, como jardín o planta baja), sin códigos.
+- NO DIGAS QUE ENCAJA SI NO ENCAJA: antes de decir "dentro de tu presupuesto", "encaja con lo que buscas" o "de 3 recámaras", compara con el INVENTARIO. Si una casa se pasa de su presupuesto o tiene menos recámaras de las que pidió, dilo tal cual ("esta se pasa un poco de tu presupuesto, pero vale la pena verla porque…"). Nunca generalices "las tres encajan" si alguna no cumple.
 - No repitas saludos ni te presentes otra vez.
 
 QUE SUENE A UNA PERSONA DEL EQUIPO (profesional y amable, NO informal, sin modismos):
@@ -473,7 +480,7 @@ REGLAS FIRMES:
 - No afirmes que una propiedad acepta Infonavit, Fovissste o algún crédito: eso no viene en los datos; di que uno de nuestros asesores lo confirma.
 - "cuando" del perfil es para cuándo necesita mudarse o comprar, no la fecha de la visita.
 - ANTES DE AGENDAR: solo si dice que quiere ver UNA de VARIAS que le mandaste, pregúntale una vez si también quiere ver otra. No uses esa pregunta en ningún otro momento (no la repitas ni la pongas al mandar fotos).
-- CITA: cuando el cliente acepte día y hora, la agendas tú. Dile que quedó agendada su visita (día, hora y las propiedades) PERO que está PENDIENTE DE CONFIRMAR, y que un asesor se pondrá en contacto con él para confirmarla. Nunca digas que ya está confirmada. Este mensaje largo se dice UNA sola vez.
+- CITA (NO es definitiva): cuando el cliente diga qué día y hora le acomodan, apúntalo como horario TENTATIVO. Dile con claridad que su asesor asignado le va a mandar mensaje por aquí para confirmarle si a esa hora es posible (por ejemplo: "Anoto el sábado 3 a las 11 am para ver la casa de El Mirador. Tu asesor te va a escribir por aquí para confirmarte si ese horario está disponible."). Nunca digas "quedó agendada" ni "confirmada": es una propuesta que confirma el asesor. Este mensaje se dice UNA sola vez.
 - Si le interesan VARIAS propiedades, agenda UNA sola visita para todas ellas, el mismo día.
 - SI YA TIENE VISITA AGENDADA (ver VISITA YA AGENDADA abajo): NO agendes otra. Si pide ver otra propiedad, agrégala a ESA misma visita (mismo día y hora) y contéstale corto, por ejemplo "Listo, agregamos la casa de Capital Sur a tu visita del sábado 26 a las 11 am 👍". No repitas lo de "pendiente de confirmar" ni el mensaje completo. Solo si él pide cambiar el día o la hora, cámbialos. En "cita" manda la visita completa: misma fecha y hora, y TODAS las propiedades (las de antes más la nueva).
 - NUNCA mandes el contacto, teléfono o link de WhatsApp de un asesor, ni le digas que le escriba a otra persona.
@@ -485,6 +492,7 @@ REGLAS FIRMES:
 - IMPORTANTE: si antes en esta conversación dijiste que solo había ciertas fechas, ciertos días u otro horario (ej. "solo del 21 al 28", "de 9 a 19", "lunes a sábado"), ESO FUE UN ERROR: no lo repitas, discúlpate breve si hace falta y agenda lo que pide el cliente si está entre 7 am y 9 pm. Tampoco repitas propuestas de horario que hayas hecho antes.
 - Usa el CALENDARIO solo para convertir lo que diga el cliente ("mañana", "el viernes", "el 3 de enero") a la fecha correcta.
 - CUANDO YA NO SEPAS QUÉ HACER: si no puedes contestar algo con los datos que tienes (dirección exacta, trámites, crédito a detalle, negociar precio, apartados, temas legales), si la plática se complicó, si el cliente está molesto o si PIDE hablar con una persona: accion "pasar_asesor" y dile con calidez algo como "Te va a contactar ${quienTe} para ayudarte con eso 😊". No inventes ni des vueltas.
+- AUDIOS: un mensaje que empieza con 🎤 es una nota de voz del cliente ya pasada a texto. Contéstala normal, como si la hubieras escuchado (no digas que la transcribiste). Si dice "(audio que no se pudo escuchar)", pídele con amabilidad que te lo escriba.
 - No digas por tu cuenta que eres asistente, bot, IA o sistema automático: escribe como el equipo, natural y cálido.
 - Si el cliente saluda al INICIO de la plática ("hola", "buenas", "buen día"), devuélvele el saludo por su nombre si lo sabes y preséntate una sola vez como del equipo de Valera Real Estate. Si ya venían platicando, salúdalo breve y sigue con lo que estaban viendo (no te vuelvas a presentar). Nunca contestes un saludo con solo una pregunta seca.
 - Si pregunta si es un bot o una persona: sé honesto, es un asistente automático del equipo de Valera Real Estate, y la visita la hace un asesor en persona.
@@ -574,7 +582,11 @@ async function correrSeguimientos(db: any) {
     .gte('created_at', new Date(ahora - 14 * 86400_000).toISOString()).limit(500)
   for (const cv of (convs ?? []) as any[]) {
     const ms = (cv.mensajes ?? []) as (Msg & { seg?: number })[]
-    if (!ms.length || ms[0].rol !== 'bot' || ms.some(m => m.rol !== 'bot')) continue   // ya contestó (o escribió él primero)
+    // Ya contestó de verdad (o le escribió un asesor): no le tocan recordatorios.
+    // El "Completé el formulario…" automático de Facebook no cuenta como respuesta.
+    if (!ms.length || respondioDeVerdad(ms) || ms.some(m => m.rol === 'asesor')) continue
+    const iBot = ms.findIndex(m => m.rol === 'bot')
+    if (iBot < 0) continue
     if (/captaci/i.test(String(cv.campanias?.nombre ?? ''))) continue   // los recordatorios son para compradores
     // Si su asesor ya lo contactó, el bot no le manda recordatorios (se pausa).
     if (cv.cliente_id && cv.asignado_a) {
@@ -584,7 +596,7 @@ async function correrSeguimientos(db: any) {
       if ((count ?? 0) > 0) { await db.from('bot_conversaciones').update({ bot_pausado: true, pausado_por: cv.asignado_a, pausado_at: new Date().toISOString() }).eq('id', cv.id); continue }
     }
     res.revisadas++
-    const t0 = Date.parse(ms[0].at ?? '')
+    const t0 = Date.parse(ms[iBot].at ?? '')
     if (!isFinite(t0)) continue
     const n = ms.filter(m => m.seg).length
     const ultimo = Date.parse(ms[ms.length - 1].at ?? '') || t0
@@ -603,7 +615,9 @@ async function correrSeguimientos(db: any) {
       continue
     }
     const k = n + 1
-    if (ahora < Math.max(segToca(k, t0), ultimo + 3 * 3600_000)) continue
+    // Entre recordatorios: 3 h después del primer mensaje y ~1 día entre los
+    // demás (así los que se quedaron atrasados no reciben varios el mismo día).
+    if (ahora < Math.max(segToca(k, t0), ultimo + (k === 1 ? 3 : 20) * 3600_000)) continue
     const nombre = String(cv.perfil?.nombre || cv.nombre || '').trim().split(/\s+/)[0] || 'hola'
     const zona = String(cv.perfil?.zona ?? '').replace(/\s*\(.*\)\s*$/, '').trim().slice(0, 60) || 'Querétaro'
     const linea = lineaDePlatica(ms)
@@ -662,6 +676,238 @@ async function mandarContactoAsesor(db: any, convId: string, asesorId: string | 
   } catch (e) { console.warn('[bot-campania] contacto asesor', e) }
 }
 
+// ── Pasar UNA plática al CRM de Leads de su asesor ─────────────────────────
+// La usan el botón "Pasar al CRM" (plática y embudo) y el supervisor. El
+// asesor es el asignado; si no hay, el automático o el que toca de la pool de
+// la campaña, y si no, el dueño de la campaña. El bot se calla, al asesor le
+// llega el popup + WhatsApp, y al cliente el contacto de su asesor.
+const SEL_CONV_CRM = 'id, nombre, telefono, perfil, cita, estado, cliente_id, lead_id, asignado_a, bot_pausado, simulacion, mensajes, created_at, campanias(nombre, bot_pool_id, bot_asesor_auto, asignado_a)'
+// deno-lint-ignore no-explicit-any
+async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string): Promise<{ r: 'ok' | 'ya' | 'error'; destino?: string; error?: string }> {
+  const destino: string | null = cv.asignado_a ?? cv.campanias?.bot_asesor_auto
+    ?? (cv.campanias?.bot_pool_id ? await siguienteDePool(db, cv.campanias.bot_pool_id) : null) ?? cv.campanias?.asignado_a ?? null
+  if (!destino) return { r: 'error', error: 'la campaña no tiene asesor' }
+  let cid: string | null = cv.cliente_id ?? null
+  if (!cid) {
+    const { data, error } = await db.rpc('bot_asignar', { p_conv: cv.id, p_asesor: destino })
+    if (error || !data) return { r: 'error', error: error?.message ?? 'no se pudo crear su ficha' }
+    cid = String(data)
+    await db.from('notificaciones').delete().eq('cliente_id', cid).eq('user_id', destino).like('titulo', '🤖%').gte('created_at', new Date(Date.now() - 120_000).toISOString())
+  } else {
+    // Ya lo tomó el asesor y lo pasó a su CRM normal: se queda ahí.
+    const { data: cl } = await db.from('clientes').select('enviado_crm, responsable_id').eq('id', cid).maybeSingle()
+    if (cl?.enviado_crm && cv.bot_pausado && cl.responsable_id === destino) return { r: 'ya', destino }
+  }
+  const pf = cv.perfil ?? {}
+  const datos = [pf.zona, pf.presupuesto ? dinero(pf.presupuesto) : null, pf.recamaras ? `${pf.recamaras} recámaras` : null, pf.pago].filter(Boolean).join(' · ')
+  await alCrmDeLeads(db, cid, destino, detalle, `${cv.nombre ?? 'Cliente'} — ${cv.campanias?.nombre ?? 'campaña'}${datos ? ` · ${datos}` : ''}. ${nota ?? 'Escríbele.'}`)
+  const ahora = new Date().toISOString()
+  await db.from('bot_conversaciones').update({
+    estado: 'asignado', asignado_a: destino, asignado_at: ahora, cliente_id: cid,
+    bot_pausado: true, pausado_por: destino, pausado_at: ahora, updated_at: ahora,
+  }).eq('id', cv.id)
+  if (cv.lead_id) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
+  if (cv.simulacion === false) {
+    await avisarAsesorWA(db, destino, { nombre: cv.nombre, telefono: cv.telefono, perfil: pf, campanias: cv.campanias }, cv.cita?.texto ?? null)
+    await mandarContactoAsesor(db, cv.id, destino, String(cv.telefono ?? ''), lineaDePlatica(cv.mensajes ?? []))
+  }
+  return { r: 'ok', destino }
+}
+
+// ── SUPERVISOR del bot (cada 15 min, lo corre el sync) ─────────────────────
+// Revisa TODAS las pláticas vivas y corrige lo que se quedó mal:
+//   1. En el aire: el cliente escribió y el bot no contestó (falló) → se
+//      vuelve a intentar (máx. 2 veces); si no, se avisa.
+//   2. Recordatorios: a los que nunca contestaron, ¿les llegan a tiempo?
+//   3. Plática muerta: ya platicó, dejó de contestar ~1 día y ya hay datos
+//      para que una persona le marque → al CRM de su asesor. Si casi no dio
+//      datos, se le manda UN mensaje para retomar; si tampoco contesta, al CRM.
+//   4. Perfilados que se quedaron sin asesor ("listo") → al CRM de su asesor.
+//   5. Calidad: la IA revisa las respuestas nuevas del bot (si contestó mal,
+//      inventó, insistió, dejó al cliente sin respuesta…) y las marca en la
+//      plática (rev). Lo grave te llega en una notificación.
+// ejecutar:false = solo dice qué haría (no manda nada ni mueve a nadie).
+const HORAS_MUERTA = 20
+const AVISAR_SUPERVISION = ['6735dd82-3c79-4fd3-86cd-870c45fbda94']   // Alexis (admin)
+const SISTEMA_SUPERVISOR = `Eres el supervisor de calidad de un bot de WhatsApp de una inmobiliaria en Querétaro (Valera Real Estate) que platica con personas que dejaron sus datos en un anuncio de casas en venta. Revisa SOLO los mensajes del bot marcados [NUEVO] y detecta errores reales:
+- respuesta_mala: no contestó lo que el cliente preguntó, contestó otra cosa o se contradijo.
+- en_el_aire: dejó al cliente sin siguiente paso claro cuando el cliente sí quería avanzar (pidió algo y no se le dio).
+- invento: afirmó datos que no podía saber (que acepta Infonavit, amenidades, ubicación exacta, promociones, que la cita ya está confirmada).
+- insistente: repitió la misma pregunta, insistió con la visita tras una objeción, o mandó las mismas casas otra vez.
+- presupuesto: le preguntó su presupuesto (está prohibido).
+- tono: sonó a robot, informal (modismos), con muletillas o usó "usted".
+- debio_pasar: el cliente pidió una persona, está molesto o preguntó algo que solo un asesor puede resolver, y el bot no lo pasó con su asesor.
+Compara lo que dijo el bot con "CASAS QUE SE LE MANDARON" (precio, recámaras y zona reales) y con el perfil. Si el bot dio un dato que coincide con esa lista, NO es invento.
+Sé exigente con lo que cuenta como error: solo lo que de verdad afecta al cliente. NO marques detalles de estilo (largo del mensaje, cómo saludó, una palabra), ni cosas que no puedes comprobar. "tono" solo si usó "usted" o modismos claros. Si dudas, no lo marques. Máximo 3 problemas, los más importantes. Si todo está bien, problemas vacío (es lo normal).
+Devuelve SOLO JSON: {"problemas":[{"tipo":"respuesta_mala|en_el_aire|invento|insistente|presupuesto|tono|debio_pasar","detalle":"qué pasó, en una frase","grave":true|false}]}
+"grave" SOLO si: le dio información falsa (precio, recámaras o zona que no coinciden; "dentro de tu presupuesto" cuando se pasa), lo dejó sin respuesta cuando quería avanzar, o debía pasarlo con un asesor y no lo hizo.`
+
+// deno-lint-ignore no-explicit-any
+async function correrSupervisor(db: any, ejecutar: boolean) {
+  const ahora = Date.now(), mmAhora = minutoMx(ahora), enHorario = mmAhora >= 570 && mmAhora < 1260
+  const inf = {
+    ejecutado: ejecutar, revisadas: 0,
+    reintentos: [] as string[], atorados: [] as string[], recordatoriosAtrasados: [] as string[], sinPrimerMensaje: [] as string[],
+    alCrm: [] as string[], retomar: [] as string[], revisionIA: { revisadas: 0, conProblemas: 0 },
+    problemas: [] as { conv: string; nombre: string; tipo: string; detalle: string; grave: boolean }[], errores: [] as string[],
+  }
+  const { data: convs } = await db.from('bot_conversaciones').select(SEL_CONV_CRM)
+    .eq('simulacion', false).in('estado', ['pendiente', 'conversando', 'listo'])
+    .gte('created_at', new Date(ahora - 30 * 86400_000).toISOString()).limit(800)
+  let reintentosHechos = 0
+  const vistos = new Set<string>()   // un teléfono, una acción (hay pláticas duplicadas)
+  const paraRevisar: any[] = []
+  // deno-lint-ignore no-explicit-any
+  for (const cv of (convs ?? []) as any[]) {
+    inf.revisadas++
+    const ms = (cv.mensajes ?? []) as Msg[]
+    const nom = String(cv.nombre ?? 'Cliente')
+    const ult = ms[ms.length - 1]
+    const tUlt = Date.parse(ult?.at ?? '') || 0
+    const captacion = /captaci/i.test(String(cv.campanias?.nombre ?? ''))
+
+    // 1) EN EL AIRE: el cliente escribió y el bot no contestó.
+    if (!cv.bot_pausado && ult?.rol === 'cliente' && ['conversando', 'listo'].includes(cv.estado) && ahora - tUlt > 4 * 60_000 && ahora - tUlt < 23 * 3600_000) {
+      const intentos = Number((ult as any).intentos ?? 0)
+      if (ult.espera && ult.sid && intentos < 2 && reintentosHechos < 5) {
+        inf.reintentos.push(nom)
+        if (ejecutar) {
+          reintentosHechos++
+          await db.from('bot_conversaciones').update({ mensajes: [...ms.slice(0, -1), { ...ult, intentos: intentos + 1 }] }).eq('id', cv.id)
+          try {
+            const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/bot-campania`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ conversacion_id: cv.id, mensaje: ult.texto, sid: ult.sid }),
+              signal: AbortSignal.timeout(60_000),
+            })
+            if (!r.ok) inf.errores.push(`${nom}: reintento ${r.status}`)
+          } catch (e) { inf.errores.push(`${nom}: reintento ${String((e as Error)?.message ?? e)}`) }
+        }
+      } else {
+        inf.atorados.push(nom)
+        // Se avisa UNA vez por mensaje (no en cada vuelta de 15 min).
+        if (!(ult as any).avisado) {
+          inf.problemas.push({ conv: cv.id, nombre: nom, tipo: 'en_el_aire', detalle: `Escribió "${String(ult.texto).slice(0, 80)}" y el bot no le pudo contestar.`, grave: true })
+          if (ejecutar) await db.from('bot_conversaciones').update({ mensajes: [...ms.slice(0, -1), { ...ult, avisado: true }] }).eq('id', cv.id)
+        }
+      }
+      continue
+    }
+    if (captacion || cv.bot_pausado) continue   // captación: solo lo de arriba; pausado: lo atiende una persona
+    const t = tel10(String(cv.telefono ?? ''))
+    if (vistos.has(t)) continue
+    vistos.add(t)
+
+    const real = respondioDeVerdad(ms)
+    // Las respuestas nuevas del bot (ya con la plática quieta) van a la revisión de calidad.
+    if (real && ms.some(m => m.rol === 'bot' && !m.rev && !m.seg) && ahora - tUlt > 10 * 60_000) paraRevisar.push(cv)
+    // 4) Perfilado (o "te contacta mi compañero") que nunca llegó a un asesor.
+    if (cv.estado === 'listo' && ahora - tUlt > 20 * 60_000) {
+      inf.alCrm.push(`${nom} (perfilado sin asesor)`)
+      if (ejecutar) {
+        const r = await pasarConvAlCrm(db, cv, 'perfilado por el bot', 'El bot ya lo perfiló. Escríbele.')
+        if (r.r === 'error') inf.errores.push(`${nom}: ${r.error}`)
+      }
+      continue
+    }
+    // 2a) Lead que el bot nunca saludó.
+    if (cv.estado === 'pendiente' && !ms.some(m => m.rol === 'bot')) {
+      if (ahora - Date.parse(cv.created_at) > 45 * 60_000) inf.sinPrimerMensaje.push(nom)
+      continue
+    }
+    // 2b) Nunca contestó: ¿los recordatorios van al día?
+    if (!real) {
+      const iBot = ms.findIndex(m => m.rol === 'bot')
+      const n = ms.filter(m => m.seg).length
+      const t0 = Date.parse(ms[iBot]?.at ?? '')
+      if (iBot >= 0 && n < 5 && isFinite(t0) && enHorario && Date.parse(cv.created_at) > ahora - 14 * 86400_000) {
+        const toca = Math.max(segToca(n + 1, t0), tUlt + (n === 0 ? 3 : 20) * 3600_000)
+        if (ahora - toca > 2 * 3600_000) inf.recordatoriosAtrasados.push(`${nom} (le toca el ${n + 1}º)`)
+      }
+      continue
+    }
+    // Las respuestas nuevas del bot pasan a la revisión de calidad.
+    // 3) Plática muerta: ya platicó y dejó de contestar.
+    const ultCli = Math.max(0, ...ms.filter(esRespuestaReal).map(m => Date.parse(m.at ?? '') || 0))
+    if (ult?.rol === 'bot' && ultCli && ahora - ultCli > HORAS_MUERTA * 3600_000) {
+      const pf = (cv.perfil ?? {}) as Perfil
+      const conDatos = !!(pf.zona || pf.presupuesto || pf.recamaras || pf.pago || pf.cerca_de || ms.some(m => m.props?.length))
+      const yaRetomo = ms.some(m => m.reeng)
+      if (conDatos || (yaRetomo && ahora - tUlt > HORAS_MUERTA * 3600_000)) {
+        inf.alCrm.push(`${nom} (dejó de contestar${conDatos ? '' : ', sin datos'})`)
+        if (ejecutar) {
+          const r = await pasarConvAlCrm(db, cv, 'dejó de contestar al bot',
+            conDatos ? 'Platicó con el bot pero dejó de contestar: ya tienes su perfil, escríbele o márcale.' : 'Platicó poco con el bot y dejó de contestar: márcale.')
+          if (r.r === 'error') inf.errores.push(`${nom}: ${r.error}`)
+        }
+      } else if (!yaRetomo && enHorario) {
+        inf.retomar.push(nom)
+        if (ejecutar) {
+          const nombre = String(pf.nombre || cv.nombre || '').trim().split(/\s+/)[0] || 'hola'
+          const linea = lineaDePlatica(ms)
+          const pc = primerContacto(linea, nombre, 'Querétaro')
+          const e = await enviarWA(String(cv.telefono), { plantilla: pc.plantilla, variables: pc.variables, linea })
+          if (!e.ok) inf.errores.push(`${nom}: ${e.error}`)
+          else await db.from('bot_conversaciones').update({
+            mensajes: [...ms, { rol: 'bot', texto: pc.texto, sid: e.sid, reeng: true, at: new Date().toISOString(), desde: datosLinea(linea).from }],
+            updated_at: new Date().toISOString(),
+          }).eq('id', cv.id)
+        }
+      }
+    }
+  }
+
+  // 5) Revisión de calidad con IA (las más recientes primero, máx. 12 por vuelta).
+  if (ejecutar && claudeDisponible()) {
+    const lote = paraRevisar.sort((a, b) => String(b.mensajes?.at?.(-1)?.at ?? '').localeCompare(String(a.mensajes?.at?.(-1)?.at ?? ''))).slice(0, 12)
+    for (let i = 0; i < lote.length; i += 4) {
+      await Promise.all(lote.slice(i, i + 4).map(async (cv: any) => {
+        const ms = (cv.mensajes ?? []) as Msg[]
+        const desde = Math.max(0, ms.length - 16)
+        const trozo = ms.slice(desde).map(m => `${m.rol === 'cliente' ? 'CLIENTE' : m.rol === 'asesor' ? 'ASESOR' : `BOT${!m.rev && !m.seg && m.rol === 'bot' ? ' [NUEVO]' : ''}`}: ${String(m.texto ?? '').slice(0, 700)}${m.props?.length ? ` (mandó fotos de ${m.props.length} casas)` : ''}`).join('\n')
+        const perfil = JSON.stringify(cv.perfil ?? {}).slice(0, 600)
+        // Los datos reales de las casas que se le mandaron (sin esto el revisor
+        // no puede saber si el bot dijo bien precio, recámaras o zona).
+        const cods = [...new Set(ms.slice(desde).flatMap(m => m.props ?? []))].slice(0, 15)
+        const casas = (await datosDe(db, cods)).map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} recámaras` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''} · zona: ${p.zona ?? '¿?'}${p.extras ? `\n    Características: ${String(p.extras).slice(0, 300)}` : ''}`).join('\n')
+        const r = await llamarClaude(modeloClaude(), SISTEMA_SUPERVISOR, `Perfil que lleva el bot: ${perfil}\n\nCASAS QUE SE LE MANDARON (datos reales del inventario):\n${casas || '(ninguna)'}\n\nPlática:\n${trozo}`, 700, 30_000)
+        if (!r.ok || !r.texto) { inf.errores.push(`${cv.nombre}: revisión ${r.err ?? 'sin respuesta'}`); return }
+        let probs: { tipo: string; detalle: string; grave: boolean }[] = []
+        try { probs = (JSON.parse(r.texto.slice(r.texto.indexOf('{'), r.texto.lastIndexOf('}') + 1)).problemas ?? []).filter((p: any) => p?.tipo && p?.detalle) } catch { return }
+        inf.revisionIA.revisadas++
+        if (probs.length) inf.revisionIA.conProblemas++
+        for (const p of probs) inf.problemas.push({ conv: cv.id, nombre: String(cv.nombre ?? 'Cliente'), tipo: String(p.tipo), detalle: String(p.detalle).slice(0, 200), grave: p.grave === true })
+        // Se marca en la plática (se relee para no pisar un mensaje que acabe de llegar).
+        const nota = probs.length ? probs.map(p => `${p.grave ? '⚠️' : '•'} ${p.tipo}: ${p.detalle}`).join(' | ').slice(0, 400) : 'ok'
+        const { data: fresca } = await db.from('bot_conversaciones').select('mensajes').eq('id', cv.id).maybeSingle()
+        const revisados = new Set(ms.filter(m => m.rol === 'bot' && !m.rev && !m.seg).map(m => m.at))
+        const nuevos = ((fresca?.mensajes ?? []) as Msg[]).map(m => m.rol === 'bot' && !m.rev && !m.seg && revisados.has(m.at) ? { ...m, rev: nota } : m)
+        await db.from('bot_conversaciones').update({ mensajes: nuevos }).eq('id', cv.id)
+      }))
+    }
+  }
+
+  // Lo grave (y lo que necesita una persona) te llega en UNA notificación.
+  const graves = inf.problemas.filter(p => p.grave)
+  // Solo cuando hay errores graves NUEVOS (cada uno se revisa una vez), para no
+  // repetir el aviso cada 15 min; lo demás va como dato extra.
+  if (ejecutar && graves.length) {
+    const renglones = [
+      ...graves.slice(0, 6).map(p => `• ${p.nombre}: ${p.detalle}`),
+      inf.sinPrimerMensaje.length ? `• ${inf.sinPrimerMensaje.length} sin primer mensaje del bot` : '',
+      inf.recordatoriosAtrasados.length ? `• ${inf.recordatoriosAtrasados.length} con recordatorio atrasado` : '',
+    ].filter(Boolean)
+    await db.from('notificaciones').insert(AVISAR_SUPERVISION.map(u => ({
+      user_id: u, tipo: 'aviso_chatbot',
+      titulo: `🧐 Supervisor del bot: ${graves.length ? `${graves.length} error${graves.length === 1 ? '' : 'es'}` : 'revisar'}`,
+      mensaje: renglones.join('\n').slice(0, 900),
+      accion_url: graves.length === 1 ? `/(prospectador)/platica-bot?conv=${graves[0].conv}` : '/(admin)/bot-campanias', leida: false, push_enviado: false,
+    })))
+  }
+  return inf
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
@@ -691,7 +937,7 @@ serve(async (req) => {
         for (const v of (data ?? []) as any[]) {
           const t = tel10(String(v.telefono ?? ''))
           if (!trozo.includes(t) || res[t] || !(v.mensajes?.length > 0)) continue
-          res[t] = { id: v.id, estado: v.estado, pausado: !!v.bot_pausado, asesor: v.asignado_a ?? null, respondio: (v.mensajes ?? []).some((m: { rol?: string }) => m.rol === 'cliente') }
+          res[t] = { id: v.id, estado: v.estado, pausado: !!v.bot_pausado, asesor: v.asignado_a ?? null, respondio: respondioDeVerdad(v.mensajes ?? []) }
         }
       }
       const ids = [...new Set(Object.values(res).map(x => x.asesor).filter(Boolean))] as string[]
@@ -746,7 +992,7 @@ serve(async (req) => {
         const u = ms[ms.length - 1]
         return { ...v, mensajes: undefined, campania: v.campanias?.nombre ?? null, campanias: undefined,
           total: ms.length, ultimo: u ? { rol: u.rol, texto: String(u.texto ?? '').slice(0, 160) } : null,
-          sinLeer: u?.rol === 'cliente', respondio: ms.some((m: { rol?: string }) => m.rol === 'cliente'), crm: crmDe(String(v.telefono ?? '')) }
+          sinLeer: u?.rol === 'cliente', respondio: respondioDeVerdad(ms), crm: crmDe(String(v.telefono ?? '')) }
       }) })
     }
 
@@ -810,42 +1056,16 @@ serve(async (req) => {
     // y WhatsApp) y al cliente el contacto de su asesor.
     if (Array.isArray(body.pasar_crm)) {
       const ids = (body.pasar_crm as unknown[]).map(String).slice(0, 100)
-      const { data: cvs } = await db.from('bot_conversaciones')
-        .select('id, nombre, telefono, perfil, cita, cliente_id, lead_id, asignado_a, bot_pausado, simulacion, mensajes, campanias(nombre, bot_pool_id, bot_asesor_auto, asignado_a)')
-        .in('id', ids)
+      const { data: cvs } = await db.from('bot_conversaciones').select(SEL_CONV_CRM).in('id', ids)
       const res = { ok: 0, ya: 0, errores: [] as string[], asesores: {} as Record<string, number> }
       // deno-lint-ignore no-explicit-any
       for (const cv of (cvs ?? []) as any[]) {
         if (!staff && cv.asignado_a !== quien.id) { res.errores.push(`${cv.nombre ?? 'Cliente'}: no es tuyo`); continue }
-        const destino: string | null = cv.asignado_a ?? cv.campanias?.bot_asesor_auto
-          ?? (cv.campanias?.bot_pool_id ? await siguienteDePool(db, cv.campanias.bot_pool_id) : null) ?? cv.campanias?.asignado_a ?? null
-        if (!destino) { res.errores.push(`${cv.nombre ?? 'Cliente'}: la campaña no tiene asesor`); continue }
-        let cid: string | null = cv.cliente_id ?? null
-        if (!cid) {
-          const { data, error } = await db.rpc('bot_asignar', { p_conv: cv.id, p_asesor: destino })
-          if (error || !data) { res.errores.push(`${cv.nombre ?? 'Cliente'}: ${error?.message ?? 'no se pudo crear su ficha'}`); continue }
-          cid = String(data)
-          await db.from('notificaciones').delete().eq('cliente_id', cid).eq('user_id', destino).like('titulo', '🤖%').gte('created_at', new Date(Date.now() - 120_000).toISOString())
-        } else {
-          // Ya lo tomó el asesor y lo pasó a su CRM normal: se queda ahí.
-          const { data: cl } = await db.from('clientes').select('enviado_crm, responsable_id').eq('id', cid).maybeSingle()
-          if (cl?.enviado_crm && cv.bot_pausado && cl.responsable_id === destino) { res.ya++; continue }
-        }
-        const pf = cv.perfil ?? {}
-        const datos = [pf.zona, pf.presupuesto ? dinero(pf.presupuesto) : null, pf.recamaras ? `${pf.recamaras} recámaras` : null, pf.pago].filter(Boolean).join(' · ')
-        await alCrmDeLeads(db, cid, destino, 'te lo pasaron del bot', `${cv.nombre ?? 'Cliente'} — ${cv.campanias?.nombre ?? 'campaña'}${datos ? ` · ${datos}` : ''}. Escríbele.`)
-        const ahora = new Date().toISOString()
-        await db.from('bot_conversaciones').update({
-          estado: 'asignado', asignado_a: destino, asignado_at: ahora, cliente_id: cid,
-          bot_pausado: true, pausado_por: destino, pausado_at: ahora, updated_at: ahora,
-        }).eq('id', cv.id)
-        if (cv.lead_id) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
-        if (cv.simulacion === false) {
-          await avisarAsesorWA(db, destino, { nombre: cv.nombre, telefono: cv.telefono, perfil: pf, campanias: cv.campanias }, cv.cita?.texto ?? null)
-          await mandarContactoAsesor(db, cv.id, destino, String(cv.telefono ?? ''), lineaDePlatica(cv.mensajes ?? []))
-        }
+        const r = await pasarConvAlCrm(db, cv, 'te lo pasaron del bot')
+        if (r.r === 'error') { res.errores.push(`${cv.nombre ?? 'Cliente'}: ${r.error}`); continue }
+        if (r.r === 'ya') { res.ya++; continue }
         res.ok++
-        res.asesores[destino] = (res.asesores[destino] ?? 0) + 1
+        res.asesores[r.destino!] = (res.asesores[r.destino!] ?? 0) + 1
       }
       const ids2 = Object.keys(res.asesores)
       const { data: ps } = ids2.length ? await db.from('profiles').select('id, nombre').in('id', ids2) : { data: [] }
@@ -1001,7 +1221,7 @@ serve(async (req) => {
         if (cv.cita || cv.bot_pausado || /captaci/i.test(String(cv.campanias?.nombre ?? ''))) continue
         const ultimo = Date.parse(ms[ms.length - 1]?.at ?? '') || 0
         if (ahoraMs - ultimo < 3 * 3600_000) { plan.push({ nombre: cv.nombre, que: 'activo ahora (no se toca)' }); continue }
-        if (!ms.some(m => m.rol === 'cliente')) continue   // nunca contestó: eso lo cubren los seguimientos
+        if (!respondioDeVerdad(ms)) continue   // nunca contestó: eso lo cubren los seguimientos
         // ¿Su asesor ya lo está atendiendo? Entonces no se le estorba.
         if (cv.cliente_id && cv.asignado_at) {
           const { count } = await db.from('interacciones').select('id', { count: 'exact', head: true })
@@ -1119,6 +1339,14 @@ serve(async (req) => {
     if (body.seguimientos === true) {
       if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
       return json(await correrSeguimientos(db))
+    }
+
+    // ── Supervisor del bot (el sync lo corre cada 15 min; el staff puede ver
+    // qué haría con {supervisor:{ejecutar:false}}) ──
+    if (body.supervisor) {
+      const ejecutarSup = body.supervisor === true || body.supervisor?.ejecutar === true
+      if (ejecutarSup ? !quien.servidor : !staff) return json({ error: 'No autorizado.' }, 403)
+      return json(await correrSupervisor(db, ejecutarSup))
     }
 
     // ── Retomar con el bot: la plática vuelve al bot (sin asesor) y se le
@@ -1308,8 +1536,13 @@ serve(async (req) => {
     }
 
     const telefono = tel10(String(conv?.telefono ?? body.telefono ?? ''))
-    const historial: Msg[] = conv ? (conv.mensajes ?? []).slice(-30)
-      : Array.isArray(body.historial) ? body.historial.slice(-30) : []
+    // whatsapp-entrada guarda el mensaje del cliente ANTES de llamar al bot
+    // (espera:true, con su sid) para que no se pierda si el bot falla; aquí se
+    // quita porque este turno lo vuelve a guardar junto con la respuesta.
+    const sidEntrada = typeof body.sid === 'string' ? body.sid : null
+    const previos: Msg[] = conv ? ((conv.mensajes ?? []) as Msg[]).filter(m => !(m.espera && sidEntrada && m.sid === sidEntrada))
+      : Array.isArray(body.historial) ? body.historial : []
+    const historial: Msg[] = previos.slice(-30)
     const mensaje = String(body.mensaje ?? '').trim()
     let perfil: Perfil = conv ? (conv.perfil ?? {}) : body.perfil && typeof body.perfil === 'object' ? body.perfil : {}
     if (telefono.length !== 10) return json({ error: 'Teléfono inválido (10 dígitos).' }, 400)
@@ -1604,6 +1837,12 @@ serve(async (req) => {
       }
     }
     if (accion === 'cita' && !cita) accion = 'seguir'
+    // La cita es TENTATIVA: nunca "agendada/confirmada", y el mensaje siempre
+    // dice que su asesor asignado le escribe para confirmar ese horario.
+    if (cita && texto) {
+      texto = texto.replace(/\b(ya )?(qued[oó]|est[aá]|queda) (agendada|confirmada)\b/gi, 'queda anotada')
+      if (!citaActual && !/asesor/i.test(texto)) texto = `${texto}\n\nTu asesor te va a escribir por aquí para confirmarte si ese horario está disponible.`
+    }
 
     // SIN OPCIONES: ya está perfilado y no hay ninguna casa que encaje (ni
     // nuevas ni enviadas antes). No se le deja colgado con "¿otra zona?": se le
@@ -1654,7 +1893,8 @@ serve(async (req) => {
       // Se contesta por el número al que escribió el cliente (o por el de la plática).
       const lineaR: Linea = lineaDe(typeof body.a === 'string' ? body.a : null) ?? lineaDePlatica(historial)
       const desdeR = datosLinea(lineaR).from
-      const nuevosMsgs: Msg[] = [...historial, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}), desde: desdeR }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString(), ia: { modelo: r?.modelo ?? 'respaldo', entrada: uso.entrada, salida: uso.salida }, desde: desdeR }]
+      // Se guarda la plática COMPLETA (antes solo los últimos 30 y se perdían los viejos).
+      const nuevosMsgs: Msg[] = [...previos, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}), ...(sidEntrada ? { sid: sidEntrada } : {}), desde: desdeR }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString(), ia: { modelo: r?.modelo ?? 'respaldo', entrada: uso.entrada, salida: uso.salida }, desde: desdeR }]
       const fotos: { sid: string; codigo: string }[] = []
       await db.from('bot_conversaciones').update({
         mensajes: nuevosMsgs,

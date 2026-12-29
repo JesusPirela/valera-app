@@ -22,6 +22,7 @@ import { useColors } from '../../lib/ThemeContext'
 import { abrirWhatsApp } from '../../lib/abrir-whatsapp'
 import { TarjetaConsumoIA } from '../../components/ConsumoIABot'
 import { ESTADOS } from '../(prospectador)/crm'
+import { respondioDeVerdad } from '../../lib/etapa-bot'
 
 const TEAL = '#1a6470'
 const VERDE = '#16a34a'
@@ -51,9 +52,10 @@ const etapaDe = (estado: string): Etapa =>
   estado === 'no_interesa' || estado === 'sin_respuesta' ? 'descartado' : estado === 'listo' ? 'conversando' : (estado as Etapa)
 // Platicando se parte en dos: los que ya contestaron alguna vez y los que el
 // bot ya les escribió pero nunca han respondido.
-const etapaDeConv = (v: { estado: string; mensajes?: { rol: string }[] | null }): Etapa => {
+// (El "Completé el formulario…" automático de Facebook no cuenta como respuesta.)
+const etapaDeConv = (v: { estado: string; mensajes?: { rol: string; texto?: string }[] | null }): Etapa => {
   const e = etapaDe(v.estado)
-  if (e === 'conversando' && !(v.mensajes ?? []).some(m => m.rol === 'cliente')) return 'esperando'
+  if (e === 'conversando' && !respondioDeVerdad(v.mensajes)) return 'esperando'
   return e
 }
 const MOTIVO: Record<string, string> = { perfilado: '🧾 Perfilado', cita: '📅 Cita por confirmar', pidio_asesor: '🙋 Pidió asesor' }
