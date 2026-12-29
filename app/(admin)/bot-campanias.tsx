@@ -11,7 +11,7 @@
 //   ✖ Descartados   — no les interesa o no contestaron.
 // Se ve como embudo en columnas (tipo tablero) o como lista por etapa.
 // También se elige el asesor automático: cada lead listo le llega solo.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createElement, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Modal, Switch, Alert, Platform,
   useWindowDimensions, TextInput,
@@ -92,6 +92,11 @@ export default function BotCampanias() {
   const [elegidos, setElegidos] = useState<Set<string>>(new Set())   // listos a asignar
   const [leadsSel, setLeadsSel] = useState<Set<string>>(new Set())   // leads a mandar al bot
   const [alCrm, setAlCrm] = useState<Set<string>>(new Set())   // pláticas a pasar ya al CRM de su asesor
+  // Arrastrar y soltar (en la web, como el tablero de citas): un lead a las
+  // columnas del bot = que el bot lo contacte; una plática a "En CRM" = pasarla
+  // al CRM de su asesor.
+  const [arrastrando, setArrastrando] = useState<{ tipo: 'lead' | 'conv'; id: string } | null>(null)
+  const [sobre, setSobre] = useState<Etapa | null>(null)
   const [picker, setPicker] = useState<null | 'asignar' | 'auto'>(null)
   const [pools, setPools] = useState<Pool[]>([])
   // Editar quién está en una pool (sacar a alguien temporalmente y regresarlo).
@@ -447,9 +452,28 @@ export default function BotCampanias() {
       <Text style={{ color: c.textMute, fontSize: 12, textAlign: 'center' }}>{ETAPAS.find(e => e.k === k)?.ayuda}</Text>
     </View>
   )
+  const puedeArrastrar = (v: Conv) => !v.simulacion && !['asignado', 'no_interesa', 'sin_respuesta'].includes(v.estado)
+  const arrastrable = (tipo: 'lead' | 'conv', id: string, el: JSX.Element) => Platform.OS !== 'web' ? el : createElement('div', {
+    key: id, draggable: true,
+    onDragStart: (e: any) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); setArrastrando({ tipo, id }) },
+    onDragEnd: () => { setArrastrando(null); setSobre(null) },
+    style: { cursor: 'grab', opacity: arrastrando?.id === id ? 0.45 : 1 },
+  }, el)
+  // ¿Se puede soltar aquí lo que se está arrastrando?
+  const soltable = (k: Etapa) => !!arrastrando && (
+    (arrastrando.tipo === 'lead' && ['pendiente', 'esperando', 'conversando'].includes(k)) ||
+    (arrastrando.tipo === 'conv' && k === 'asignado'))
+  function soltar(k: Etapa) {
+    const a = arrastrando
+    setArrastrando(null); setSobre(null)
+    if (!a || !soltable(k)) return
+    // Si lo arrastrado está entre los seleccionados, se van todos los seleccionados.
+    if (a.tipo === 'lead') mandarAlBot(leadsSel.has(a.id) ? [...leadsSel] : [a.id])
+    else pasarCrm(alCrm.has(a.id) ? [...alCrm] : [a.id])
+  }
   const tarjetasDe = (k: Etapa) => k === 'leads'
-    ? (leadsF.length ? leadsF.slice(0, 300).map(l => <TarjetaLead key={l.id} l={l} />) : [<Vacio key="v" k={k} />])
-    : (porEtapa[k].length ? porEtapa[k].map(v => <TarjetaConv key={v.id} v={v} />) : [<Vacio key="v" k={k} />])
+    ? (leadsF.length ? leadsF.slice(0, 300).map(l => arrastrable('lead', l.id, <TarjetaLead key={l.id} l={l} />)) : [<Vacio key="v" k={k} />])
+    : (porEtapa[k].length ? porEtapa[k].map(v => puedeArrastrar(v) ? arrastrable('conv', v.id, <TarjetaConv key={v.id} v={v} />) : <TarjetaConv key={v.id} v={v} />) : [<Vacio key="v" k={k} />])
 
   // ── Pantalla ─────────────────────────────────────────────────────────────
   return (
@@ -543,8 +567,15 @@ export default function BotCampanias() {
           {vista === 'embudo' ? (
             // Columnas tipo tablero, una por etapa
             <ScrollView horizontal contentContainerStyle={{ padding: 12, gap: 12 }} style={{ flex: 1 }}>
-              {ETAPAS.map(e => (
-                <View key={e.k} style={[s.columna, { backgroundColor: c.card + 'aa', borderColor: c.border, width: Math.min(310, width - 48) }]}>
+              {ETAPAS.map(e => {
+                const destino = soltable(e.k)
+                const columna = (
+                <View key={e.k} style={[s.columna, { backgroundColor: sobre === e.k && destino ? e.color + '22' : c.card + 'aa', borderColor: destino ? e.color : c.border, width: Math.min(310, width - 48) }, destino && { borderStyle: 'dashed', borderWidth: 2 }]}>
+                  {destino && (
+                    <View style={{ backgroundColor: e.color, borderRadius: 10, paddingVertical: 8, alignItems: 'center' }}>
+                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>{arrastrando?.tipo === 'lead' ? '🤖 Suelta aquí: el bot le escribe' : '📥 Suelta aquí: pasa al CRM de su asesor'}</Text>
+                    </View>
+                  )}
                   <TouchableOpacity disabled={!(e.k === 'asignado' && veCrm)} onPress={irAlCrm} activeOpacity={0.7}
                     style={[s.colHead, { backgroundColor: e.color + '18' }]}>
                     <Text style={{ color: e.color, fontWeight: '900', fontSize: 13, flex: 1 }}>{e.icono} {e.txt}{e.k === 'asignado' && veCrm ? '  ›' : ''}</Text>
@@ -576,7 +607,14 @@ export default function BotCampanias() {
                     {tarjetasDe(e.k)}
                   </ScrollView>
                 </View>
-              ))}
+                )
+                return Platform.OS !== 'web' ? columna : createElement('div', {
+                  key: e.k, style: { display: 'flex', flexShrink: 0 },
+                  onDragOver: (ev: any) => { if (soltable(e.k)) { ev.preventDefault(); if (sobre !== e.k) setSobre(e.k) } },
+                  onDragLeave: (ev: any) => { if (!ev.currentTarget.contains(ev.relatedTarget)) setSobre(null) },
+                  onDrop: (ev: any) => { ev.preventDefault(); soltar(e.k) },
+                }, columna)
+              })}
             </ScrollView>
           ) : (
             <>
