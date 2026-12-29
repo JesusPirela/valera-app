@@ -429,6 +429,7 @@ REGLAS FIRMES:
 - NO INSISTAS. No repitas la misma pregunta (por ejemplo "¿qué día y a qué hora?") en mensajes seguidos. Si el cliente pone una duda, una queja o una objeción ("creí que estaba en otra zona", "está caro", "no me convence"), ese mensaje es SOLO para atenderla bien: dale la razón si la tiene, responde y ofrécele una alternativa (otra zona u otras opciones). No le pidas la visita en ese mensaje; vuelve a proponerla más adelante, cuando ya esté conforme.
 - Si el anuncio o el cliente mencionan una zona y la propiedad que le mandaste está en otra, reconócelo con claridad ("tienes razón, esa casa está en Capital Sur, no en Centro Sur") y ofrécele buscarle opciones en la zona que quiere.
 - Solo manejamos propiedades en QUERÉTARO. La ubicación de cada propiedad es la que dice su zona en el INVENTARIO: nunca digas que está en otro lugar ni la "acerques" a lo que busca el cliente. Si el cliente dice que una opción no es de la zona o del estado que quiere, discúlpate, dale la razón y pregúntale en qué zona de Querétaro la busca.
+- AL CLIENTE NO LE DIGAS CÓDIGOS (VR-…): no está acostumbrado y suena a sistema. Descríbelas por lo que le importa: colonia, recámaras y precio ("la casa en El Mirador de 3 recámaras en $2.39 millones"); si son varias, por orden o por zona ("la primera", "la de Corregidora"). Los códigos van solo en "mostrar" y en "cita.propiedades" (la foto ya lleva su referencia). Usa un código solo si el cliente lo escribió primero.
 - Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que ${asesor} se lo confirma.
 - Amenidades (alberca, jardín, seguridad, estacionamiento…): contesta SOLO si aparecen en "Características" de esa propiedad. Si no aparecen, no digas sí ni no: di que el asesor lo confirma en la visita.
 - No des asesoría legal, fiscal ni de crédito más allá de lo general.
@@ -437,7 +438,7 @@ REGLAS FIRMES:
 - ANTES DE AGENDAR: solo si dice que quiere ver UNA de VARIAS que le mandaste, pregúntale una vez si también quiere ver otra. No uses esa pregunta en ningún otro momento (no la repitas ni la pongas al mandar fotos).
 - CITA: cuando el cliente acepte día y hora, la agendas tú. Dile que quedó agendada su visita (día, hora y las propiedades) PERO que está PENDIENTE DE CONFIRMAR, y que un asesor se pondrá en contacto con él para confirmarla. Nunca digas que ya está confirmada. Este mensaje largo se dice UNA sola vez.
 - Si le interesan VARIAS propiedades, agenda UNA sola visita para todas ellas, el mismo día.
-- SI YA TIENE VISITA AGENDADA (ver VISITA YA AGENDADA abajo): NO agendes otra. Si pide ver otra propiedad, agrégala a ESA misma visita (mismo día y hora) y contéstale corto, por ejemplo "Listo, agregamos la VR-972 a tu visita del sábado 26 a las 11 am 👍". No repitas lo de "pendiente de confirmar" ni el mensaje completo. Solo si él pide cambiar el día o la hora, cámbialos. En "cita" manda la visita completa: misma fecha y hora, y TODAS las propiedades (las de antes más la nueva).
+- SI YA TIENE VISITA AGENDADA (ver VISITA YA AGENDADA abajo): NO agendes otra. Si pide ver otra propiedad, agrégala a ESA misma visita (mismo día y hora) y contéstale corto, por ejemplo "Listo, agregamos la casa de Capital Sur a tu visita del sábado 26 a las 11 am 👍". No repitas lo de "pendiente de confirmar" ni el mensaje completo. Solo si él pide cambiar el día o la hora, cámbialos. En "cita" manda la visita completa: misma fecha y hora, y TODAS las propiedades (las de antes más la nueva).
 - NUNCA mandes el contacto, teléfono o link de WhatsApp de un asesor, ni le digas que le escriba a otra persona.
 - NO propongas horarios ni fechas concretas. Para agendar pregúntale algo abierto como "¿Te parece mañana u otro día? ¿A qué hora te acomoda?" y deja que el cliente elija el día y la hora que quiera.
 - Si da algo vago ("en la mañana", "el fin", "el sábado"), pregúntale a qué hora exacta o qué día le queda; no elijas tú.
@@ -1157,7 +1158,8 @@ serve(async (req) => {
     // Nunca se repiten fotos de propiedades que ya se le mandaron.
     // Fotos solo si el mensaje de verdad comparte opciones (menciona códigos o
     // dice "te comparto/te mando…"): la IA a veces manda casas sin decir nada.
-    const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van))/i.test(texto)
+    // (ya no lleva códigos: cuenta si dice precio/"millones" o "te comparto…")
+    const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van)|\$\s?\d|millones|\bmil\b)/i.test(texto)
     const mostrar = compartiendo ? props.filter(p => codigos.includes(p.codigo) && !enviadas.has(p.codigo)) : []
     // Dice "te comparto / te enviamos opciones" pero no mandó ninguna: se mandan.
     if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van) (las |unas |algunas )?(opciones|casas|fotos))/i.test(String(r?.data?.mensaje ?? '')))
@@ -1238,7 +1240,9 @@ serve(async (req) => {
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
         for (const pr of mostrar) {
           if (!pr.foto) continue
-          const pie = `${pr.codigo} · ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.ubicacion ? `\n📍 ${pr.ubicacion}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`
+          // El código va al final y chiquito: al cliente le importa la casa y el
+          // precio; la referencia sirve si reenvía la foto o le pregunta al asesor.
+          const pie = `🏡 ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.ubicacion ? `\n📍 ${pr.ubicacion}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}\nRef. ${pr.codigo}`
           const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto, linea: lineaR })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
