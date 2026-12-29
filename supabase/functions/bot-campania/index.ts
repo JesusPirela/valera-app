@@ -221,7 +221,7 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
     let tope = perfil.presupuesto ? Math.round(perfil.presupuesto * 1.05) : null
     for (let vuelta = 0; vuelta < 4; vuelta++) {
       const { data, error } = await db.rpc('propiedades_campana_buscar', {
-        p_zona: z, p_operacion: perfil.operacion, p_tipo: perfil.tipo ?? null, p_presupuesto: tope,
+        p_zona: z, p_operacion: perfil.operacion, p_tipo: perfil.tipo ?? 'casa', p_presupuesto: tope,
       })
       if (error) { console.warn('[bot-campania] buscar', error.message); break }
       const lote = (data ?? []) as { codigo: string; titulo: string; precio: string; foto_path: string | null }[]
@@ -431,6 +431,9 @@ ESTILO WHATSAPP:
 - Mensajes cortos (1 a 3 renglones), cálidos, en español de México. SIEMPRE de TÚ (nunca "usted", "le escribe", "le comparto"). Máximo 1 emoji.
 - Manda MÁXIMO 3 propiedades por mensaje ("mostrar" con 3 códigos como mucho): las que mejor encajen.
 - Contesta primero lo que el cliente preguntó.
+- ZONA: respeta la ÚLTIMA zona que pidió el cliente ("LO QUE YA SABEMOS" → zona). Si dijo "solo Centro Sur" o "Centro Sur", busca y manda SOLO de ahí; no le mandes de Milenio, El Mirador u otra zona salvo que él la pida. Si en su zona no hay, dilo y pásalo al asesor.
+- CASA O DEPA: si no ha dicho, son CASAS (los anuncios son de casas): no le mandes departamentos. Solo si no hay casas que encajen, pregúntale UNA vez si le serviría un departamento.
+- RITMO DE OPCIONES: después de mandar opciones, espera su reacción. No mandes otra tanda en tu siguiente mensaje a menos que pida más o cambie lo que busca. Mejor pregúntale qué le pareció o cuál le gustó.
 - NO PIDAS PERMISO PARA AYUDAR: nunca "¿te late que busque…?", "¿quieres que te mande…?", "¿te gustaría que busquemos más?". Si el cliente dice una zona, pide más opciones o algo distinto, BÚSCALO y MÁNDALO en ese mismo mensaje. Él ya te dijo qué quiere.
 - SI NO HAY EN LO QUE PIDE (zona, lugar o rango): no le preguntes qué hacer ni le ofrezcas otras zonas. Dile en una frase que ahí no tenemos ahorita algo que encaje y usa accion "pasar_asesor" ("te va a contactar … para buscarte opciones por ahí").
 - Si dice "cerca de…", "por el…" o un lugar (Estadio Corregidora, un HEB, la UAQ, su trabajo), busca con cerca_de: así se ubica en el mapa.
@@ -1409,6 +1412,19 @@ serve(async (req) => {
     const ejecutar = async (nombre: string, input: Record<string, unknown>) => {
       if (nombre === 'buscar_propiedades') {
         buscoEnEstaVuelta = true
+        // Sin zona en la búsqueda: la ÚLTIMA que pidió el cliente (no la del formulario).
+        if (!Array.isArray(input.zonas) || !input.zonas.length) { if (perfil.zona && !input.cerca_de && !input.parecida_a) input = { ...input, zonas: [String(perfil.zona)] } }
+        // Candado: la IA no puede abrir la búsqueda a zonas que el cliente no pidió
+        // (Sandra dijo "Centro Sur" y le llegaban de Milenio y El Mirador). Se quedan
+        // solo las que dijo en este mensaje o la última que pidió.
+        if (Array.isArray(input.zonas) && input.zonas.length && perfil.zona) {
+          const sinAc = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+          const dicho = sinAc(mensaje), ultima = sinAc(String(perfil.zona))
+          const ok = (input.zonas as string[]).filter(z => { const n = sinAc(z).replace(/^zona\s+/, ''); return dicho.includes(n) || ultima.includes(n) || n.includes(ultima) })
+          input = { ...input, zonas: ok.length ? ok : [String(perfil.zona)] }
+        }
+        if (!input.tipo && perfil.tipo) input = { ...input, tipo: perfil.tipo }
+        if (perfil.zona_no?.length) input = { ...input, excluir_zonas: [...new Set([...((input.excluir_zonas as string[]) ?? []), ...perfil.zona_no])] }
         const res = await buscarAvanzado(db, { ...(input as Filtros), excluir_codigos: [...enviadas] })
         for (const p of res) {
           if (!props.some(x => x.codigo === p.codigo)) props.push(p as unknown as Prop)

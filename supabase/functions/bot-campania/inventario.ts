@@ -130,8 +130,8 @@ const COLS = 'id, codigo, titulo, precio, tipo, recamaras, banos, m2, estacionam
 function base(db: any, f: Filtros) {
   let q = db.from('propiedades').select(COLS)
     .eq('estado', 'disponible').eq('es_inventario', false).eq('operacion', 'venta').ilike('estado_mx', 'quer%')
-  if (f.tipo) q = q.eq('tipo', f.tipo)
-  else q = q.in('tipo', ['casa', 'departamento'])
+  // Sin tipo dicho: CASAS (los anuncios son de casas). Departamentos solo si los pide.
+  q = q.eq('tipo', f.tipo || 'casa')
   if (f.presupuesto_max) q = q.lte('precio', Math.round(f.presupuesto_max * 1.05))
   if (f.presupuesto_min) q = q.gte('precio', Math.round(f.presupuesto_min * 0.8))
   else if (f.presupuesto_max) q = q.gte('precio', Math.round(f.presupuesto_max * 0.45))
@@ -180,7 +180,11 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     for (const p of data ?? []) if (!filas.some(x => x.codigo === p.codigo)) filas.push(p)
   }
   if (principales.size) await traer([...principales])
-  if (filas.length < limite * 2 && secundarios.size) await traer([...secundarios])
+  // Las colonias "de respaldo" (el resto de la zona) solo si el cliente habló de
+  // la zona completa. Si pidió una colonia ("Centro Sur"), se busca SOLO ahí y,
+  // si no hay, el bot lo pasa al asesor (no le manda de Milenio o El Mirador).
+  const pidioZonaCompleta = (f.zonas ?? []).some(z => /\b(zona|norte|sur|oriente|poniente)\b/i.test(z) && !/centro sur|capital sur/i.test(z))
+  if (filas.length < limite * 2 && secundarios.size && pidioZonaCompleta) await traer([...secundarios])
   if (!principales.size && !secundarios.size) {
     // Sin zona: o por distancia a la de referencia, o lo mejor dentro del presupuesto.
     const { data } = await base(db, f).limit(300)
