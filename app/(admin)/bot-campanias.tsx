@@ -170,7 +170,13 @@ export default function BotCampanias() {
       const { data: ls } = await supabase.from('leads_campania')
         .select('id, nombre, telefono, cliente_id, lead_created_at, ad_set')
         .eq('campania_id', actual).order('lead_created_at', { ascending: false }).limit(1000)
-      const sinBot = ((ls ?? []) as LeadC[]).filter(l => !conBotIds.has(l.id))
+      // También por TELÉFONO: si escribió primero al WhatsApp desde el anuncio y
+      // luego llegó su formulario, la plática quedó en el otro registro (mismo
+      // número, últimos 10 dígitos) y ya lo atiende el bot.
+      const t10 = (t: string | null) => (t ?? '').replace(/\D/g, '').slice(-10)
+      const { data: telsBot } = await supabase.from('bot_conversaciones').select('telefono, mensajes').eq('simulacion', false)
+      const conBotTel = new Set(((telsBot ?? []) as { telefono: string | null; mensajes: unknown[] | null }[]).filter(x => (x.mensajes?.length ?? 0) > 0).map(x => t10(x.telefono)))
+      const sinBot = ((ls ?? []) as LeadC[]).filter(l => !conBotIds.has(l.id) && !conBotTel.has(t10(l.telefono)))
       const cids = sinBot.map(l => l.cliente_id).filter(Boolean) as string[]
       const cli: Record<string, { estado: string | null; responsable_id: string | null }> = {}
       for (let i = 0; i < cids.length; i += 200) {
