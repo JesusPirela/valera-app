@@ -204,7 +204,11 @@ export function revisarRespuesta(texto: string, conocidas: Map<string, { precio:
   // Promesas que la ficha no respalda.
   const fichas = normal([...conocidas.values()].map(v => v.texto).join(' '))
   for (const [dice, respaldo] of PROMESAS) {
-    if (dice.test(t) && !(respaldo.source !== '^$' && respaldo.test(fichas))) return `Afirmaste algo que no viene en la ficha ("${t.match(dice)?.[0]}"). No lo afirmes: di que el asesor se lo confirma.`
+    const m = t.match(dice)
+    // "eso NO lo tenemos confirmado" / "el asesor te confirma si es entrega inmediata" no es prometer.
+    const antes = m ? normal(t.slice(Math.max(0, (m.index ?? 0) - 60), (m.index ?? 0) + m[0].length + 40)) : ''
+    const negado = /\bno\b|confirm|asesor|preguntar|verific/.test(antes)
+    if (m && !negado && !(respaldo.source !== '^$' && respaldo.test(fichas))) return `Afirmaste algo que no viene en la ficha ("${t.match(dice)?.[0]}"). No lo afirmes: di que el asesor se lo confirma.`
   }
   return null
 }

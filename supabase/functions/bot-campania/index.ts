@@ -428,7 +428,8 @@ Orden sugerido (sin interrogar, una pregunta a la vez): zona → presupuesto →
 
 ESTILO WHATSAPP:
 - Escribe "recámaras" y "baños" completos, nunca "rec".
-- Mensajes cortos (1 a 3 renglones), cálidos, en español de México, tuteando. Máximo 1 emoji.
+- Mensajes cortos (1 a 3 renglones), cálidos, en español de México. SIEMPRE de TÚ (nunca "usted", "le escribe", "le comparto"). Máximo 1 emoji.
+- Manda MÁXIMO 3 propiedades por mensaje ("mostrar" con 3 códigos como mucho): las que mejor encajen.
 - Una sola pregunta por mensaje. Contesta primero lo que el cliente preguntó.
 - No repitas saludos ni te presentes otra vez.
 
@@ -1230,7 +1231,8 @@ serve(async (req) => {
     // dice "te comparto/te mando…"): la IA a veces manda casas sin decir nada.
     // (ya no lleva códigos: cuenta si dice precio/"millones" o "te comparto…")
     const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van)|\$\s?\d|millones|\bmil\b)/i.test(texto)
-    const mostrar = compartiendo ? props.filter(p => codigos.includes(p.codigo) && !enviadas.has(p.codigo)) : []
+    // Máximo 3 fotos por mensaje (más se vuelve una avalancha en WhatsApp), en el orden que eligió la IA.
+    const mostrar = compartiendo ? codigos.map(cod => props.find(p => p.codigo === cod)).filter((p): p is Prop => !!p && !enviadas.has(p.codigo)).slice(0, 3) : []
     // Dice "te comparto / te enviamos opciones" pero no mandó ninguna: se mandan.
     if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van) (las |unas |algunas )?(opciones|casas|fotos))/i.test(String(r?.data?.mensaje ?? '')))
       mostrar.push(...props.filter(p => !enviadas.has(p.codigo)).slice(0, 3))
