@@ -7,11 +7,12 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator
 import { router, useFocusEffect } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { abrirWhatsApp } from '../../lib/abrir-whatsapp'
+import { ETAPA_BOT, etapaBot } from '../../lib/etapa-bot'
 
 type Chat = {
   id: string; nombre: string | null; telefono: string | null; estado: string; motivo_listo: string | null
   cita: { texto?: string } | null; updated_at: string; simulacion: boolean; bot_pausado: boolean
-  campania: string | null; total: number; ultimo: { rol: string; texto: string } | null; sinLeer: boolean
+  campania: string | null; total: number; ultimo: { rol: string; texto: string } | null; sinLeer: boolean; respondio?: boolean
   // ¿Ya está en el CRM? (por teléfono): normal o bandeja de leads, y si ya lo contactaron.
   crm: { donde: 'crm' | 'leads'; contactado: boolean; mio: boolean; de: string | null; cliente_id: string } | null
 }
@@ -128,6 +129,11 @@ export default function ChatsBot() {
                   <View style={s.linea1}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
                       <Text style={[s.nombre, { flexShrink: 1 }]} numberOfLines={1}>{x.nombre ?? x.telefono ?? 'Lead'}</Text>
+                      {(() => { const et = ETAPA_BOT[etapaBot(x.estado, x.respondio ?? x.ultimo?.rol === 'cliente')]; return (
+                        <View style={[s.chip, { borderColor: et.color + '88', backgroundColor: et.color + '22', paddingVertical: 1 }]}>
+                          <Text style={[s.chipTxt, { color: et.color === '#64748b' ? WA.gris : et.color }]} numberOfLines={1}>{et.icono} {et.txt}</Text>
+                        </View>
+                      ) })()}
                       {x.crm ? (() => { const t = etiquetaCrm(x.crm!); return (
                         <TouchableOpacity onPress={() => router.push(`/(prospectador)/detalle-cliente?id=${x.crm!.cliente_id}` as any)} hitSlop={6}
                           style={[s.chip, { borderColor: t.color + '88', backgroundColor: t.color + '1a', paddingVertical: 1 }]}>

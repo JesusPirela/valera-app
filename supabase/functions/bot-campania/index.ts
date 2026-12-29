@@ -658,7 +658,7 @@ serve(async (req) => {
     // plática sea de otro asesor.
     if (Array.isArray(body.bot_por_telefono)) {
       const tels = [...new Set(body.bot_por_telefono.map((t: unknown) => tel10(String(t ?? ''))).filter((t: string) => t.length === 10))].slice(0, 600) as string[]
-      const res: Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }> = {}
+      const res: Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null; respondio: boolean }> = {}
       for (let i = 0; i < tels.length; i += 40) {
         const trozo = tels.slice(i, i + 40)
         const { data } = await db.from('bot_conversaciones').select('id, telefono, estado, bot_pausado, asignado_a, mensajes, updated_at')
@@ -667,7 +667,7 @@ serve(async (req) => {
         for (const v of (data ?? []) as any[]) {
           const t = tel10(String(v.telefono ?? ''))
           if (!trozo.includes(t) || res[t] || !(v.mensajes?.length > 0)) continue
-          res[t] = { id: v.id, estado: v.estado, pausado: !!v.bot_pausado, asesor: v.asignado_a ?? null }
+          res[t] = { id: v.id, estado: v.estado, pausado: !!v.bot_pausado, asesor: v.asignado_a ?? null, respondio: (v.mensajes ?? []).some((m: { rol?: string }) => m.rol === 'cliente') }
         }
       }
       const ids = [...new Set(Object.values(res).map(x => x.asesor).filter(Boolean))] as string[]
@@ -722,7 +722,7 @@ serve(async (req) => {
         const u = ms[ms.length - 1]
         return { ...v, mensajes: undefined, campania: v.campanias?.nombre ?? null, campanias: undefined,
           total: ms.length, ultimo: u ? { rol: u.rol, texto: String(u.texto ?? '').slice(0, 160) } : null,
-          sinLeer: u?.rol === 'cliente', crm: crmDe(String(v.telefono ?? '')) }
+          sinLeer: u?.rol === 'cliente', respondio: ms.some((m: { rol?: string }) => m.rol === 'cliente'), crm: crmDe(String(v.telefono ?? '')) }
       }) })
     }
 

@@ -14,6 +14,7 @@ import { registrarContacto, sincronizarMisionesDiarias } from '../../lib/gamific
 import { abrirWhatsApp } from './crm'
 import PropietarioForm, { type DatosPropietario } from '../../components/PropietarioForm'
 import CampaniasEmbudo from '../../components/CampaniasEmbudo'
+import { ETAPA_BOT, etapaBot } from '../../lib/etapa-bot'
 
 // Marca de "ya vistos" para el popup que molesta: al abrir esta tabla se
 // registran todos los ids actuales como vistos, así el popup deja de insistir.
@@ -211,7 +212,7 @@ export default function LeadsCampania() {
   // ¿El bot ya lo contacta? Se busca por TELÉFONO (últimos 10 dígitos:
   // +524421234567 = 4421234567), aunque en la plática tenga otro nombre o sea
   // de otro asesor. Queda por id del lead.
-  const { data: convsBot = {}, refetch: refetchBot } = useQuery<Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }>>({
+  const { data: convsBot = {}, refetch: refetchBot } = useQuery<Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null; respondio?: boolean }>>({
     queryKey: ['bot-convs-leads', idsVisibles.join(',')],
     enabled: idsVisibles.length > 0,
     staleTime: 60_000,
@@ -221,8 +222,8 @@ export default function LeadsCampania() {
       const tels = [...new Set([...porId.values()].filter(t => t.length === 10))]
       if (!tels.length) return {}
       const { data } = await supabase.functions.invoke('bot-campania', { body: { bot_por_telefono: tels } })
-      const bot = (data?.bot ?? {}) as Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }>
-      const m: Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null }> = {}
+      const bot = (data?.bot ?? {}) as Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null; respondio?: boolean }>
+      const m: Record<string, { id: string; estado: string; pausado: boolean; asesor: string | null; respondio?: boolean }> = {}
       for (const [id, t] of porId) if (bot[t]) m[id] = bot[t]
       return m
     },
@@ -248,7 +249,8 @@ export default function LeadsCampania() {
   const ChipBot = ({ id }: { id: string }) => {
     const b = convsBot[id]
     if (!b) return null
-    const etapa = b.pausado ? 'lo atiende una persona' : ({ pendiente: 'escribiéndole', conversando: 'platicando', listo: 'ya perfilado', asignado: `ya lo pasó${b.asesor ? ` a ${b.asesor.split(' ')[0]}` : ''}`, no_interesa: 'no le interesa', sin_respuesta: 'no contestó' } as Record<string, string>)[b.estado] ?? 'en plática'
+    const et = ETAPA_BOT[etapaBot(b.estado, !!b.respondio)]
+    const etapa = b.pausado ? 'lo atiende una persona' : `${et.icono} ${et.txt}${b.estado === 'asignado' && b.asesor ? ` de ${b.asesor.split(' ')[0]}` : ''}`
     const txt = `🤖 Este cliente ya lo está contactando el bot · ${etapa}`
     return (
       <TouchableOpacity onPress={() => router.push(`/(prospectador)/platica-bot?conv=${b.id}` as any)} hitSlop={6}
