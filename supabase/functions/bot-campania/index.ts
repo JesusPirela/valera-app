@@ -882,6 +882,7 @@ serve(async (req) => {
       if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
       const ejecutarYa = body.reactivar.ejecutar === true
       const excluirTels = new Set<string>((body.reactivar.excluir_tels ?? []).map((t: string) => tel10(t)))
+      const soloTels = new Set<string>((body.reactivar.solo_tels ?? []).map((t: string) => tel10(t)))
       const { data: cvs } = await db.from('bot_conversaciones')
         .select('id, nombre, telefono, perfil, mensajes, estado, cita, bot_pausado, asignado_a, asignado_at, cliente_id, campanias(nombre)')
         .eq('simulacion', false).in('estado', ['conversando', 'listo', 'asignado', 'pendiente']).limit(300)
@@ -892,6 +893,7 @@ serve(async (req) => {
       for (const cv of (cvs ?? []) as any[]) {
         const ms = (cv.mensajes ?? []) as Msg[]
         const t = tel10(String(cv.telefono ?? ''))
+        if (soloTels.size && !soloTels.has(t)) continue
         if (excluirTels.has(t)) { plan.push({ nombre: cv.nombre, que: 'excluido' }); continue }
         if (vistos.has(t)) { plan.push({ nombre: cv.nombre, que: 'duplicado (ya se cuenta su otra plática)' }); continue }
         if (cv.cita || cv.bot_pausado || /captaci/i.test(String(cv.campanias?.nombre ?? ''))) continue
@@ -908,8 +910,8 @@ serve(async (req) => {
         const dentro24 = ahoraMs - ultCliente < 23.5 * 3600_000
         // Perfiles viejos guardaron el MÍNIMO del rango ("$2M a $2,4M" → 2M): se
         // vuelve a leer el formulario que pegó el cliente para sacar el rango bien.
-        const primerCli = ms.find(m => m.rol === 'cliente')?.texto ?? ''
-        const formV = leerFormulario(primerCli)
+        // El formulario MÁS RECIENTE (hay quien lo manda dos veces con otro presupuesto).
+        const formV = [...ms].reverse().filter(m => m.rol === 'cliente').map(m => leerFormulario(m.texto ?? '')).find(Boolean) ?? null
         const pf = { ...(cv.perfil ?? {}), ...(formV ? Object.fromEntries(Object.entries(formV).filter(([k, v]) => v != null && k !== 'nombre')) : {}) } as Perfil
         vistos.add(t)
         const enviadasCv = [...new Set(ms.flatMap(m => m.props ?? []))]
@@ -936,7 +938,7 @@ serve(async (req) => {
             reg.enviado = e1.ok; if (!e1.ok) reg.error = e1.error
             if (e1.ok) await db.from('bot_conversaciones').update({
               mensajes: [...ms, { rol: 'bot', texto, props: opciones.map(o => o.codigo), fotos, at: new Date().toISOString(), desde: datosLinea(linea).from }],
-              estado: 'conversando', updated_at: new Date().toISOString(),
+              estado: 'conversando', perfil: pf, updated_at: new Date().toISOString(),
             }).eq('id', cv.id)
           }
         } else if (opciones.length) {
@@ -947,7 +949,7 @@ serve(async (req) => {
             reg.enviado = e.ok; if (!e.ok) reg.error = e.error
             if (e.ok) await db.from('bot_conversaciones').update({
               mensajes: [...ms, { rol: 'bot', texto: pc.texto, sid: e.sid, at: new Date().toISOString(), desde: datosLinea(linea).from }],
-              estado: 'conversando', updated_at: new Date().toISOString(),
+              estado: 'conversando', perfil: pf, updated_at: new Date().toISOString(),
             }).eq('id', cv.id)
           }
         } else {
