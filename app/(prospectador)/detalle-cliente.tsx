@@ -1091,6 +1091,66 @@ export default function DetalleCliente() {
     router.replace('/(admin)/propietarios' as any)
   }
 
+  // ── Copiar a mi CRM ──────────────────────────────────────────────────────
+  // Viendo el cliente de otra persona: se hace una COPIA en mi CRM con todo su
+  // perfil (datos, notas y el historial como una nota), para trabajarlo y
+  // sacarlo a WhatsApp desde mi cuenta. El original se queda con su dueño.
+  const [copiando, setCopiando] = useState(false)
+  async function copiarAMiCrm() {
+    if (!cliente || copiando) return
+    const preguntar = (t: string, m: string, si: string) => Platform.OS === 'web'
+      ? Promise.resolve(window.confirm(`${t}\n\n${m}`))
+      : new Promise<boolean>(r => Alert.alert(t, m, [{ text: 'Cancelar', style: 'cancel', onPress: () => r(false) }, { text: si, onPress: () => r(true) }]))
+    const avisarC = (t: string, m: string) => Platform.OS === 'web' ? window.alert(`${t}\n\n${m}`) : Alert.alert(t, m)
+    const { data: { user } } = await getUsuarioActual()
+    if (!user) return
+    if (cliente.responsable_id === user.id) return avisarC('Ya es tuyo', 'Este cliente ya está en tu CRM.')
+    // ¿Ya lo tengo? (mismo teléfono, últimos 10 dígitos: +524421234567 = 4421234567)
+    const t10 = String(cliente.telefono ?? '').replace(/\D/g, '').slice(-10)
+    if (t10.length === 10) {
+      const { data: mios } = await supabase.from('clientes').select('id, telefono, nombre')
+        .eq('responsable_id', user.id).is('eliminado_at', null).ilike('telefono', `%${t10.slice(-8)}`).limit(5)
+      const ya = (mios ?? []).find(x => String(x.telefono ?? '').replace(/\D/g, '').slice(-10) === t10)
+      if (ya) {
+        if (await preguntar('Ya lo tienes en tu CRM', `Ya tienes a ${ya.nombre ?? 'este cliente'} con ese teléfono. ¿Lo abrimos?`, 'Abrir')) router.replace(`/(prospectador)/detalle-cliente?id=${ya.id}` as any)
+        return
+      }
+    }
+    const { data: dueno } = cliente.responsable_id
+      ? await supabase.from('profiles').select('nombre').eq('id', cliente.responsable_id).maybeSingle()
+      : { data: null }
+    const de = String(dueno?.nombre ?? 'otro asesor').replace(/^Asesor\s+/i, '')
+    if (!(await preguntar('Copiar a mi CRM', `Se crea una copia de ${cliente.nombre || 'este cliente'} en tu CRM con su perfil, notas e historial. El original se queda con ${de}.`, 'Copiar'))) return
+    setCopiando(true)
+    try {
+      const hoy = new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })
+      const c0 = cliente as any
+      const copia: Record<string, unknown> = {
+        nombre: c0.nombre, telefono: c0.telefono, email: c0.email, empresa: c0.empresa, fuente_lead: c0.fuente_lead,
+        estado: c0.estado, tipo_operacion: c0.tipo_operacion, tipo_credito: c0.tipo_credito, presupuesto: c0.presupuesto,
+        zona_busqueda: c0.zona_busqueda, num_personas: c0.num_personas, tiene_mascotas: c0.tiene_mascotas,
+        detalle_mascotas: c0.detalle_mascotas, fecha_mudanza: c0.fecha_mudanza, problemas_poliza: c0.problemas_poliza,
+        nivel_interes: c0.nivel_interes, prop_operacion: c0.prop_operacion, prop_ubicacion: c0.prop_ubicacion, propiedad_id: c0.propiedad_id,
+        notas: [`📋 Copiado del CRM de ${de} el ${hoy}.`, c0.notas].filter(Boolean).join('\n'),
+        responsable_id: user.id, es_lead_campania: false, enviado_crm: true, en_bandeja_leads: false,
+      }
+      const { data: nuevo, error } = await supabase.from('clientes').insert(copia).select('id').single()
+      if (error || !nuevo) throw new Error(error?.message ?? 'No se pudo crear la copia')
+      // El historial va como UNA nota (no se copian llamadas ni mensajes uno por
+      // uno: contarían como contactos tuyos en tus misiones).
+      if (interacciones.length) {
+        const linea = (x: any) => `• ${new Date(x.created_at).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · ${x.tipo}${x.descripcion ? `: ${String(x.descripcion).replace(/\s+/g, ' ').slice(0, 400)}` : ''}`
+        const historial = interacciones.map(linea).join('\n').slice(0, 8000)
+        await supabase.from('interacciones').insert({ cliente_id: nuevo.id, user_id: user.id, tipo: 'nota', descripcion: `📋 Historial copiado del CRM de ${de}:\n${historial}` })
+      }
+      queryClient.invalidateQueries({ queryKey: ['clientes'] })
+      avisarC('✅ Copiado a tu CRM', `${cliente.nombre || 'El cliente'} ya está en tu CRM. Desde ahí lo puedes editar y escribirle por WhatsApp.`)
+      router.replace(`/(prospectador)/detalle-cliente?id=${nuevo.id}` as any)
+    } catch (e) {
+      avisarC('No se pudo copiar', e instanceof Error ? e.message : String(e))
+    } finally { setCopiando(false) }
+  }
+
   function abrirWhatsApp(msg: string) {
     if (!cliente) return
     let phone = cliente.telefono.replace(/\D/g, '')
@@ -1138,7 +1198,15 @@ export default function DetalleCliente() {
     <ScrollView style={[styles.container, { backgroundColor: c.bg }]} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={refreshControl}>
       <OfflineBanner />
       {soloLectura && (
-        <View style={styles.roBanner}><Text style={styles.roBannerTxt}>👁 Cliente de otra persona — solo lectura</Text></View>
+        <View style={[styles.roBanner, { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }]}>
+          <Text style={styles.roBannerTxt}>👁 Cliente de otra persona — solo lectura</Text>
+          {!esAliado(userRole) && (
+            <TouchableOpacity onPress={copiarAMiCrm} disabled={copiando} accessibilityLabel="Copiar este cliente a mi CRM"
+              style={{ backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 }}>
+              <Text style={{ color: '#1a6470', fontWeight: '800', fontSize: 12.5 }}>{copiando ? 'Copiando…' : '📋 Copiar a mi CRM'}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       )}
 
       {/* ── Encabezado ────────────────────────────────── */}
