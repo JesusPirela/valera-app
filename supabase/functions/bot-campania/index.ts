@@ -621,11 +621,19 @@ async function correrSeguimientos(db: any) {
 // Al pasar el cliente a su asesor, el bot le manda el contacto del asesor
 // (nombre y su WhatsApp) para que sepa con quién sigue. Se guarda en la plática.
 // deno-lint-ignore no-explicit-any
+// Nombre del asesor como lo ve el CLIENTE: sin "Asesor", sin emojis, y con su
+// nombre real si en la app usa un apodo (Rubén usa la cuenta "Rayo⚡").
+const NOMBRE_REAL: [RegExp, string][] = [[/^rayo\b/i, 'Ruben Lopez']]
+function nombreParaCliente(n: unknown): string {
+  const limpio = String(n ?? '').replace(/^Asesor\s+/i, '').replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, '').trim()
+  return NOMBRE_REAL.find(([re]) => re.test(limpio))?.[1] ?? limpio
+}
+
 async function mandarContactoAsesor(db: any, convId: string, asesorId: string | null, telCliente: string, linea: Linea) {
   try {
     if (!asesorId || !telCliente) return
     const { data: pf } = await db.from('profiles').select('nombre, telefono').eq('id', asesorId).maybeSingle()
-    const nombre = String(pf?.nombre ?? '').replace(/^Asesor\s+/i, '').trim()
+    const nombre = nombreParaCliente(pf?.nombre)
     const tel = String(pf?.telefono ?? '').replace(/\D/g, '').slice(-10)
     if (!nombre || tel.length !== 10) return
     const texto = `Te comparto el contacto de ${nombre}, tu asesor de Valera Real Estate 👇\n📱 wa.me/52${tel}\nTe va a escribir para darle seguimiento; también puedes escribirle directo cuando quieras.`
@@ -991,7 +999,7 @@ serve(async (req) => {
             if (dentro24) {
               const { data: pa } = await db.from('profiles').select('nombre, telefono').eq('id', cv.asignado_a).maybeSingle()
               const okTel = String(pa?.telefono ?? '').replace(/\D/g, '').slice(-10).length === 10
-              const quienN = okTel && pa?.nombre ? `mi compañero ${String(pa.nombre).replace(/^Asesor\s+/i, '').split(' ')[0]}` : 'uno de mis compañeros asesores'
+              const quienN = okTel && pa?.nombre ? `mi compañero ${nombreParaCliente(pa.nombre).split(' ')[0]}` : 'uno de mis compañeros asesores'
               const texto = `Hola ${nom} 😊 Revisamos y por ahora no tenemos una opción que encaje exacto con lo que buscas en ${zonaTxt}. Te va a contactar ${quienN} para buscarte más opciones personalmente.`
               const e = await enviarWA(String(cv.telefono), { texto, linea })
               reg.enviado = e.ok; if (!e.ok) reg.error = e.error
@@ -1262,7 +1270,7 @@ serve(async (req) => {
     // contacto (tiene teléfono): "te va a contactar mi compañero X" + su número.
     // Sin teléfono, se habla de "uno de nuestros asesores".
     const telAsesorOk = String(asesorP?.telefono ?? '').replace(/\D/g, '').slice(-10).length === 10
-    const asesor = asesorP?.nombre && telAsesorOk ? String(asesorP.nombre).replace(/^Asesor\s+/i, '') : 'uno de nuestros asesores'
+    const asesor = asesorP?.nombre && telAsesorOk ? nombreParaCliente(asesorP.nombre) : 'uno de nuestros asesores'
 
     let campania: string | null = null
     if (cliente) {
