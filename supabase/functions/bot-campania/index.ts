@@ -1418,6 +1418,7 @@ serve(async (req) => {
     ]
     const INSTR_HERRAMIENTAS = `\n\nHERRAMIENTAS: el INVENTARIO de arriba es una primera búsqueda con su perfil. Si el cliente pide otra zona, varias zonas, características, algo parecido a una casa, otro presupuesto, o no le gustaron las opciones, usa buscar_propiedades ANTES de contestar (puedes usarla varias veces). Si pregunta un detalle de una casa, usa ver_propiedad. Nunca menciones una propiedad que no salga del INVENTARIO o de tus herramientas, ni un dato que no venga en ellas. Al terminar responde SOLO el JSON.`
     let buscoEnEstaVuelta = false
+    const fichasVistas: string[] = []   // casas que consultó con ver_propiedad (para mandarle el link de su ficha)
     const ejecutar = async (nombre: string, input: Record<string, unknown>) => {
       if (nombre === 'buscar_propiedades') {
         buscoEnEstaVuelta = true
@@ -1446,7 +1447,7 @@ serve(async (req) => {
       }
       if (nombre === 'ver_propiedad') {
         const v = await verPropiedad(db, String(input.codigo ?? ''))
-        if (!('error' in v)) conocidas.set(v.codigo, { precio: v.precio, texto: `${v.titulo} ${v.descripcion}` })
+        if (!('error' in v)) { conocidas.set(v.codigo, { precio: v.precio, texto: `${v.titulo} ${v.descripcion}` }); fichasVistas.push(v.codigo) }
         return v
       }
       return { error: 'herramienta desconocida' }
@@ -1550,6 +1551,15 @@ serve(async (req) => {
     if (texto && !perfil.presupuesto) {
       const sinPres = texto.replace(/\s*¿[^?¿]*(presupuesto|cu[aá]nto (tienes|quieres|piensas|puedes)|rango de precio)[^?¿]*\?\s*/gi, ' ').trim()
       if (sinPres.length >= 20) texto = sinPres
+    }
+
+    // Pidió la FICHA de una casa: se le manda el link de su ficha completa
+    // (fotos, precio, descripción y ubicación; desde ahí la puede guardar en PDF).
+    if (texto && !esCaptacion && /\b(ficha|pdf|link|liga|m[aá]s (info|informaci[oó]n|detalles|fotos))\b/i.test(mensaje)) {
+      const enMsg = mensaje.match(/VR-?\s?(\d{2,5})/i)
+      const ultimaEnviada = [...historial].reverse().find(m => m.props?.length)?.props ?? []
+      const cod = enMsg ? `VR-${enMsg[1].padStart(3, '0')}` : fichasVistas[fichasVistas.length - 1] ?? (ultimaEnviada.length === 1 ? ultimaEnviada[0] : null)
+      if (cod && !/valerarealestate\.com\/ficha/.test(texto)) texto = `${texto}\n\n📄 Aquí está la ficha completa: https://valeraapp.valerarealestate.com/ficha/${cod}`
     }
 
     // Guardar y ver si ya está LISTO para un asesor.
