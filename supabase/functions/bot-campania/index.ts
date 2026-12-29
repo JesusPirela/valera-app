@@ -803,6 +803,75 @@ serve(async (req) => {
       return json({ asignados: res.filter(x => x.asesor).length, detalle: res })
     }
 
+    // ── Bandeja → bot: leads de campañas con pool que llegaron desde una fecha
+    // y que nadie contactó (ni WhatsApp, ni llamada, ni nota de contacto) y que
+    // no platican ya con el bot. Se reparten en la pool, quedan "por perfilar"
+    // en el CRM del asesor y el bot les escribe (plantilla aprobada).
+    if (body.bandeja_al_bot && typeof body.bandeja_al_bot === 'object') {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const desde = String(body.bandeja_al_bot.desde ?? '2026-12-24')
+      const ejecutarYa = body.bandeja_al_bot.ejecutar === true
+      const { data: camps } = await db.from('campanias').select('id, nombre, bot_pool_id').not('bot_pool_id', 'is', null)
+      const campIds = ((camps ?? []) as any[]).filter(c => !/captaci/i.test(c.nombre)).map(c => c.id)
+      const { data: leads } = await db.from('leads_campania').select('id, nombre, telefono, campania_id, cliente_id, created_at')
+        .in('campania_id', campIds).gte('created_at', desde).order('created_at').limit(500)
+      const res: { nombre: string; que: string; asesor?: string; error?: string }[] = []
+      const vistos = new Set<string>()
+      // deno-lint-ignore no-explicit-any
+      for (const l of (leads ?? []) as any[]) {
+        const t = tel10(String(l.telefono ?? ''))
+        if (t.length !== 10) { res.push({ nombre: l.nombre, que: 'sin teléfono' }); continue }
+        if (vistos.has(t)) continue
+        vistos.add(t)
+        // ¿Ya platica con el bot (por cualquier lado)?
+        const { data: otras } = await db.from('bot_conversaciones').select('id, telefono, mensajes').eq('simulacion', false).ilike('telefono', `%${t}`).limit(5)
+        if (((otras ?? []) as any[]).some(o => tel10(String(o.telefono ?? '')) === t && (o.mensajes?.length ?? 0) > 0)) { res.push({ nombre: l.nombre, que: 'ya platica con el bot' }); continue }
+        // ¿Alguien ya lo contactó? (cualquier ficha con ese teléfono)
+        const { data: fichas } = await db.from('clientes').select('id, telefono, responsable_id, primer_contacto_at, wa_count, call_count, eliminado_at').ilike('telefono', `%${t.slice(-8)}`).limit(10)
+        const mias = ((fichas ?? []) as any[]).filter(c => tel10(String(c.telefono ?? '')) === t && !c.eliminado_at)
+        let contactado = mias.some(c => c.primer_contacto_at || (c.wa_count ?? 0) > 0 || (c.call_count ?? 0) > 0)
+        if (!contactado && mias.length) {
+          const { count } = await db.from('interacciones').select('id', { count: 'exact', head: true }).in('cliente_id', mias.map(c => c.id)).in('tipo', ['mensaje', 'llamada', 'visita'])
+          contactado = (count ?? 0) > 0
+        }
+        if (contactado) { res.push({ nombre: l.nombre, que: 'ya lo contactaron (se queda con su asesor)' }); continue }
+        const camp = ((camps ?? []) as any[]).find(c => c.id === l.campania_id)
+        const asesor = await siguienteDePool(db, camp.bot_pool_id)
+        const { data: pa } = asesor ? await db.from('profiles').select('nombre').eq('id', asesor).maybeSingle() : { data: null }
+        const reg = { nombre: l.nombre, que: 'al bot', asesor: pa?.nombre ?? undefined } as { nombre: string; que: string; asesor?: string; error?: string }
+        if (ejecutarYa && asesor) {
+          const ahora = new Date().toISOString()
+          // Su ficha (la que ya tenga sin contactar, o una nueva) pasa al asesor de la pool, "por perfilar".
+          let cid: string | null = l.cliente_id ?? mias[0]?.id ?? null
+          if (cid) await db.from('clientes').update({ responsable_id: asesor, es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora, estado: 'por_perfilar' }).eq('id', cid)
+          else {
+            const { data: nuevo } = await db.from('clientes').insert({ nombre: l.nombre || 'Lead Facebook', telefono: l.telefono, fuente_lead: 'campana_fb', estado: 'por_perfilar', responsable_id: asesor, es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora }).select('id').single()
+            cid = nuevo?.id ?? null
+          }
+          if (cid) await db.from('leads_campania').update({ cliente_id: cid, estado: 'en_crm' }).eq('id', l.id)
+          const { data: cvN } = await db.from('bot_conversaciones').upsert({
+            lead_id: l.id, campania_id: l.campania_id, nombre: l.nombre || 'Lead Facebook', telefono: l.telefono,
+            cliente_id: cid, asignado_a: asesor, asignado_at: ahora, estado: 'pendiente', simulacion: false, mensajes: [],
+          }, { onConflict: 'lead_id' }).select('id').single()
+          if (cvN) {
+            const yo = `${Deno.env.get('SUPABASE_URL')}/functions/v1/bot-campania`
+            const r0 = await fetch(yo, { method: 'POST', headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ conversacion_id: cvN.id, inicio: true, real: true }) }).then(x => x.json()).catch(e => ({ error: String(e) }))
+            if (r0?.error) reg.error = r0.error
+          }
+          await db.from('notificaciones').insert({
+            user_id: asesor, tipo: 'nuevo_cliente', cliente_id: cid, titulo: '📢 Nuevo lead de campaña (el bot ya le escribe)',
+            mensaje: `${l.nombre ?? 'Lead'} · ${l.telefono ?? ''} — ${camp.nombre}. Puedes ver cómo va la plática y entrar cuando quieras.`,
+            accion_url: cid ? `/(prospectador)/detalle-cliente?id=${cid}` : null, leida: false, push_enviado: false,
+          })
+        }
+        res.push(reg)
+      }
+      const cuenta: Record<string, number> = {}
+      for (const x of res) { const k = x.que === 'al bot' ? `al bot → ${x.asesor ?? '?'}` : x.que; cuenta[k] = (cuenta[k] ?? 0) + 1 }
+      return json({ ejecutado: ejecutarYa, desde, cuenta, errores: res.filter(x => x.error).map(x => `${x.nombre}: ${x.error}`) })
+    }
+
     // ── Reactivar a los clientes que el bot dejó colgados ──
     // A cada uno: opciones reales de su zona que no haya visto (con fotos si
     // escribió en las últimas 24 h; si no, la plantilla aprobada "tenemos
