@@ -731,6 +731,67 @@ serve(async (req) => {
       return json({ mes, diasMes, diasVan, total: tot, porCampania: porCamp, porModelo, porDia })
     }
 
+    // ── Asignar a un asesor las pláticas del bot que no tienen (de una vez) ──
+    // Igual que un lead nuevo de pool: si su asesor anterior ya lo contactó,
+    // se queda con él; si no, el siguiente de la pool. La ficha queda en su CRM
+    // "por perfilar" (se reutiliza la que ya exista sin contactar, para no
+    // duplicar) y el bot sigue platicando si el cliente contesta.
+    if (body.asignar_pendientes === true) {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const { data: pend } = await db.from('bot_conversaciones')
+        .select('id, nombre, telefono, perfil, lead_id, campania_id, campanias(nombre, bot_pool_id, bot_asesor_auto, asignado_a)')
+        .eq('simulacion', false).is('asignado_a', null).in('estado', ['pendiente', 'conversando', 'listo']).limit(200)
+      const res: { nombre: string; asesor: string | null; como: string }[] = []
+      // deno-lint-ignore no-explicit-any
+      for (const cv of (pend ?? []) as any[]) {
+        const t = tel10(String(cv.telefono ?? ''))
+        // deno-lint-ignore no-explicit-any
+        let clis: any[] = []
+        if (t.length === 10) {
+          const { data } = await db.from('clientes').select('id, telefono, responsable_id, primer_contacto_at, wa_count, call_count, enviado_crm')
+            .is('eliminado_at', null).ilike('telefono', `%${t.slice(-8)}`).limit(10)
+          clis = ((data ?? []) as any[]).filter(c => tel10(String(c.telefono ?? '')) === t)
+        }
+        const contactado = clis.find(c => c.primer_contacto_at || (c.wa_count ?? 0) > 0 || (c.call_count ?? 0) > 0)
+        let asesor: string | null = contactado?.responsable_id ?? null
+        let como = 'ya era su cliente'
+        if (!asesor) {
+          asesor = cv.campanias?.bot_asesor_auto ?? (cv.campanias?.bot_pool_id ? await siguienteDePool(db, cv.campanias.bot_pool_id) : null) ?? cv.campanias?.asignado_a ?? null
+          como = cv.campanias?.bot_pool_id ? 'pool' : 'dueño de la campaña'
+        }
+        if (!asesor) { res.push({ nombre: cv.nombre, asesor: null, como: 'sin asesor posible' }); continue }
+        const ahora = new Date().toISOString()
+        const pf = cv.perfil ?? {}
+        let cid: string | null = contactado?.id ?? null
+        if (!cid) {
+          // Ficha sin contactar que ya existía (p. ej. en la bandeja de Martin): se reusa.
+          const libre = clis[0]
+          if (libre) {
+            await db.from('clientes').update({ responsable_id: asesor, es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora }).eq('id', libre.id)
+            cid = libre.id
+          } else {
+            const { data: nuevo } = await db.from('clientes').insert({
+              nombre: String(pf.nombre || cv.nombre || 'Lead de campaña'), telefono: cv.telefono, fuente_lead: 'campana_fb', estado: 'por_perfilar',
+              responsable_id: asesor, es_lead_campania: true, enviado_crm: true, enviado_crm_at: ahora,
+              zona_busqueda: pf.zona ?? null, presupuesto: pf.presupuesto ? String(pf.presupuesto) : null,
+            }).select('id').single()
+            cid = nuevo?.id ?? null
+          }
+        }
+        await db.from('bot_conversaciones').update({ asignado_a: asesor, asignado_at: ahora, cliente_id: cid }).eq('id', cv.id)
+        if (cv.lead_id && cid) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
+        await db.from('notificaciones').insert({
+          user_id: asesor, tipo: 'nuevo_cliente', cliente_id: cid,
+          titulo: '📢 Te asignaron un lead que ya platica con el bot',
+          mensaje: `${cv.nombre ?? 'Lead'} — ${cv.campanias?.nombre ?? 'campaña'}. Revisa cómo va la plática y entra cuando quieras.`,
+          accion_url: `/(prospectador)/platica-bot?conv=${cv.id}`, leida: false, push_enviado: false,
+        })
+        const { data: pa } = await db.from('profiles').select('nombre').eq('id', asesor).maybeSingle()
+        res.push({ nombre: cv.nombre, asesor: pa?.nombre ?? asesor, como })
+      }
+      return json({ asignados: res.filter(x => x.asesor).length, detalle: res })
+    }
+
     // ── Probar la búsqueda avanzada (solo servidor / pruebas) ──
     if (body.probar_busqueda && typeof body.probar_busqueda === 'object') {
       if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
