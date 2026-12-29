@@ -35,12 +35,13 @@ type Conv = {
 }
 type LeadC = { id: string; nombre: string | null; telefono: string | null; cliente_id: string | null; lead_created_at: string | null; ad_set: string | null; cli?: { estado: string | null; responsable_id: string | null } }
 type Asesor = { id: string; nombre: string }
-type Etapa = 'leads' | 'pendiente' | 'conversando' | 'listo' | 'asignado' | 'descartado'
+type Etapa = 'leads' | 'pendiente' | 'esperando' | 'conversando' | 'listo' | 'asignado' | 'descartado'
 
 const ETAPAS: { k: Etapa; txt: string; icono: string; color: string; ayuda: string }[] = [
   { k: 'leads', txt: 'Leads', icono: '📋', color: '#475569', ayuda: 'Aún no los tiene el bot. Elígelos y el bot les escribe.' },
   { k: 'pendiente', txt: 'Sin contactar', icono: '🤖', color: '#64748b', ayuda: 'El bot los tiene, pero no les ha escrito.' },
-  { k: 'conversando', txt: 'Platicando', icono: '💬', color: '#0284c7', ayuda: 'El bot está platicando con ellos. Al quedar perfilados o con cita pasan solos al CRM del asesor.' },
+  { k: 'esperando', txt: 'Esperando respuesta', icono: '⏳', color: '#d97706', ayuda: 'El bot ya les escribió pero todavía no contestan. Les llegan los recordatorios automáticos.' },
+  { k: 'conversando', txt: 'Platicando', icono: '💬', color: '#0284c7', ayuda: 'Ya contestaron y el bot está platicando con ellos. Al quedar perfilados o con cita pasan solos al CRM del asesor.' },
   { k: 'asignado', txt: 'En CRM', icono: '👤', color: MORADO, ayuda: 'Ya están en el CRM de un asesor.' },
   { k: 'descartado', txt: 'Descartados', icono: '✖', color: '#dc2626', ayuda: 'No les interesa o no contestaron.' },
 ]
@@ -48,6 +49,13 @@ const ETAPAS: { k: Etapa; txt: string; icono: string; color: string; ayuda: stri
 // campaña no tiene, se quedan en Platicando con su botón de Asignar.
 const etapaDe = (estado: string): Etapa =>
   estado === 'no_interesa' || estado === 'sin_respuesta' ? 'descartado' : estado === 'listo' ? 'conversando' : (estado as Etapa)
+// Platicando se parte en dos: los que ya contestaron alguna vez y los que el
+// bot ya les escribió pero nunca han respondido.
+const etapaDeConv = (v: { estado: string; mensajes?: { rol: string }[] | null }): Etapa => {
+  const e = etapaDe(v.estado)
+  if (e === 'conversando' && !(v.mensajes ?? []).some(m => m.rol === 'cliente')) return 'esperando'
+  return e
+}
 const MOTIVO: Record<string, string> = { perfilado: '🧾 Perfilado', cita: '📅 Cita por confirmar', pidio_asesor: '🙋 Pidió asesor' }
 
 const avisar = (t: string, m: string) => Platform.OS === 'web' ? window.alert(`${t}\n\n${m}`) : Alert.alert(t, m)
@@ -238,8 +246,8 @@ export default function BotCampanias() {
   const pasa = (n: string | null, t: string | null) => !q || (n ?? '').toLowerCase().includes(q) || (t ?? '').includes(q)
   const leadsF = leads.filter(l => pasa(l.nombre, l.telefono))
   const porEtapa = useMemo(() => {
-    const m: Record<Etapa, Conv[]> = { leads: [], pendiente: [], conversando: [], listo: [], asignado: [], descartado: [] }
-    for (const v of convs) if (pasa(v.nombre, v.telefono)) m[etapaDe(v.estado)]?.push(v)
+    const m: Record<Etapa, Conv[]> = { leads: [], pendiente: [], esperando: [], conversando: [], listo: [], asignado: [], descartado: [] }
+    for (const v of convs) if (pasa(v.nombre, v.telefono)) m[etapaDeConv(v as any)]?.push(v)
     return m
   }, [convs, q])
   const cuenta = (k: Etapa) => k === 'leads' ? leadsF.length : porEtapa[k].length
@@ -352,7 +360,7 @@ export default function BotCampanias() {
   }
 
   const TarjetaConv = ({ v }: { v: Conv }) => {
-    const et = ETAPAS.find(e => e.k === etapaDe(v.estado)) ?? ETAPAS[1]
+    const et = ETAPAS.find(e => e.k === etapaDeConv(v as any)) ?? ETAPAS[1]
     const p = v.perfil ?? {}
     const datos = [p.operacion === 'renta' ? 'Renta' : p.operacion ? 'Compra' : null, p.zona as string, dinero(p.presupuesto), p.pago as string, p.recamaras ? `${p.recamaras} recámaras` : null].filter(Boolean) as string[]
     const ultimo = v.mensajes?.[v.mensajes.length - 1]
