@@ -803,6 +803,115 @@ serve(async (req) => {
       return json({ asignados: res.filter(x => x.asesor).length, detalle: res })
     }
 
+    // ── Reactivar a los clientes que el bot dejó colgados ──
+    // A cada uno: opciones reales de su zona que no haya visto (con fotos si
+    // escribió en las últimas 24 h; si no, la plantilla aprobada "tenemos
+    // opciones en tu zona" y las fotos van cuando conteste). Sin opciones: se
+    // pasa con su asesor (mensaje + contacto si se puede; si no, alerta al
+    // asesor para que le llame). ejecutar:false = solo dice qué haría.
+    if (body.reactivar && typeof body.reactivar === 'object') {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const ejecutarYa = body.reactivar.ejecutar === true
+      const excluirTels = new Set<string>((body.reactivar.excluir_tels ?? []).map((t: string) => tel10(t)))
+      const { data: cvs } = await db.from('bot_conversaciones')
+        .select('id, nombre, telefono, perfil, mensajes, estado, cita, bot_pausado, asignado_a, asignado_at, cliente_id, campanias(nombre)')
+        .eq('simulacion', false).in('estado', ['conversando', 'listo', 'asignado', 'pendiente']).limit(300)
+      const plan: { nombre: string; que: string; detalle?: string; enviado?: boolean; error?: string }[] = []
+      const ahoraMs = Date.now()
+      const vistos = new Set<string>()   // un solo mensaje por teléfono (hay pláticas duplicadas)
+      // deno-lint-ignore no-explicit-any
+      for (const cv of (cvs ?? []) as any[]) {
+        const ms = (cv.mensajes ?? []) as Msg[]
+        const t = tel10(String(cv.telefono ?? ''))
+        if (excluirTels.has(t)) { plan.push({ nombre: cv.nombre, que: 'excluido' }); continue }
+        if (vistos.has(t)) { plan.push({ nombre: cv.nombre, que: 'duplicado (ya se cuenta su otra plática)' }); continue }
+        if (cv.cita || cv.bot_pausado || /captaci/i.test(String(cv.campanias?.nombre ?? ''))) continue
+        const ultimo = Date.parse(ms[ms.length - 1]?.at ?? '') || 0
+        if (ahoraMs - ultimo < 3 * 3600_000) { plan.push({ nombre: cv.nombre, que: 'activo ahora (no se toca)' }); continue }
+        if (!ms.some(m => m.rol === 'cliente')) continue   // nunca contestó: eso lo cubren los seguimientos
+        // ¿Su asesor ya lo está atendiendo? Entonces no se le estorba.
+        if (cv.cliente_id && cv.asignado_at) {
+          const { count } = await db.from('interacciones').select('id', { count: 'exact', head: true })
+            .eq('cliente_id', cv.cliente_id).in('tipo', ['mensaje', 'llamada', 'visita']).gte('created_at', cv.asignado_at)
+          if ((count ?? 0) > 0) { plan.push({ nombre: cv.nombre, que: 'su asesor ya lo atiende' }); continue }
+        }
+        const ultCliente = Math.max(0, ...ms.filter(m => m.rol === 'cliente').map(m => Date.parse(m.at ?? '') || 0))
+        const dentro24 = ahoraMs - ultCliente < 23.5 * 3600_000
+        // Perfiles viejos guardaron el MÍNIMO del rango ("$2M a $2,4M" → 2M): se
+        // vuelve a leer el formulario que pegó el cliente para sacar el rango bien.
+        const primerCli = ms.find(m => m.rol === 'cliente')?.texto ?? ''
+        const formV = leerFormulario(primerCli)
+        const pf = { ...(cv.perfil ?? {}), ...(formV ? Object.fromEntries(Object.entries(formV).filter(([k, v]) => v != null && k !== 'nombre')) : {}) } as Perfil
+        vistos.add(t)
+        const enviadasCv = [...new Set(ms.flatMap(m => m.props ?? []))]
+        const opciones = pf.zona ? await buscarAvanzado(db, {
+          zonas: [String(pf.zona)], presupuesto_max: pf.presupuesto ?? undefined, presupuesto_min: pf.presupuesto_min ?? undefined,
+          recamaras_min: pf.recamaras ?? undefined, tipo: pf.tipo ?? undefined, excluir_codigos: enviadasCv, limite: 3,
+        }) : []
+        const nom = String(pf.nombre || cv.nombre || '').trim().split(/\s+/)[0] || 'hola'
+        const zonaTxt = pf.zona ? (resolverZona(String(pf.zona)).etiqueta || String(pf.zona)).replace(/\s*\(.*\)\s*$/, '') : 'Querétaro'
+        const linea = lineaDePlatica(ms)
+        const reg: { nombre: string; que: string; detalle?: string; enviado?: boolean; error?: string } = { nombre: cv.nombre, que: '' }
+        if (opciones.length && dentro24) {
+          reg.que = 'opciones con fotos'; reg.detalle = opciones.map(o => `${o.codigo} ${dinero(o.precio)}`).join(', ')
+          if (ejecutarYa) {
+            const texto = `Hola ${nom} 😊 Te comparto opciones que sí tenemos en ${zonaTxt} dentro de lo que buscas 👇 Si alguna te late, me dices y te la agendo.`
+            const e1 = await enviarWA(String(cv.telefono), { texto, linea })
+            const fotos: { sid: string; codigo: string }[] = []
+            for (const pr of opciones) {
+              if (!pr.foto) continue
+              const pie = `🏡 ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} recámaras` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.zona ? `\n📍 ${pr.zona}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}\nRef. ${pr.codigo}`
+              const e2 = await enviarWA(String(cv.telefono), { texto: pie, media: pr.foto, linea })
+              if (e2.ok && e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
+            }
+            reg.enviado = e1.ok; if (!e1.ok) reg.error = e1.error
+            if (e1.ok) await db.from('bot_conversaciones').update({
+              mensajes: [...ms, { rol: 'bot', texto, props: opciones.map(o => o.codigo), fotos, at: new Date().toISOString(), desde: datosLinea(linea).from }],
+              estado: 'conversando', updated_at: new Date().toISOString(),
+            }).eq('id', cv.id)
+          }
+        } else if (opciones.length) {
+          reg.que = 'plantilla (más de 24 h) — las fotos van cuando conteste'; reg.detalle = opciones.map(o => `${o.codigo} ${dinero(o.precio)}`).join(', ')
+          if (ejecutarYa) {
+            const pc = primerContacto(linea, nom, zonaTxt.slice(0, 60))
+            const e = await enviarWA(String(cv.telefono), { plantilla: pc.plantilla, variables: pc.variables, linea })
+            reg.enviado = e.ok; if (!e.ok) reg.error = e.error
+            if (e.ok) await db.from('bot_conversaciones').update({
+              mensajes: [...ms, { rol: 'bot', texto: pc.texto, sid: e.sid, at: new Date().toISOString(), desde: datosLinea(linea).from }],
+              estado: 'conversando', updated_at: new Date().toISOString(),
+            }).eq('id', cv.id)
+          }
+        } else {
+          reg.que = dentro24 ? 'sin opciones → pasa con su asesor (mensaje + contacto)' : 'sin opciones → alerta al asesor para que le llame'
+          if (ejecutarYa && cv.asignado_a) {
+            if (dentro24) {
+              const { data: pa } = await db.from('profiles').select('nombre, telefono').eq('id', cv.asignado_a).maybeSingle()
+              const okTel = String(pa?.telefono ?? '').replace(/\D/g, '').slice(-10).length === 10
+              const quienN = okTel && pa?.nombre ? `mi compañero ${String(pa.nombre).replace(/^Asesor\s+/i, '').split(' ')[0]}` : 'uno de mis compañeros asesores'
+              const texto = `Hola ${nom} 😊 Revisamos y por ahora no tenemos una opción que encaje exacto con lo que buscas en ${zonaTxt}. Te va a contactar ${quienN} para buscarte más opciones personalmente.`
+              const e = await enviarWA(String(cv.telefono), { texto, linea })
+              reg.enviado = e.ok; if (!e.ok) reg.error = e.error
+              if (e.ok) {
+                await db.from('bot_conversaciones').update({ mensajes: [...ms, { rol: 'bot', texto, at: new Date().toISOString(), desde: datosLinea(linea).from }], updated_at: new Date().toISOString() }).eq('id', cv.id)
+                await mandarContactoAsesor(db, cv.id, cv.asignado_a, String(cv.telefono), linea)
+              }
+            }
+            await db.from('notificaciones').insert({
+              user_id: cv.asignado_a, tipo: 'lead_caliente', cliente_id: cv.cliente_id ?? null,
+              titulo: `🚨 Requiere atención · ${cv.nombre ?? 'Cliente'}`,
+              mensaje: `${cv.nombre ?? 'Un cliente'}: no tenemos opciones en ${zonaTxt} con lo que busca. ${dentro24 ? 'El bot le dijo que lo vas a contactar.' : 'Márcale para ofrecerle alternativas.'}`,
+              accion_url: `/(prospectador)/platica-bot?conv=${cv.id}`, leida: false, push_enviado: false,
+            })
+            reg.enviado = reg.enviado ?? true
+          }
+        }
+        plan.push(reg)
+      }
+      const cuenta: Record<string, number> = {}
+      for (const x of plan) cuenta[x.que] = (cuenta[x.que] ?? 0) + 1
+      return json({ ejecutado: ejecutarYa, cuenta, plan })
+    }
+
     // ── Probar la búsqueda avanzada (solo servidor / pruebas) ──
     if (body.probar_busqueda && typeof body.probar_busqueda === 'object') {
       if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
