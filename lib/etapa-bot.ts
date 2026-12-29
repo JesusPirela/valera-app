@@ -14,7 +14,7 @@ export const ETAPA_BOT: Record<EtapaBot, { txt: string; icono: string; color: st
 // El texto que Facebook manda solo al picarle "Enviar mensaje" en el anuncio
 // ("¡Hola! Completé el formulario…") no es que el cliente haya contestado.
 // (Mismo criterio que el bot en supabase/functions/bot-campania.)
-const AUTOMATICO_RE = /^\s*(¡?\s*hola!?\s*)?(complet[eé] el formulario|i filled out (your|the) form)|gracias por (su|tu) mensaje|lo responderemos|(te|le) (responderemos|atenderemos) (lo antes|en breve|a la brevedad)|mensaje autom[aá]tico/i
+const AUTOMATICO_RE = /^\s*(¡?\s*(hola|hello|hi)!?\s*)?(complet[eé] el formulario|i filled (out|in) (your|the) form)|gracias por (su|tu) mensaje|lo responderemos|(te|le) (responderemos|atenderemos) (lo antes|en breve|a la brevedad)|mensaje autom[aá]tico/i
 /** ¿El cliente contestó de verdad alguna vez? */
 export const respondioDeVerdad = (ms: { rol?: string; texto?: string }[] | null | undefined) =>
   (ms ?? []).some(m => m.rol === 'cliente' && !AUTOMATICO_RE.test(String(m.texto ?? '')))

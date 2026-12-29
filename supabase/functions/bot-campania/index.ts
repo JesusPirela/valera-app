@@ -39,7 +39,7 @@ type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?
 // El texto que Facebook escribe solo cuando el cliente le pica "Enviar mensaje"
 // en el anuncio ("¡Hola! Completé el formulario…") NO es que haya contestado:
 // sigue "esperando respuesta" y le tocan los recordatorios.
-const AUTOMATICO_RE = /^\s*(¡?\s*hola!?\s*)?(complet[eé] el formulario|i filled out (your|the) form)|gracias por (su|tu) mensaje|lo responderemos|(te|le) (responderemos|atenderemos) (lo antes|en breve|a la brevedad)|mensaje autom[aá]tico/i
+const AUTOMATICO_RE = /^\s*(¡?\s*(hola|hello|hi)!?\s*)?(complet[eé] el formulario|i filled (out|in) (your|the) form)|gracias por (su|tu) mensaje|lo responderemos|(te|le) (responderemos|atenderemos) (lo antes|en breve|a la brevedad)|mensaje autom[aá]tico/i
 const esRespuestaReal = (m: { rol?: string; texto?: string }) => m.rol === 'cliente' && !AUTOMATICO_RE.test(String(m.texto ?? ''))
 const respondioDeVerdad = (ms: { rol?: string; texto?: string }[]) => ms.some(esRespuestaReal)
 type Perfil = {
@@ -157,7 +157,7 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
     if (!(generica && out.zona) && (nuevo('zona') || (z && m.includes(z)))) out.zona = d.zona.trim()
   }
   const pres = Number(d.presupuesto)
-  if (pres > 0 && (nuevo('presupuesto') || /\d|mil|millon|melon/.test(m))) {
+  if (pres > 0 && pres <= 150_000_000 && (nuevo('presupuesto') || /\d|mil|millon|melon/.test(m))) {
     // Si escribió un rango, manda el número más alto que dijo.
     const dichos = montos(mensaje)
     out.presupuesto = dichos.length ? Math.max(...dichos) : pres
@@ -339,12 +339,15 @@ function bonito(s: string): string {
 }
 // "$2M a $2,4M" → [2000000, 2400000]. Ojo: la coma es decimal ("2,4M" = 2.4 M,
 // antes se leía como 4 M). "$1,100,000" sí es separador de miles.
+// Los teléfonos ("Phone number: +52…") NO son montos: pasó que se
+// tomó un teléfono como presupuesto de $524 mil millones. Tope: $150 M.
+const sinTelefonos = (s: string) => s.replace(/(phone( number)?|tel[eé]fono|whats(app)?|cel(ular)?)\s*:?\s*[+\d][\d\s().-]{6,}/gi, ' ').replace(/\+?\d[\d\s-]{9,}\d/g, ' ')
 function montos(s: string): number[] {
-  const t = s.replace(/(\d),(\d{1,2})(?=\s*(m|mdp|millones?)\b)/gi, '$1.$2').replace(/(\d),(\d{3})/g, '$1$2')
+  const t = sinTelefonos(s).replace(/(\d),(\d{1,2})(?=\s*(m|mdp|millones?)\b)/gi, '$1.$2').replace(/(\d),(\d{3})/g, '$1$2')
   return [...t.matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(m|mdp|millones?|k|mil)?\b/gi)].map(m => {
     const n = Number(m[1]); const u = (m[2] ?? '').toLowerCase()
     return u.startsWith('m') ? n * 1_000_000 : (u === 'k' || u === 'mil') ? n * 1000 : n
-  }).filter(n => n >= 100_000)
+  }).filter(n => n >= 100_000 && n <= 150_000_000)
 }
 function maxMonto(s: string): number | null {
   const nums = montos(s)
@@ -352,17 +355,17 @@ function maxMonto(s: string): number | null {
   return maxMontoViejo(s)
 }
 function maxMontoViejo(s: string): number | null {
-  const nums = [...s.matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(m|mdp|millones?|k|mil)?\b/gi)].map(m => {
+  const nums = [...sinTelefonos(s).matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(m|mdp|millones?|k|mil)?\b/gi)].map(m => {
     const n = Number(m[1]); const u = (m[2] ?? '').toLowerCase()
     return u.startsWith('m') ? n * 1_000_000 : (u === 'k' || u === 'mil') ? n * 1000 : n
-  }).filter(n => n >= 1000)
+  }).filter(n => n >= 1000 && n <= 150_000_000)
   return nums.length ? Math.max(...nums) : null
 }
 // Mensaje automático de Facebook al tocar el anuncio: trae las respuestas del
 // formulario ("¿QUE ZONA PREFIERES?: ZONA SUR (...)", "presupuesto...: $2M a
 // $2,4M", "recámaras...: 3", "Full name: ..."). Se leen aquí, sin IA.
 function leerFormulario(texto: string): Perfil | null {
-  if (!/formulario|filled out your form|completed? (the|your) form/i.test(texto)) return null
+  if (!/formulario|filled (out|in) (your|the) form|completed? (the|your) form/i.test(texto)) return null
   const out: Perfil = { operacion: 'venta' }
   const campo = (re: RegExp) => { const m = texto.match(re); return m ? m[1].trim() : null }
   const zona = campo(/zona[^?:]*\?\s*:\s*([^¿\n]+?)(?=\s*(¿|full name|phone|nombre|tel[eé]fono|$))/i)
@@ -754,11 +757,17 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
   const { data: convs } = await db.from('bot_conversaciones').select(SEL_CONV_CRM)
     .eq('simulacion', false).in('estado', ['pendiente', 'conversando', 'listo'])
     .gte('created_at', new Date(ahora - 30 * 86400_000).toISOString()).limit(800)
+  // Leads reales cuyo primer WhatsApp falló: su plática se queda marcada como
+  // "simulación" hasta que el primer mensaje sale bien (pasó con Twilio caído).
+  const { data: sinSalir } = await db.from('bot_conversaciones').select(SEL_CONV_CRM)
+    .eq('simulacion', true).not('lead_id', 'is', null).eq('estado', 'pendiente')
+    .gte('created_at', new Date(ahora - 3 * 86400_000).toISOString()).limit(100)
+  // deno-lint-ignore no-explicit-any
+  const todas = [...((convs ?? []) as any[]), ...((sinSalir ?? []) as any[]).filter((c: any) => !(c.mensajes ?? []).length)]
   let reintentosHechos = 0
   const vistos = new Set<string>()   // un teléfono, una acción (hay pláticas duplicadas)
   const paraRevisar: any[] = []
-  // deno-lint-ignore no-explicit-any
-  for (const cv of (convs ?? []) as any[]) {
+  for (const cv of todas) {
     inf.revisadas++
     const ms = (cv.mensajes ?? []) as Msg[]
     const nom = String(cv.nombre ?? 'Cliente')
