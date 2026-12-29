@@ -219,6 +219,8 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     const grupo = porZona.findIndex(ks => ks.some(k => dir.includes(normal(k))))
     return { p, pts, tiene, dist, dir, grupo }
   }).filter(x => !excluir.has(x.p.codigo) && !zonasNo.some(z => x.dir.includes(z))
+    // Si pidió un mínimo de recámaras, no se mandan las que tienen menos ni las sin dato.
+    && !(recMin && (x.p.recamaras == null || Number(x.p.recamaras) < recMin))
     // "Cerca de un lugar": solo las que de verdad quedan cerca (máx. 2 veces el radio).
     && !(f.cerca_de && centro && (x.dist == null || x.dist > (f.radio_km ?? 4) * 2)))
   puntuadas.sort((a, b) => b.pts - a.pts || Number(b.p.precio) - Number(a.p.precio))

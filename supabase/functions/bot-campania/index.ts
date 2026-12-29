@@ -26,7 +26,7 @@ import { buscarAvanzado, verPropiedad, revisarRespuesta, ubicarLugar, type Filtr
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
-import { resolverZona, ubicar } from './zonas.ts'
+import { resolverZona, ubicar, normal } from './zonas.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -43,6 +43,8 @@ type Perfil = {
   presupuesto?: number | null
   presupuesto_min?: number | null   // piso del rango del formulario ("$2M a $2.9M" → 2M)
   zona_no?: string[] | null         // zonas que dijo que NO ("nada en El Marqués")
+  cerca_de?: string | null          // lugar de referencia ("Estadio Corregidora"); NO es la zona
+  email?: string | null
   pago?: string | null          // contado, bancario, infonavit, fovissste…
   recamaras?: number | null
   tipo?: string | null          // casa, departamento, terreno…
@@ -129,8 +131,8 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
   const r = await pedirJson(
     [/gpt-oss-20b/, /flash-lite/, /gpt-oss-120b/, /llama-3\.3-70b/],
     `Extraes datos de un cliente inmobiliario (Querétaro, México) de su mensaje de WhatsApp. Devuelve SOLO JSON con las claves que el mensaje diga o confirme; omite las demás:
-{"nombre":string,"operacion":"venta"|"renta","zona":string,"zona_no":[string],"presupuesto":number,"pago":"contado"|"bancario"|"infonavit"|"fovissste"|"cofinavit"|"otro","recamaras":number,"tipo":"casa"|"departamento"|"terreno"|"local"|"oficina","cuando":string}
-"zona_no" = zonas o municipios que dice que NO quiere ("nada en El Marqués" → ["El Marqués"]). Si da un rango de presupuesto ("de 2 a 2.9"), usa el MÁXIMO. "comprar" = venta. Presupuesto en pesos como número ("4 millones" = 4000000, "15 mil al mes" = 15000, "4.5" hablando de casas = 4500000). Si contesta una pregunta del bot con un "sí"/"no", interprétalo según la pregunta.`,
+{"nombre":string,"operacion":"venta"|"renta","zona":string,"zona_no":[string],"cerca_de":string,"email":string,"presupuesto":number,"pago":"contado"|"bancario"|"infonavit"|"fovissste"|"cofinavit"|"otro","recamaras":number,"tipo":"casa"|"departamento"|"terreno"|"local"|"oficina","cuando":string}
+"zona" = colonia o zona donde quiere vivir (Centro Sur, Juriquilla…). "cerca_de" = un LUGAR de referencia que menciona ("cerca del estadio", "por la UAQ", "cerca de mi trabajo en…") — eso NO es la zona, no lo pongas en "zona". "recamaras" = el mínimo que pide ("mínimo 2" = 2). "zona_no" = zonas o municipios que dice que NO quiere ("nada en El Marqués" → ["El Marqués"]). Si da un rango de presupuesto ("de 2 a 2.9"), usa el MÁXIMO. "comprar" = venta. Presupuesto en pesos como número ("4 millones" = 4000000, "15 mil al mes" = 15000, "4.5" hablando de casas = 4500000). Si contesta una pregunta del bot con un "sí"/"no", interprétalo según la pregunta.`,
     `Pregunta anterior del bot: "${ultimoBot.slice(0, 400)}"\nMensaje del cliente: "${mensaje.slice(0, 600)}"`,
     300, 6000, uso,
   )
@@ -158,6 +160,13 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
   if (Array.isArray(d.zona_no) && d.zona_no.length && /\bno\b|nada|excepto|menos/.test(m))
     out.zona_no = [...new Set([...(out.zona_no ?? []), ...d.zona_no.map((x: unknown) => String(x).trim()).filter(Boolean)])].slice(0, 5)
   if (typeof d.pago === 'string' && d.pago) out.pago = d.pago
+  if (typeof d.cerca_de === 'string' && d.cerca_de.trim().length >= 3) {
+    out.cerca_de = d.cerca_de.trim()
+    // Si el modelo también lo puso como zona, la zona anterior se respeta.
+    if (out.zona && normal(out.zona) === normal(String(out.cerca_de))) out.zona = perfil.zona ?? null
+  }
+  const mail = mensaje.match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0] ?? (typeof d.email === 'string' && /@/.test(d.email) ? d.email.trim() : null)
+  if (mail) out.email = mail.toLowerCase()
   const rec = Number(d.recamaras)
   if (rec > 0 && rec < 20) out.recamaras = rec
   // El tipo lo manda lo que diga el cliente ("¿y departamentos?"), no el modelo.
@@ -431,6 +440,7 @@ ESTILO WHATSAPP:
 - Mensajes cortos (1 a 3 renglones), cálidos, en español de México. SIEMPRE de TÚ (nunca "usted", "le escribe", "le comparto"). Máximo 1 emoji.
 - Manda MÁXIMO 3 propiedades por mensaje ("mostrar" con 3 códigos como mucho): las que mejor encajen.
 - Contesta primero lo que el cliente preguntó.
+- ARMA EL PERFIL ANTES DE MANDAR MÁS OPCIONES: la primera tanda de opciones va de una vez; después, antes de mandarle OTRAS opciones, averigua lo que falte (una cosa por mensaje, natural): forma de pago o crédito (contado, Infonavit, bancario, Cofinavit, Fovissste), su presupuesto exacto si solo dio un rango, cuántas recámaras mínimo, y si busca casa o departamento. En algún momento pídele su correo "para mandarte las fichas". No vuelvas a preguntar lo que ya está en LO QUE YA SABEMOS.
 - ZONA: respeta la ÚLTIMA zona que pidió el cliente ("LO QUE YA SABEMOS" → zona). Si dijo "solo Centro Sur" o "Centro Sur", busca y manda SOLO de ahí; no le mandes de Milenio, El Mirador u otra zona salvo que él la pida. Si en su zona no hay, dilo y pásalo al asesor.
 - CASA O DEPA: si no ha dicho, son CASAS (los anuncios son de casas): no le mandes departamentos. Solo si no hay casas que encajen, pregúntale UNA vez si le serviría un departamento.
 - RITMO DE OPCIONES: después de mandar opciones, espera su reacción. No mandes otra tanda en tu siguiente mensaje a menos que pida más o cambie lo que busca. Mejor pregúntale qué le pareció o cuál le gustó.
@@ -1424,6 +1434,9 @@ serve(async (req) => {
           input = { ...input, zonas: ok.length ? ok : [String(perfil.zona)] }
         }
         if (!input.tipo && perfil.tipo) input = { ...input, tipo: perfil.tipo }
+        if (!input.cerca_de && perfil.cerca_de && !input.parecida_a) input = { ...input, cerca_de: perfil.cerca_de }
+        if (!input.recamaras_min && perfil.recamaras) input = { ...input, recamaras_min: perfil.recamaras }
+        if (!input.presupuesto_max && perfil.presupuesto) input = { ...input, presupuesto_max: perfil.presupuesto, presupuesto_min: perfil.presupuesto_min ?? undefined }
         if (perfil.zona_no?.length) input = { ...input, excluir_zonas: [...new Set([...((input.excluir_zonas as string[]) ?? []), ...perfil.zona_no])] }
         const res = await buscarAvanzado(db, { ...(input as Filtros), excluir_codigos: [...enviadas] })
         for (const p of res) {
@@ -1554,6 +1567,26 @@ serve(async (req) => {
         perfil, estado, motivo_listo: motivo, cita: cita ?? conv.cita ?? null,
         listo_at: estado === 'listo' ? conv.listo_at ?? ahora : conv.listo_at, updated_at: ahora,
       }).eq('id', conv.id)
+      // La FICHA DEL CRM se va llenando con el perfil en cada mensaje (el asesor lo
+      // ve mientras el bot platica): zona, presupuesto, crédito, correo, para cuándo
+      // y una línea "🤖 Perfil del bot" en las notas con recámaras y lugar.
+      if (conv.cliente_id && conv.simulacion === false) {
+        try {
+          const { data: cl } = await db.from('clientes').select('email, tipo_credito, notas, fecha_mudanza').eq('id', conv.cliente_id).maybeSingle()
+          const credito: Record<string, string> = { contado: 'contado', bancario: 'bancario', infonavit: 'infonavit', cofinavit: 'infonavit', fovissste: 'fovisste', fovisste: 'fovisste', otro: 'otro' }
+          const upd: Record<string, unknown> = {}
+          const zonaTxt = [perfil.zona, perfil.cerca_de ? `cerca de ${perfil.cerca_de}` : null].filter(Boolean).join(' · ')
+          if (zonaTxt) upd.zona_busqueda = zonaTxt
+          if (perfil.presupuesto) upd.presupuesto = perfil.presupuesto_min && perfil.presupuesto_min < perfil.presupuesto ? `${perfil.presupuesto_min} - ${perfil.presupuesto}` : String(perfil.presupuesto)
+          if (perfil.pago && credito[perfil.pago] && !cl?.tipo_credito) upd.tipo_credito = credito[perfil.pago]
+          if (perfil.email && !cl?.email) upd.email = perfil.email
+          if (perfil.cuando && !cl?.fecha_mudanza) upd.fecha_mudanza = perfil.cuando
+          const linea = `🤖 Perfil del bot: ${[perfil.tipo ?? 'casa', perfil.recamaras ? `mín. ${perfil.recamaras} recámaras` : null, zonaTxt || null, perfil.zona_no?.length ? `no quiere ${perfil.zona_no.join(', ')}` : null, perfil.presupuesto ? `hasta ${dinero(perfil.presupuesto)}` : null, perfil.pago ? `pago ${perfil.pago}` : null, perfil.email ?? null].filter(Boolean).join(' · ')}`
+          const otras = String(cl?.notas ?? '').split('\n').filter(l => !l.startsWith('🤖 Perfil del bot:')).join('\n').trim()
+          upd.notas = [linea, otras].filter(Boolean).join('\n')
+          await db.from('clientes').update(upd).eq('id', conv.cliente_id)
+        } catch (e) { console.warn('[bot-campania] ficha CRM', e) }
+      }
       // Plática real: la respuesta sale por WhatsApp (texto y una foto por
       // propiedad, con su código y precio).
       if (conv.simulacion === false) {
