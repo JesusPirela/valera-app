@@ -21,6 +21,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
+import { claudeDisponible, modeloClaude, llamarClaude, PRECIOS_CLAUDE } from '../_shared/claude.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
@@ -93,8 +94,19 @@ function sacarJson(txt: string): any | null {
 // Tokens gastados en una petición (todas las llamadas a la IA que hizo).
 type Uso = { entrada: number; salida: number; llamadas: number }
 const usoNuevo = (): Uso => ({ entrada: 0, salida: 0, llamadas: 0 })
-async function pedirJson(orden: RegExp[], system: string, user: string, maxTokens: number, timeoutMs: number, uso?: Uso)
+async function pedirJson(orden: RegExp[], system: string, user: string, maxTokens: number, timeoutMs: number, uso?: Uso, forzarClaude?: string | null)
   : Promise<{ data: any; modelo: string } | null> {
+  // Claude primero (si hay clave). Si falla o rechaza, siguen los gratuitos.
+  if (claudeDisponible()) {
+    const modelo = forzarClaude ?? modeloClaude()
+    const c = await llamarClaude(modelo, system, user, Math.max(maxTokens, 600), Math.max(timeoutMs, 15000))
+    if (c.ok) {
+      if (uso) { uso.entrada += c.uso?.entrada ?? 0; uso.salida += c.uso?.salida ?? 0; uso.llamadas++ }
+      const data = sacarJson(c.texto ?? '')
+      if (data) return { data, modelo: c.modelo ?? modelo }
+      console.warn('[bot-campania] claude sin JSON', (c.texto ?? '').slice(0, 120))
+    } else console.warn('[bot-campania] claude', modelo, c.err)
+  }
   for (const p of ordenar(proveedores(), orden).slice(0, 4)) {
     const r = await llamarProveedor(p, [{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens, timeoutMs })
     if (!r.ok) { console.warn('[bot-campania]', p.modelo, r.err); continue }
@@ -681,7 +693,7 @@ serve(async (req) => {
       const { data, error } = await db.from('bot_conversaciones').select('id, simulacion, mensajes, updated_at, campanias(nombre)').gte('updated_at', desde).limit(5000)
       if (error) return json({ error: error.message }, 400)
       const PROM = { entrada: 4000, salida: 300 }
-      const tot = { respuestas: 0, estimadas: 0, entrada: 0, salida: 0, pláticas: 0, reales: 0 }
+      const tot = { respuestas: 0, estimadas: 0, entrada: 0, salida: 0, pláticas: 0, reales: 0, costoUsd: 0 }
       const porCamp: Record<string, { respuestas: number; entrada: number; salida: number }> = {}
       const porModelo: Record<string, number> = {}
       const porDia: Record<string, { entrada: number; salida: number }> = {}
@@ -700,6 +712,9 @@ serve(async (req) => {
           porCamp[cn] ??= { respuestas: 0, entrada: 0, salida: 0 }
           porCamp[cn].respuestas++; porCamp[cn].entrada += e; porCamp[cn].salida += sa
           const mo = mm.ia?.modelo ?? 'antes del medidor'
+          // Costo real: Claude a su precio; los modelos gratuitos, $0.
+          const precio = Object.entries(PRECIOS_CLAUDE).find(([k]) => mo.startsWith(k))?.[1]
+          if (precio && mm.ia) tot.costoUsd += (mm.ia.entrada * precio[0] + mm.ia.salida * precio[1]) / 1e6
           porModelo[mo] = (porModelo[mo] ?? 0) + 1
           const d = String(fecha).slice(0, 10)
           porDia[d] ??= { entrada: 0, salida: 0 }
@@ -945,7 +960,10 @@ serve(async (req) => {
     const nombreRaw = String(lead?.nombre ?? cliente?.nombre ?? '').trim()
     const nombreCliente = /prueba|cliente/i.test(nombreRaw) || !nombreRaw ? (perfil.nombre ?? null) : nombreRaw.split(/\s+/)[0]
     // Modelo a usar (el simulador deja compararlos). 'auto' = el mejor que responda.
-    const elegido = typeof body.modelo === 'string' && body.modelo !== 'auto' ? body.modelo : null
+    const elegidoRaw = typeof body.modelo === 'string' && body.modelo !== 'auto' ? body.modelo : null
+    // El simulador puede pedir un modelo de Claude ("claude-sonnet-5-5") para comparar.
+    const claudeElegido = elegidoRaw?.startsWith('claude-') ? elegidoRaw : null
+    const elegido = claudeElegido ? null : elegidoRaw
 
     // Primer mensaje: el que tendría que ser plantilla aprobada por Meta.
     // Fijo a propósito (en WhatsApp real no se puede improvisar).
@@ -1052,7 +1070,7 @@ serve(async (req) => {
         : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/],
       esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null }),
       `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`,
-      700, 9000, uso,
+      700, 9000, uso, claudeElegido,
     )
 
     let texto = String(r?.data?.mensaje ?? '').trim()

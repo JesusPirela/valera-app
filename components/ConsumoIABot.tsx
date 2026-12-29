@@ -20,7 +20,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 
 type Uso = {
   mes: string; diasMes: number; diasVan: number
-  total: { respuestas: number; estimadas: number; entrada: number; salida: number; pláticas: number; reales: number }
+  total: { respuestas: number; estimadas: number; entrada: number; salida: number; pláticas: number; reales: number; costoUsd?: number }
   porCampania: Record<string, { respuestas: number; entrada: number; salida: number }>
   porModelo: Record<string, number>
   porDia: Record<string, { entrada: number; salida: number }>
@@ -60,7 +60,7 @@ export function TarjetaConsumoIA() {
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[s.tit, { color: c.text }]}>Consumo de IA este mes</Text>
           <Text style={[s.sub, { color: c.textMute }]} numberOfLines={2}>
-            {uso ? `${corto(tok)} tokens · ${uso.total.respuestas} respuestas · hoy $0 (gratis) · con Sonnet ≈ ${mxn(sonnet)} MXN al mes` : 'Calculando…'}
+            {uso ? `${corto(tok)} tokens · ${uso.total.respuestas} respuestas · gastado este mes ${uso.total.costoUsd ? `${mxn(uso.total.costoUsd)} MXN` : '$0 (gratis)'} · con Sonnet ≈ ${mxn(sonnet)} MXN al mes` : 'Calculando…'}
           </Text>
         </View>
         <Text style={{ color: c.textMute, fontSize: 18 }}>›</Text>

@@ -35,6 +35,9 @@ const MODELOS = [
   { k: 'gemini-flash-latest', txt: 'Gemini Flash' },
   { k: 'openai/gpt-oss-120b', txt: 'GPT-OSS 120B' },
   { k: 'llama-3.3-70b', txt: 'Llama 70B' },
+  // Claude: solo funciona con el secreto ANTHROPIC_API_KEY (si no, usa los gratuitos).
+  { k: 'claude-haiku-5-5', txt: 'Claude Haiku 5.5' },
+  { k: 'claude-sonnet-5-5', txt: 'Claude Sonnet 5.5' },
 ]
 
 const dinero = (n: number) => `$${Math.round(n).toLocaleString('es-MX')}`
