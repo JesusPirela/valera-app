@@ -349,6 +349,21 @@ export function quitarDisculpa(texto: string): string {
   return limpio.length >= 20 ? limpio : texto
 }
 
+// Al cliente no se le dicen códigos (VR-…): suena a sistema. Se cambian por el
+// precio, que es como él la ubica. Las ligas de ficha se quedan como están.
+export function quitarCodigos(texto: string, precios: Map<string, number>): string {
+  const ligas: string[] = []
+  return texto.replace(/https?:\/\/\S+|\S+\/ficha\/\S+/gi, l => `\u0001${ligas.push(l) - 1}\u0001`)
+    .replace(/\s*[([](?:\s*(?:c[oó]digo|clave|ref\.?|referencia)?:?\s*VR-\d+\s*(?:,|y|\/)?)+[)\]]/gi, '')
+    .replace(/(\b(?:la|las|casa|casas|propiedad|opci[oó]n|departamento)\s+)?\bVR-(\d+)\b(\s+(?:de|en|por)\s+\$)?/gi, (_t, antes, num, sigue) => {
+      const p = precios.get(`VR-${num}`)
+      if (sigue) return `${antes ?? 'la '}${sigue.trimStart()}`
+      return p ? `${antes ?? 'la '}de $${Math.round(p).toLocaleString('en-US')}` : antes ? `${antes}que viste` : 'la que viste'
+    })
+    .replace(/(^|[.!?]\s+)la (de|que)/g, '$1La $2')
+    .replace(/\u0001(\d+)\u0001/g, (_t, i) => ligas[Number(i)])
+}
+
 // ── Supervisor ─────────────────────────────────────────────────────────────
 // Devuelve el problema (para pedirle a la IA que corrija) o null si está bien.
 const PROMESAS: [RegExp, RegExp][] = [

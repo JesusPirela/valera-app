@@ -22,11 +22,11 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
 import { claudeDisponible, modeloClaude, llamarClaude, agenteClaude, PRECIOS_CLAUDE, type Herramienta } from '../_shared/claude.ts'
-import { buscarAvanzado, verPropiedad, revisarRespuesta, ubicarLugar, pideMasBarato, precioDeReferencia, quitarDisculpa, type Filtros } from './inventario.ts'
+import { buscarAvanzado, verPropiedad, revisarRespuesta, ubicarLugar, pideMasBarato, precioDeReferencia, quitarDisculpa, quitarCodigos, type Filtros } from './inventario.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
-import { resolverZona, ubicar, normal } from './zonas.ts'
+import { resolverZona, ubicar, normal, zonaPedida } from './zonas.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -156,6 +156,10 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
     const generica = GENERICAS.test(d.zona.trim().replace(/^(en\s+)?(la\s+)?zona\s+/i, ''))
     if (!(generica && out.zona) && (nuevo('zona') || (z && m.includes(z)))) out.zona = d.zona.trim()
   }
+  // La IA no sacó zona nueva pero el cliente sí pidió una colonia conocida
+  // (o viene en la liga que pegó): manda lo que pidió, no la del formulario.
+  const pedida = out.zona === perfil.zona ? zonaPedida(mensaje) : null
+  if (pedida) out.zona = pedida
   const pres = Number(d.presupuesto)
   if (pres > 0 && pres <= 150_000_000 && (nuevo('presupuesto') || /\d|mil|millon|melon/.test(m))) {
     // Si escribió un rango, manda el número más alto que dijo.
@@ -509,6 +513,7 @@ REGLAS FIRMES:
 - Solo manejamos propiedades en QUERÉTARO. La ubicación de cada propiedad es la que dice su zona en el INVENTARIO: nunca digas que está en otro lugar ni la "acerques" a lo que busca el cliente. Si el cliente dice que una opción no es de la zona o del estado que quiere, discúlpate, dale la razón y pregúntale en qué zona de Querétaro la busca.
 - AL CLIENTE NO LE DIGAS CÓDIGOS (VR-…): no está acostumbrado y suena a sistema. Descríbelas por lo que le importa: colonia, recámaras y precio ("la casa en El Mirador de 3 recámaras en $2.39 millones"); si son varias, por orden o por zona ("la primera", "la de Corregidora"). Los códigos van solo en "mostrar" y en "cita.propiedades" (la foto ya lleva su referencia). Usa un código solo si el cliente lo escribió primero.
 - Solo puedes mencionar las propiedades de INVENTARIO de abajo, con sus datos tal cual. NUNCA inventes propiedades, precios, metros, ubicaciones exactas, amenidades ni promociones. Si preguntan algo que no está en los datos, di que uno de nuestros asesores se lo confirma.
+- Nunca digas que no tenemos opciones en una zona si no la buscaste. Si manda la liga de una casa en otro portal, no afirmes que es o no es nuestra: di que un asesor revisa si sigue disponible y ofrécele lo que sí tenemos en ESA zona.
 - Amenidades (alberca, jardín, seguridad, estacionamiento…): contesta SOLO si aparecen en "Características" de esa propiedad. Si no aparecen, no digas sí ni no: di que el asesor lo confirma en la visita.
 - No des asesoría legal, fiscal ni de crédito más allá de lo general.
 - No afirmes que una propiedad acepta Infonavit, Fovissste o algún crédito: eso no viene en los datos; di que uno de nuestros asesores lo confirma.
@@ -1925,6 +1930,10 @@ serve(async (req) => {
       texto = texto.replace(/\b(ya )?(qued[oó]|est[aá]|queda) (agendada|confirmada)\b/gi, 'queda anotada')
       if (!citaActual && !/asesor/i.test(texto)) texto = `${texto}\n\nTu asesor te va a escribir por aquí para confirmarte si ese horario está disponible.`
     }
+
+    // Se le escapó un código y el cliente no lo escribió: se cambia por el precio.
+    if (texto && !esCaptacion && !/VR-?\s?\d/i.test(mensaje))
+      texto = quitarCodigos(texto, new Map([...conocidas].map(([cod, v]) => [cod, v.precio])))
 
     // SIN OPCIONES: ya está perfilado y no hay ninguna casa que encaje (ni
     // nuevas ni enviadas antes). No se le deja colgado con "¿otra zona?": se le

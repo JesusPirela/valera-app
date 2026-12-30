@@ -184,6 +184,40 @@ export function resolverZona(texto: string): ZonaBuscada {
   return { principales: libres.slice(0, 6), secundarios: [], etiqueta: texto.trim(), reconocida: false }
 }
 
+// La colonia que PIDE el cliente en este mensaje, sin depender de la IA (el
+// modelo chico a veces no la saca y se seguía buscando en la zona del
+// formulario: pedían Zibatá y se les ofrecía zona sur). Cuenta si la pide
+// ("busco casa en Zibatá") o si viene en una liga que pegó. NO cuenta si la
+// rechaza, si es donde vive o trabaja, o si solo pregunta dónde queda algo.
+const SEPARA = /[.;!?¡¿\n]+/
+const PIDE = /\b(casas?|depas?|departamentos?|terrenos?|propiedad(es)?|opci[oó]n(es)?|algo|algun[ao]s?|busc\w*|quier\w*|quisier\w*|interes\w*|prefier\w*|mejor|tien\w*|hay|manej\w*|client[ea]s?|ver)\b/
+const OTRA_COSA = /\b(no|nada|excepto|menos|tampoco|trabaj\w*|viv(o|e|en|imos|ia)|vend(o|er|iendo|emos)|escuela|oficina|cerca|lejos|quedan?|estan? (en|por|de)|ubicad\w*|mi casa|mi depa\w*|mis? (mama|papa|papas|familia|herman\w*|hij\w*))\b/
+export function zonaPedida(mensaje: string): string | null {
+  const nombres = new Map<string, string>()   // texto a buscar → colonia
+  for (const z of ZONAS) for (const [n, ks] of [...Object.entries(z.colonias), ...Object.entries(z.secundarias ?? {})]) {
+    // Corregidora también es una avenida y un estadio; el Centro lo resuelve la IA.
+    if (n === 'Corregidora' || n === 'Centro') continue
+    for (const k of [...ks, ...(z.alias?.[n] ?? [])]) nombres.set(normal(k).replace(/^el /, ''), n)
+  }
+  const claves = [...nombres.keys()].sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+  const halladas = new Set<string>()
+  const ligas = mensaje.match(/https?:\/\/\S+/gi) ?? []
+  for (const l of ligas) {
+    const t = normal(l).replace(/[^a-z0-9]+/g, ' ')
+    for (const m of t.matchAll(new RegExp(`\\b(${claves})\\b`, 'g'))) halladas.add(nombres.get(m[1])!)
+  }
+  for (const frase of mensaje.replace(/https?:\/\/\S+/gi, ' ').split(SEPARA).map(x => normal(x).replace(/\bno (?=(tien|tendr|hay|habra|manej))/g, ""))) {
+    if (!PIDE.test(frase)) continue
+    for (const parte of frase.split(/,|\bpero\b|\bsino\b/)) {
+      if (OTRA_COSA.test(parte)) continue
+      // "en Zibatá", "por el Mirador", "en Zibatá o Zakia"
+      const re = new RegExp(`\\b(?:en|por|para|de|o|y|u)\\s+(?:el |la |los |las )?(?:fraccionamiento |fracc |colonia )?(${claves})\\b`, 'g')
+      for (const m of parte.matchAll(re)) halladas.add(nombres.get(m[1])!)
+    }
+  }
+  return halladas.size ? [...halladas].slice(0, 4).join(' y ') : null
+}
+
 // Colonia y zona de una ficha, a partir de su dirección y título:
 // "Juriquilla (zona norte)". null si no es de ninguna zona conocida.
 // Gana la colonia principal de una zona sobre la de respaldo, y la más larga
