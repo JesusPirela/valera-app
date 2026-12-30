@@ -12,6 +12,7 @@ import { parsePresupuesto, parseZonas, formatPrecioCorto } from '../lib/match-pr
 import { avisar } from '../lib/db'
 import { ThumbImage } from './ThumbImage'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
+import { coleccionEnUnToque, crearColeccionCon, pedirSugerencias, terminosDeZona, type Sugerencia } from '../lib/coleccion-rapida'
 
 // Propiedades que le quedan a este cliente, dentro de su propia ficha.
 //
@@ -29,13 +30,6 @@ import { abrirChatWhatsApp } from '../lib/whatsapp'
 // 20260927_sugerencias_propiedades_cliente.sql), cada uno en su propia fila con
 // su motivo escrito. Si no se avisa, el asesor puede pensar que todo está en la
 // zona que pidió el cliente y enseñarle algo que no le sirve.
-
-type Sugerencia = {
-  id: string; codigo: string | null; titulo: string | null; direccion: string | null
-  precio: number; operacion: string; tipo: string | null
-  recamaras: number | null; banos: number | null; m2: number | null
-  imagen_url: string | null; nivel: number
-}
 
 type Props = {
   clienteId: string
@@ -88,6 +82,7 @@ export default function PropiedadesSugeridas({
   const [error, setError] = useState<string | null>(null)
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
   const [creando, setCreando] = useState(false)
+  const [armando, setArmando] = useState(false)
 
   // Filtro ajustable: arranca con lo que dice la ficha del cliente y se puede
   // mover aquí mismo para explorar, sin tener que editar al cliente.
@@ -105,18 +100,18 @@ export default function PropiedadesSugeridas({
     const nMin = Number(min), nMax = Number(max)
     if (!isFinite(nMin) || !isFinite(nMax) || nMax <= 0) { setError('Falta el presupuesto.'); return }
     setCargando(true); setError(null)
-    const { data, error: err } = await supabase.rpc('sugerir_propiedades', {
-      p_cliente_id: clienteId,
-      p_min: nMin,
-      p_max: nMax,
-      p_zonas: zonasTxt.split(',').map(z => z.trim()).filter(z => z.length >= 4),
-      p_operacion: operacion,
-      p_limite: 36,
-    })
-    if (err) { setError(err.message); setSugerencias([]) }
-    else setSugerencias((data ?? []) as Sugerencia[])
+    // Si no se movió la zona, se usa la de la ficha con el mapa de zonas
+    // ("zona_sur_(milenio,_mirador)" → sus colonias).
+    const zonas = zonasTxt === zonasFicha.join(', ')
+      ? terminosDeZona(zonaBusqueda)
+      : zonasTxt.split(',').map(z => z.trim()).filter(z => z.length >= 4)
+    try {
+      setSugerencias(await pedirSugerencias({ clienteId, min: nMin, max: nMax, zonas, operacion }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo buscar.'); setSugerencias([])
+    }
     setCargando(false)
-  }, [clienteId, min, max, zonasTxt, operacion])
+  }, [clienteId, min, max, zonasTxt, zonasFicha, zonaBusqueda, operacion])
 
   // Solo se consulta al abrir la sección: si no, cada visita a la ficha pagaría
   // una consulta (y la descarga de sus fotos) que casi nadie mira. La lista de
@@ -172,22 +167,28 @@ export default function PropiedadesSugeridas({
     if (!seleccion.size) return
     setCreando(true)
     try {
-      const { data: colId, error: err } = await supabase.rpc('crear_coleccion', {
-        p_titulo: `Opciones para ${clienteNombre}`,
-        p_cliente_id: clienteId,
-        p_cliente_nombre: clienteNombre,
+      const r = await crearColeccionCon({
+        clienteId, nombre: clienteNombre, titulo: `Opciones para ${clienteNombre}`, mensaje: null,
+        propiedades: [...seleccion],
       })
-      if (err || !colId) { avisar('No se pudo crear la colección: ' + (err?.message ?? 'sin respuesta')); return }
-      for (const propiedadId of seleccion) {
-        const { error: e2 } = await supabase.rpc('coleccion_agregar_item', {
-          p_coleccion_id: colId, p_propiedad_id: propiedadId,
-        })
-        if (e2) { avisar('Se creó la colección pero no se pudieron agregar todas: ' + e2.message); break }
-      }
+      if ('error' in r) { avisar('No se pudo crear la colección: ' + r.error); return }
       setSeleccion(new Set())
-      router.push(`/(prospectador)/coleccion-detalle?id=${colId}`)
+      router.push(`/(prospectador)/coleccion-detalle?id=${r.id}`)
     } finally {
       setCreando(false)
+    }
+  }
+
+  // La app elige hasta 5 y abre la colección para revisarla antes de mandarla.
+  async function unToque() {
+    if (armando) return
+    setArmando(true)
+    try {
+      const r = await coleccionEnUnToque(clienteId)
+      if ('error' in r) { avisar(r.error); return }
+      router.push(`/(prospectador)/coleccion-detalle?id=${r.id}&auto=${r.otraZona ? 'otra' : '1'}`)
+    } finally {
+      setArmando(false)
     }
   }
 
@@ -225,6 +226,12 @@ export default function PropiedadesSugeridas({
             ? 'Sin presupuesto en su ficha — tócalo para buscar a mano'
             : `${operacion === 'renta' ? 'Renta' : 'Venta'} · ${formatPrecioCorto(rangoFicha!.min)} a ${formatPrecioCorto(rangoFicha!.max)}${zonasFicha.length ? ` · ${zonasFicha.slice(0, 2).join(', ')}` : ' · sin zona'}`}
         </Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity style={[st.btnToque, armando && { opacity: 0.6 }]} onPress={unToque} disabled={armando} activeOpacity={0.85}>
+        {armando
+          ? <ActivityIndicator color="#fff" size="small" />
+          : <Text style={st.btnColeccionTxt}>✨ Colección en un toque</Text>}
       </TouchableOpacity>
 
       {abierto && (
@@ -492,6 +499,7 @@ const st = StyleSheet.create({
   pieTxtOn: { color: '#fff' },
 
   btnColeccion: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#1a6470', borderRadius: 11, paddingVertical: 12, marginTop: 14, marginHorizontal: 14 },
+  btnToque: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1a6470', borderRadius: 11, minHeight: 44, marginHorizontal: 14, marginBottom: 14 },
   btnColeccionTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
 
   vacio: { alignItems: 'center', gap: 8, paddingVertical: 22, paddingHorizontal: 20 },

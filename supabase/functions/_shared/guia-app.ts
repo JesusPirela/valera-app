@@ -157,16 +157,19 @@ export const ARTICULOS: Articulo[] = [
     para: PROSPECCION,
     pantalla: 'Clientes → 📁 Colecciones (o desde la ficha del cliente)',
     pasos: [
-      'En Clientes toca "📁 Colecciones" y luego "Nueva colección". También puedes empezar desde la ficha del cliente, en "Colección — Propiedades para mandárselas".',
+      'Lo más rápido: en la ficha del cliente toca "✨ Colección en un toque". La app elige hasta 5 según su zona, presupuesto y recámaras, y te deja la colección lista para revisar. Quita con el bote de basura las que no van y agrega otras desde "También le pueden quedar" o "Agregar propiedades".',
+      'Para armarla tú: en Clientes toca "📁 Colecciones" y luego "Nueva colección". También puedes empezar desde la ficha del cliente, en "Colección — Propiedades para mandárselas".',
       'Ponle un título (ej. "Casas en Zibatá para Juan"), elige al cliente (opcional) y, si quieres, un mensaje para él.',
       'Toca "Crear y elegir propiedades →" y con "Agregar propiedades" busca por código, título o zona. Lo ideal son 4 o 5 que le encajen.',
+      'Revisa el "Mensaje para tu cliente": es el que se manda por WhatsApp y sale arriba de la colección. Lo puedes cambiar cuando quieras.',
       'Mándala con "Enviar por WhatsApp" o "Copiar link". "Con formulario" manda el link con un formulario para que el cliente deje sus datos.',
     ],
-    despues: 'En la colección ves cuántas veces la abrieron ("👁 La abrió"), cuáles marcó como favoritas ("❤️ Favorita del cliente") y quién se registró en el formulario.',
+    despues: 'En la colección ves cuántas veces la abrieron ("👁 La abrió"), cuáles marcó como favoritas ("❤️ Favorita del cliente") y quién se registró en el formulario. Además te llega el aviso "👀 … abrió tu colección" cuando la abre, con las propiedades que vio.',
     errores: [
+      'Si el cliente no tiene presupuesto en su ficha, "✨ Colección en un toque" no puede elegir: ponlo o arma la colección tú.',
       'Si borras la colección, el link deja de funcionar para el cliente.',
     ],
-    claves: ['coleccion', 'colecciones', 'varias propiedades', 'varias casas', 'un solo link', 'link', 'mandar opciones', 'favoritas', 'favorito', 'corazon', 'seleccion', 'formulario'],
+    claves: ['un toque', 'abrio mi coleccion', 'coleccion', 'colecciones', 'varias propiedades', 'varias casas', 'un solo link', 'link', 'mandar opciones', 'favoritas', 'favorito', 'corazon', 'seleccion', 'formulario'],
   },
   {
     id: 'leads-campania',

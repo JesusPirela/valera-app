@@ -1,0 +1,10 @@
+{
+  "titulo": "Colección en un toque",
+  "resumen": "Mándale opciones a tu cliente sin buscar una por una.",
+  "puntos": [
+    "En la ficha del cliente toca \"✨ Colección en un toque\": la app elige hasta 5 propiedades según lo que busca y te deja la colección lista para revisar.",
+    "Tú decides qué se manda: quita las que no van, agrega otras desde \"También le pueden quedar\" o \"Agregar propiedades\" y cambia el mensaje.",
+    "Cuando tu cliente abra la colección te llega el aviso \"👀 … abrió tu colección\", con las propiedades que vio. Es el mejor momento para escribirle.",
+    "Ya funciona el botón \"Armar colección con … propiedades\" de la ficha del cliente, que daba error."
+  ]
+}

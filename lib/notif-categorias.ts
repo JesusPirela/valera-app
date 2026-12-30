@@ -18,6 +18,8 @@ export const TIPOS_ACCION = [
 ] as const
 
 export const TIPOS_OPORTUNIDAD = [
+  // Su cliente está viendo la colección que le mandó.
+  'coleccion_abierta',
   'match_cliente', 'bajada_precio', 'exclusiva', 'destacada', 'propiedad_libre',
 ] as const
 

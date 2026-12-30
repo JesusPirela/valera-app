@@ -49,7 +49,7 @@ const GRUPOS_FILTRO: { id: string; label: string; tipos: string[] }[] = [
   { id: 'leads',        label: '🔥 Leads',        tipos: ['alarma_lead', 'nuevo_cliente', 'lead_caliente', 'aviso_chatbot', 'solicitud_web'] },
   { id: 'citas',        label: '📅 Citas',        tipos: ['cita', 'alarma_retro', 'apartado'] },
   { id: 'seguimientos', label: '⏰ Seguimientos', tipos: ['recordatorio'] },
-  { id: 'clientes',     label: '👤 Mis clientes', tipos: ['reactivar_cliente', 'coleccion_favorito', 'reel_visto', 'match_cliente'] },
+  { id: 'clientes',     label: '👤 Mis clientes', tipos: ['reactivar_cliente', 'coleccion_favorito', 'coleccion_abierta', 'reel_visto', 'match_cliente'] },
   { id: 'propiedades',  label: '🏠 Propiedades',  tipos: ['nueva_propiedad', 'destacada', 'exclusiva', 'bajada_precio', 'propiedad_libre'] },
 ]
 const GRUPO_DE_TIPO = new Map(GRUPOS_FILTRO.flatMap(g => g.tipos.map(t => [t, g.id] as const)))
@@ -68,6 +68,7 @@ function textoAccion(n: Notificacion): string {
   if (n.tipo === 'alarma_retro') return 'Dar la retro'
   if (n.tipo === 'apartado') return 'Revisar apartado'
   if (n.tipo === 'coleccion_favorito') return 'Ver qué le gustó'
+  if (n.tipo === 'coleccion_abierta') return 'Ver qué abrió'
   if (n.tipo === 'reel_visto') return 'Ver cliente'
   if (n.tipo === 'bajada_precio') return 'Ver propiedad'
   if (n.tipo === 'match_cliente') return n.propiedad_id ? 'Ver propiedad' : 'Ir a mis clientes'

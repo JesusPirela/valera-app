@@ -10,6 +10,8 @@ import { supabase } from '../../lib/supabase'
 import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { coleccionEnUnToque } from '../../lib/coleccion-rapida'
+import { avisar } from '../../lib/db'
 
 const BASE_LINK = 'https://valeraapp.valerarealestate.com/coleccion/'
 
@@ -88,6 +90,18 @@ export default function Colecciones() {
       if (error || !data?.id) { Alert.alert('Error', error?.message ?? 'No se pudo crear.'); return }
       setModal(false)
       router.push(`/(prospectador)/coleccion-detalle?id=${data.id}`)
+    } finally { setCreando(false) }
+  }
+
+  // La app elige hasta 5 según la ficha del cliente; se revisan antes de mandar.
+  async function unToque() {
+    if (!cliente || creando) return
+    setCreando(true)
+    try {
+      const r = await coleccionEnUnToque(cliente.id)
+      if ('error' in r) { avisar(r.error); return }
+      setModal(false)
+      router.push(`/(prospectador)/coleccion-detalle?id=${r.id}&auto=${r.otraZona ? 'otra' : '1'}`)
     } finally { setCreando(false) }
   }
 
@@ -187,6 +201,13 @@ export default function Colecciones() {
                 </>
               )}
 
+              {cliente && (
+                <TouchableOpacity style={[st.btnToque, creando && { opacity: 0.6 }]} onPress={unToque} disabled={creando}>
+                  <Text style={st.btnToqueTxt}>✨ Que la app elija por mí</Text>
+                  <Text style={st.btnToqueSub}>Hasta 5 según su ficha. Luego quitas o agregas las que quieras.</Text>
+                </TouchableOpacity>
+              )}
+
               <Text style={[st.label, { color: c.textSub }]}>Mensaje para el cliente (opcional)</Text>
               <TextInput style={[st.input, { color: c.text, borderColor: c.border, backgroundColor: c.bg, minHeight: 64, textAlignVertical: 'top' }]}
                 value={mensaje} onChangeText={setMensaje} multiline placeholder="Ej: Hola, te dejo estas opciones que encajan con lo que buscas ✨" placeholderTextColor={c.textMute} />
@@ -203,6 +224,9 @@ export default function Colecciones() {
 }
 
 const st = StyleSheet.create({
+  btnToque: { backgroundColor: '#e0f4f5', borderRadius: 12, padding: 12, marginTop: 12, alignItems: 'center' },
+  btnToqueTxt: { color: '#1a6470', fontWeight: '800', fontSize: 14.5 },
+  btnToqueSub: { color: '#1a6470', fontSize: 12, marginTop: 2, textAlign: 'center' },
   page: { flex: 1 },
   h1: { fontSize: 24, fontWeight: '800' },
   sub: { fontSize: 13, marginTop: 4, lineHeight: 19 },

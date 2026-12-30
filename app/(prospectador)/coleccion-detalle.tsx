@@ -15,6 +15,8 @@ import CompartirFormulario from '../../components/CompartirFormulario'
 import { FiltrosBusquedaPropiedad, FiltrosPropiedad, FILTROS_VACIOS, hayFiltrosActivos, aplicarFiltrosPropiedad } from '../../components/FiltrosBusquedaPropiedad'
 import { infoEstadoPropiedad, ESTADO_PRINCIPAL } from '../../lib/estados-mexico'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { avisar } from '../../lib/db'
+import { opcionesParaCliente, type Sugerencia } from '../../lib/coleccion-rapida'
 
 const BASE_LINK = 'https://valeraapp.valerarealestate.com/coleccion/'
 
@@ -25,7 +27,7 @@ type Item = {
 }
 type Detalle = {
   id: string; token: string; titulo: string | null; cliente_nombre: string | null
-  cliente_telefono: string | null
+  cliente_id: string | null; cliente_telefono: string | null
   mensaje: string | null; vistas: number; items: Item[]
 }
 
@@ -48,10 +50,14 @@ function fmt(p: number | null) {
 
 export default function ColeccionDetalle() {
   const c = useColors()
-  const { id } = useLocalSearchParams<{ id: string }>()
+  // auto: la armó la app ('1'), o la armó con casas de otra zona ('otra').
+  const { id, auto } = useLocalSearchParams<{ id: string; auto?: string }>()
   const [det, setDet] = useState<Detalle | null>(null)
   const [loading, setLoading] = useState(true)
   const [registrados, setRegistrados] = useState<{ id: string; nombre: string; telefono: string; created_at: string }[]>([])
+
+  const [mensaje, setMensaje] = useState<string | null>(null)   // null = sin tocar
+  const [sugeridas, setSugeridas] = useState<Sugerencia[]>([])
 
   const [addModal, setAddModal] = useState(false)
   const [busca, setBusca] = useState('')
@@ -80,6 +86,28 @@ export default function ColeccionDetalle() {
   }, [id])
 
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
+
+  // La pestaña se reutiliza entre colecciones: nada de la anterior se queda.
+  useEffect(() => { setDet(null); setMensaje(null); setSugeridas([]); setLoading(true) }, [id])
+
+  // Otras que le quedan al cliente, para agregarlas sin buscar.
+  const clienteId = det?.cliente_id ?? null
+  useEffect(() => {
+    if (!clienteId) return
+    let vivo = true
+    opcionesParaCliente(clienteId)
+      .then(o => { if (vivo) setSugeridas(o.opciones.filter(s => s.tipo !== 'terreno' && s.tipo !== 'local')) })
+      .catch(() => { /* sin red: queda el buscador */ })
+    return () => { vivo = false }
+  }, [clienteId, id])
+
+  async function guardarMensaje() {
+    if (!det || mensaje === null || mensaje.trim() === (det.mensaje ?? '')) return
+    const nuevo = mensaje.trim() || null
+    const { error } = await supabase.from('colecciones').update({ mensaje: nuevo }).eq('id', id)
+    if (error) { avisar('No se pudo guardar el mensaje: ' + error.message); return }
+    setDet(d => d ? { ...d, mensaje: nuevo } : d)
+  }
 
   async function buscar() {
     const q = busca.trim()
@@ -162,15 +190,20 @@ export default function ColeccionDetalle() {
       setDet(d => d ? { ...d, items: d.items.filter(i => i.propiedad_id !== item.propiedad_id) } : d)
       try { await supabase.rpc('coleccion_quitar_item', { p_coleccion_id: id, p_propiedad_id: item.propiedad_id }) } catch {}
     }
-    if (Platform.OS === 'web') { if (window.confirm(`¿Quitar ${item.codigo} de la colección?`)) run() }
-    else Alert.alert('Quitar propiedad', `¿Quitar ${item.codigo}?`, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Quitar', style: 'destructive', onPress: run }])
+    // Solo se pregunta si el cliente ya la vio o le gustó: se perdería ese dato.
+    if (!item.favorito && !item.visto_at) { run(); return }
+    if (Platform.OS === 'web') { if (window.confirm(`Tu cliente ya vio ${item.codigo}. ¿Quitarla de la colección?`)) run() }
+    else Alert.alert('Quitar propiedad', `Tu cliente ya vio ${item.codigo}. ¿Quitarla?`, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Quitar', style: 'destructive', onPress: run }])
   }
 
   function compartir(wa: boolean) {
     if (!det) return
+    if (!det.items.length) { avisar('Agrega al menos una propiedad antes de mandarla.'); return }
+    guardarMensaje()
     const link = BASE_LINK + det.token
     if (wa) {
-      const msg = `${det.titulo ? det.titulo + '\n\n' : ''}Te preparé una selección de propiedades. Míralas y marca tus favoritas:\n${link}`
+      const texto = (mensaje ?? det.mensaje ?? '').trim()
+      const msg = texto ? `${texto}\n\n${link}` : `${det.titulo ? det.titulo + '\n\n' : ''}Te preparé una selección de propiedades. Míralas y marca tus favoritas:\n${link}`
       // Con teléfono del cliente → abre DIRECTO su chat; si no, el selector.
       const num = waNumero(det.cliente_telefono)
       abrirChatWhatsApp(num
@@ -195,12 +228,24 @@ export default function ColeccionDetalle() {
   if (!det) return <View style={[st.center, { backgroundColor: c.bg }]}><Text style={{ color: c.textSub }}>No se encontró la colección.</Text></View>
 
   const totalFav = det.items.filter(i => i.favorito).length
+  const yaEn = new Set(det.items.map(i => i.propiedad_id))
+  const porAgregar = sugeridas.filter(s => !yaEn.has(s.id)).slice(0, 20)
 
   return (
     <View style={[st.page, { backgroundColor: c.bg }]}>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
         <Text style={[st.h1, { color: c.text }]}>{det.titulo || 'Colección'}</Text>
         {det.cliente_nombre ? <Text style={[st.cliente, { color: c.textSub }]}>Para {det.cliente_nombre}</Text> : null}
+
+        {auto && det.vistas === 0 && det.items.length > 0 ? (
+          <View style={st.aviso}>
+            <Text style={st.avisoTxt}>
+              {auto === 'otra'
+                ? '⚠️ No encontré nada en la zona que pidió: estas son de otras zonas, dentro de su presupuesto. Revísalas antes de mandarla.'
+                : '✨ La app eligió estas según su ficha. Quita o agrega las que quieras antes de mandarla.'}
+            </Text>
+          </View>
+        ) : null}
 
         <View style={[st.resumen, { borderColor: c.border, backgroundColor: c.card }]}>
           <View style={st.rItem}><Text style={st.rNum}>{det.items.length}</Text><Text style={[st.rLbl, { color: c.textSub }]}>propiedades</Text></View>
@@ -229,6 +274,13 @@ export default function ColeccionDetalle() {
             ))}
           </View>
         )}
+
+        <Text style={[st.lblMsg, { color: c.textSub }]}>Mensaje para tu cliente (se manda por WhatsApp y sale arriba de la colección)</Text>
+        <TextInput
+          style={[st.input, st.msg, { color: c.text, borderColor: c.border, backgroundColor: c.card }]}
+          value={mensaje ?? det.mensaje ?? ''} onChangeText={setMensaje} onBlur={guardarMensaje} multiline
+          placeholder="Ej: Hola, te dejo estas opciones que van con lo que buscas" placeholderTextColor={c.textMute}
+        />
 
         <View style={st.share}>
           <TouchableOpacity style={[st.shareBtn, st.shareWa]} onPress={() => compartir(true)}>
@@ -271,6 +323,32 @@ export default function ColeccionDetalle() {
             </TouchableOpacity>
           </View>
         ))}
+
+        {porAgregar.length > 0 && (
+          <View style={{ marginTop: 22 }}>
+            <Text style={[st.histTit, { color: c.text, marginBottom: 2 }]}>También le pueden quedar</Text>
+            <Text style={{ color: c.textMute, fontSize: 12.5, marginBottom: 6 }}>Según su ficha. Toca una para agregarla.</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} contentContainerStyle={{ gap: 10, paddingVertical: 4 }}>
+              {porAgregar.map(p => (
+                <TouchableOpacity key={p.id} activeOpacity={0.85}
+                  style={[st.sug, { backgroundColor: c.card, borderColor: c.border }]}
+                  onPress={() => agregar({ id: p.id, codigo: p.codigo ?? '', titulo: p.titulo ?? '', precio: p.precio, direccion: p.direccion ?? '', estado_mx: p.estado_mx ?? null, imagen: p.imagen_url })}>
+                  {p.imagen_url
+                    ? <Image source={{ uri: thumb(p.imagen_url, { width: 320, quality: 60 }) ?? p.imagen_url }} style={st.sugImg} contentFit="cover" />
+                    : <View style={[st.sugImg, { backgroundColor: c.border }]} />}
+                  <View style={{ padding: 9 }}>
+                    <Text style={{ color: c.text, fontWeight: '800', fontSize: 14 }}>{fmt(p.precio)}</Text>
+                    <Text style={{ color: c.textSub, fontSize: 12 }} numberOfLines={2}>{p.codigo} · {p.titulo}</Text>
+                    <Text style={{ color: p.nivel === 1 ? '#0f9d58' : c.textMute, fontSize: 11.5, marginTop: 3 }}>
+                      {p.nivel === 1 ? 'En su zona' : p.nivel === 2 ? 'En su zona, un poco arriba' : 'Otra zona'}{p.recamaras ? ` · ${p.recamaras} rec` : ''}
+                    </Text>
+                    <Text style={st.sugAdd}>+ Agregar</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
 
         <TouchableOpacity style={st.btnElim} onPress={eliminar}>
           <Text style={st.btnElimTxt}>Eliminar colección</Text>
@@ -345,6 +423,13 @@ const st = StyleSheet.create({
   histRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
   histNombre: { fontSize: 15, fontWeight: '700' },
   histTel: { fontSize: 12.5, marginTop: 1 },
+  aviso: { backgroundColor: '#e0f4f5', borderRadius: 12, padding: 12, marginTop: 12 },
+  avisoTxt: { color: '#14505a', fontSize: 13.5, lineHeight: 19, fontWeight: '600' },
+  lblMsg: { fontSize: 12.5, fontWeight: '700', marginTop: 16, marginBottom: 6 },
+  msg: { minHeight: 76, textAlignVertical: 'top' },
+  sug: { width: 180, borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  sugImg: { width: '100%', height: 100 },
+  sugAdd: { color: '#1a9aac', fontWeight: '800', fontSize: 13, marginTop: 6 },
   share: { flexDirection: 'row', gap: 10, marginTop: 14 },
   shareBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 11, paddingVertical: 12 },
   shareWa: { backgroundColor: '#25D366' },
