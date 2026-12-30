@@ -26,6 +26,8 @@ import SelectorFechaHora from '../../components/SelectorFechaHora'
 import { categoria, type Categoria } from '../../lib/notif-categorias'
 import { thumb } from '../../lib/img'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { linkWhatsApp, mensajeMatch, mensajeReactivar } from '../../lib/mensajes-cliente'
+import { registrarContacto } from '../../lib/gamification'
 import { abrirAvisosChatbot } from '../../components/AvisosChatbot'
 
 // Lo que hace falta para pintar la tarjeta con foto y precio.
@@ -47,7 +49,7 @@ const GRUPOS_FILTRO: { id: string; label: string; tipos: string[] }[] = [
   { id: 'leads',        label: '🔥 Leads',        tipos: ['alarma_lead', 'nuevo_cliente', 'lead_caliente', 'aviso_chatbot', 'solicitud_web'] },
   { id: 'citas',        label: '📅 Citas',        tipos: ['cita', 'alarma_retro', 'apartado'] },
   { id: 'seguimientos', label: '⏰ Seguimientos', tipos: ['recordatorio'] },
-  { id: 'clientes',     label: '👤 Mis clientes', tipos: ['coleccion_favorito', 'reel_visto', 'match_cliente'] },
+  { id: 'clientes',     label: '👤 Mis clientes', tipos: ['reactivar_cliente', 'coleccion_favorito', 'reel_visto', 'match_cliente'] },
   { id: 'propiedades',  label: '🏠 Propiedades',  tipos: ['nueva_propiedad', 'destacada', 'exclusiva', 'bajada_precio', 'propiedad_libre'] },
 ]
 const GRUPO_DE_TIPO = new Map(GRUPOS_FILTRO.flatMap(g => g.tipos.map(t => [t, g.id] as const)))
@@ -60,15 +62,6 @@ const precioCorto = (n: number | null | undefined): string => {
   return `$${n}`
 }
 
-function waNumero(tel: string | null | undefined): string | null {
-  if (!tel) return null
-  let p = tel.replace(/\D/g, '')
-  if (p.startsWith('5252')) p = p.slice(2)
-  if (p.startsWith('521') && p.length === 13) p = '52' + p.slice(3)
-  if (p.length === 10) p = '52' + p
-  return p.length >= 12 ? p : null
-}
-
 /** Etiqueta del botón principal según el tipo. '' = sin botón. */
 function textoAccion(n: Notificacion): string {
   if (n.tipo === 'alarma_lead' || n.tipo === 'nuevo_cliente' || n.tipo === 'lead_caliente' || n.tipo === 'aviso_chatbot') return 'Atender ahora'
@@ -78,6 +71,7 @@ function textoAccion(n: Notificacion): string {
   if (n.tipo === 'reel_visto') return 'Ver cliente'
   if (n.tipo === 'bajada_precio') return 'Ver propiedad'
   if (n.tipo === 'match_cliente') return n.propiedad_id ? 'Ver propiedad' : 'Ir a mis clientes'
+  if (n.tipo === 'reactivar_cliente') return 'Ver propiedad'
   if (n.tipo === 'propiedad_libre') return 'Publicar ahora'
   return ''
 }
@@ -255,7 +249,7 @@ function NotifItem({ item, prop, cliente, onPress, onDelete, onMoverFecha, onMov
   const col = COLOR_CAT[cat]
   const hint = hintTexto(item)
   const accion = textoAccion(item)
-  const puedeEnviar = item.tipo === 'match_cliente' && !!prop && !!cliente
+  const puedeEnviar = (item.tipo === 'match_cliente' || item.tipo === 'reactivar_cliente') && !!prop && !!cliente
 
   const { emoji: tituloEmoji, texto: tituloTexto } = extraerEmoji(item.titulo)
   const icono = tituloEmoji || iconoPorTipo(item.tipo)
@@ -518,7 +512,7 @@ export default function Notificaciones() {
 
   // El cliente de las alertas "le queda a tu cliente" (para mandársela).
   const idsCliente = useMemo(() => [...new Set(notificaciones
-    .filter(n => n.tipo === 'match_cliente' && n.cliente_id).map(n => n.cliente_id as string))].sort(), [notificaciones])
+    .filter(n => (n.tipo === 'match_cliente' || n.tipo === 'reactivar_cliente') && n.cliente_id).map(n => n.cliente_id as string))].sort(), [notificaciones])
   const { data: clientes = {} } = useQuery({
     queryKey: ['notif-clientes', idsCliente],
     enabled: idsCliente.length > 0,
@@ -531,15 +525,18 @@ export default function Notificaciones() {
 
   function enviarACliente(item: Notificacion, prop: PropInfo, cliente: ClienteInfo) {
     if (!item.leida) marcarLeida(item.id)
-    const link = `https://valeraapp.valerarealestate.com/ficha/${prop.codigo ?? ''}`
-    const nombre = (cliente.nombre ?? '').trim().split(/\s+/)[0]
-    const msg = `Hola${nombre ? ' ' + nombre : ''}, acaba de entrar esta propiedad que va con lo que buscas:\n` +
-      `${prop.titulo ?? ''}\n${precioCorto(prop.precio)}${prop.operacion === 'renta' ? ' al mes' : ''}\n\n${link}`
-    const num = waNumero(cliente.telefono)
-    abrirChatWhatsApp(num
-      ? `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`)
+    // Reactivación: otro saludo (hace tiempo que no se le escribe) y cuenta
+    // como contacto, que es lo que lo saca de "dormido".
+    const reactivar = item.tipo === 'reactivar_cliente'
+    const msg = (reactivar ? mensajeReactivar : mensajeMatch)(cliente.nombre, prop)
+    if (reactivar) {
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user?.id) registrarContacto(session.user.id, cliente.id, 'whatsapp').catch(() => {})
+      })
+    }
+    abrirChatWhatsApp(linkWhatsApp(cliente.telefono, msg))
   }
+
 
   // Secciones. Dentro de cada una: sin leer primero, luego por fecha.
   // Cuántos avisos hay de cada grupo (y sin leer), para pintar solo los

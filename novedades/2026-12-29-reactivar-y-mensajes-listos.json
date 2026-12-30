@@ -1,0 +1,9 @@
+{
+  "titulo": "Mensajes listos y avisos para reactivar clientes",
+  "resumen": "Menos tiempo escribiendo y ningún cliente dormido sin su oportunidad.",
+  "puntos": [
+    "En Mi día, el botón \"WhatsApp\" ya abre el chat con un mensaje escrito según el motivo, con el nombre y la zona del cliente. Revísalo y mándalo.",
+    "Cuando entra una propiedad que le queda a un cliente tuyo que lleva semanas sin contacto, te sale el aviso \"🔥 Oportunidad para reactivar a…\". Toca \"Escribirle\" y se abre tu WhatsApp con la propiedad y su liga.",
+    "En Clientes, si no le has puesto nivel de interés a alguien, la app te sugiere uno (\"🔥 Alto? · sugerido\") y te dice por qué. Tócalo para confirmarlo o cambiarlo; el que tú pongas siempre manda."
+  ]
+}

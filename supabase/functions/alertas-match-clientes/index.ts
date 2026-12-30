@@ -13,7 +13,10 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { calcularAlertas, textoAviso, type Alerta, type Cliente, type Perfil, type Prop } from './match.ts'
+import {
+  calcularAlertas, DIAS_DORMIDO, separarReactivaciones, textoAviso, textoReactivar,
+  type Alerta, type Cliente, type Perfil, type Prop,
+} from './match.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -30,6 +33,14 @@ async function todas<T>(q: (desde: number, hasta: number) => PromiseLike<{ data:
     out.push(...(data ?? []))
     if (!data || data.length < 1000) return out
   }
+}
+
+/** Medianoche de hoy en la Ciudad de México, como ISO (UTC). */
+function inicioDiaMX(): string {
+  const inicioDia = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }))
+  inicioDia.setHours(0, 0, 0, 0)
+  const offset = Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' })).getTime()
+  return new Date(inicioDia.getTime() + offset).toISOString()
 }
 
 serve(async (req) => {
@@ -91,7 +102,7 @@ serve(async (req) => {
 
     // ── Clientes, perfiles y descartadas ──────────────────────────────────
     const clientes = await todas<Cliente>((a, b) => db.from('clientes')
-      .select('id, nombre, responsable_id, tipo_operacion, presupuesto, zona_busqueda')
+      .select('id, nombre, responsable_id, tipo_operacion, presupuesto, zona_busqueda, estado, proximo_contacto, created_at')
       .is('eliminado_at', null).not('responsable_id', 'is', null)
       .not('estado', 'in', '(compro,compro_externo,descartado)')
       .not('presupuesto', 'is', null).not('zona_busqueda', 'is', null)
@@ -100,11 +111,53 @@ serve(async (req) => {
     const desc = await todas<{ cliente_id: string; propiedad_id: string }>((a, b) => db.from('sugerencias_descartadas')
       .select('cliente_id, propiedad_id').in('propiedad_id', props.map(p => p.id)).order('cliente_id').range(a, b))
 
-    const alertas = calcularAlertas(
+    const todasLasAlertas = calcularAlertas(
       props, clientes,
       new Map(perfiles.map(p => [p.id, p])),
       new Set(desc.map(d => `${d.cliente_id}:${d.propiedad_id}`)),
     )
+
+    // ── Reactivación: los clientes DORMIDOS van aparte ────────────────────
+    // Una propiedad que le queda a alguien que nadie ha contactado en 3
+    // semanas es el pretexto para volver a escribirle: le llega al asesor un
+    // aviso propio (popup en la app, con el mensaje listo). Máximo
+    // TOPE_REACTIVAR al día por asesor y uno por cliente cada ESPERA_DIAS
+    // días; lo que no cabe se queda en el aviso normal de abajo.
+    const TOPE_REACTIVAR = 3
+    const ESPERA_DIAS = 14
+    const candidatos = [...new Set(todasLasAlertas.flatMap(a => a.clientes.map(c => c.id)))]
+    const ultimoContacto = new Map<string, string>()
+    const enEspera = new Set<string>()
+    for (let i = 0; i < candidatos.length; i += 200) {
+      const trozo = candidatos.slice(i, i + 200)
+      // La más reciente de cada cliente (último año; más atrás cuenta igual
+      // que "nunca": la fecha de alta decide).
+      const ints = await todas<{ cliente_id: string; created_at: string }>((a, b) => db.from('interacciones')
+        .select('cliente_id, created_at').in('cliente_id', trozo)
+        .gte('created_at', new Date(Date.now() - 365 * 864e5).toISOString())
+        .order('cliente_id').order('created_at', { ascending: false }).range(a, b))
+      for (const r of ints) if (!ultimoContacto.has(r.cliente_id)) ultimoContacto.set(r.cliente_id, r.created_at)
+      const { data: ya } = await db.from('notificaciones').select('cliente_id')
+        .eq('tipo', 'reactivar_cliente').in('cliente_id', trozo)
+        .gte('created_at', new Date(Date.now() - ESPERA_DIAS * 864e5).toISOString())
+      for (const r of ya ?? []) if (r.cliente_id) enEspera.add(r.cliente_id)
+    }
+    const cupo = new Map<string, number>()
+    const asesores = [...new Set(todasLasAlertas.map(a => a.userId))]
+    for (const u of asesores) cupo.set(u, TOPE_REACTIVAR)
+    if (!dry && asesores.length) {
+      const { data: hoyR } = await db.from('notificaciones').select('user_id')
+        .eq('tipo', 'reactivar_cliente').gte('created_at', inicioDiaMX()).in('user_id', asesores)
+      for (const r of hoyR ?? []) cupo.set(r.user_id, (cupo.get(r.user_id) ?? TOPE_REACTIVAR) - 1)
+    }
+    const { reactivar, resto: alertas } = separarReactivaciones(todasLasAlertas, ultimoContacto, enEspera, cupo)
+    const filasReactivar = reactivar.map(r => {
+      const t = textoReactivar(r)
+      return { user_id: r.userId, propiedad_id: r.prop.id, cliente_id: r.cliente.id,
+               accion_url: `/(prospectador)/detalle-propiedad?id=${r.prop.id}`,
+               titulo: t.titulo, mensaje: t.mensaje,
+               tipo: 'reactivar_cliente', leida: false, push_enviado: false }
+    })
 
     // ── Un aviso por asesor (agrupa si le tocan varias propiedades) ───────
     const porAsesor = new Map<string, Alerta[]>()
@@ -116,12 +169,8 @@ serve(async (req) => {
     // coincidencias siguen en "Propiedades para este cliente" de cada ficha.
     const TOPE_DIA = 6
     if (!dry && porAsesor.size) {
-      const inicioDia = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }))
-      inicioDia.setHours(0, 0, 0, 0)
-      const offset = Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' })).getTime()
-      const desde = new Date(inicioDia.getTime() + offset).toISOString()
       const { data: hoy } = await db.from('notificaciones').select('user_id')
-        .eq('tipo', 'match_cliente').gte('created_at', desde).in('user_id', [...porAsesor.keys()])
+        .eq('tipo', 'match_cliente').gte('created_at', inicioDiaMX()).in('user_id', [...porAsesor.keys()])
       const cuenta = new Map<string, number>()
       for (const r of hoy ?? []) cuenta.set(r.user_id, (cuenta.get(r.user_id) ?? 0) + 1)
       for (const [u] of porAsesor) if ((cuenta.get(u) ?? 0) >= TOPE_DIA) porAsesor.delete(u)
@@ -152,17 +201,20 @@ serve(async (req) => {
 
     if (dry) {
       return new Response(JSON.stringify({
-        dry: true, propiedades: props.length, avisos: filas.length, cruces: alertas.length,
+        dry: true, propiedades: props.length, avisos: filas.length, cruces: todasLasAlertas.length,
+        reactivaciones: filasReactivar.length, dias_dormido: DIAS_DORMIDO,
         ejemplo: filas.slice(0, 5).map(f => ({ titulo: f.titulo })),
+        ejemplo_reactivar: filasReactivar.slice(0, 5).map(f => ({ titulo: f.titulo, mensaje: f.mensaje })),
       }), { headers: CORS })
     }
 
-    if (filas.length) {
-      const { error } = await db.from('notificaciones').insert(filas)
+    const todasLasFilas = [...filasReactivar, ...filas]
+    if (todasLasFilas.length) {
+      const { error } = await db.from('notificaciones').insert(todasLasFilas)
       if (error) throw new Error('notificaciones: ' + error.message)
     }
     const conteo = new Map<string, { asesores: number; clientes: number }>()
-    for (const a of alertas) {
+    for (const a of todasLasAlertas) {
       const c = conteo.get(a.prop.id) ?? { asesores: 0, clientes: 0 }
       c.asesores += 1; c.clientes += a.clientes.length
       conteo.set(a.prop.id, c)
@@ -172,7 +224,7 @@ serve(async (req) => {
     })))
     if (e2) throw new Error('alertas_match_props: ' + e2.message)
 
-    return new Response(JSON.stringify({ ok: true, propiedades: props.length, avisos: filas.length }), { headers: CORS })
+    return new Response(JSON.stringify({ ok: true, propiedades: props.length, avisos: filas.length, reactivaciones: filasReactivar.length }), { headers: CORS })
   } catch (err) {
     return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), { status: 500, headers: CORS })
   }

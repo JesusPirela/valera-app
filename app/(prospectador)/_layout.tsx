@@ -21,6 +21,7 @@ import VistaComoBanner from '../../components/VistaComoBanner'
 import AscensoRolModal from '../../components/AscensoRolModal'
 import PopupLeadsCampania from '../../components/PopupLeadsCampania'
 import PopupAtencionBot from '../../components/PopupAtencionBot'
+import PopupReactivar from '../../components/PopupReactivar'
 import AvisosChatbot from '../../components/AvisosChatbot'
 import RetroPendientesPopup from '../../components/RetroPendientesPopup'
 import AnunciosPopup from '../../components/AnunciosPopup'
@@ -352,6 +353,8 @@ export default function ProspectadorLayout() {
     {!esAliado && <AscensoRolModal rol={ascensoRol} onClose={() => setAscensoRol(null)} />}
     {!esAliado && <PopupLeadsCampania />}
     {!esAliado && <PopupAtencionBot />}
+    {/* Cliente dormido al que le cayó una propiedad: escribirle hoy. */}
+    {!esAliado && <PopupReactivar />}
     <RetroPendientesPopup enabled />
     {!esAliado && <AnunciosPopup />}
     {/* Novedades de la app: la primera vez que entra tras publicarse una. */}

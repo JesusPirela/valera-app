@@ -10,6 +10,7 @@ import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import { hoyMX, limitesDiaMX } from '../../lib/fecha-mx'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { linkWhatsApp, mensajeSeguimiento, waNumero } from '../../lib/mensajes-cliente'
 import { registrarContacto, registrarSeguimiento } from '../../lib/gamification'
 import AlarmaPendientes from '../../components/AlarmaPendientes'
 import ProximoContactoModal from '../../components/ProximoContactoModal'
@@ -42,6 +43,7 @@ type Item = {
   recordatorioId?: string
   nombre: string
   telefono: string | null
+  zona?: string | null
   motivo: string
   orden: number // dentro del mismo tipo (fecha)
 }
@@ -67,15 +69,6 @@ function hace(iso: string): string {
   return d === 1 ? 'hace 1 día' : `hace ${d} días`
 }
 const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
-
-function waNumero(tel: string | null | undefined): string | null {
-  if (!tel) return null
-  let p = tel.replace(/\D/g, '')
-  if (p.startsWith('5252')) p = p.slice(2)
-  if (p.startsWith('521') && p.length === 13) p = '52' + p.slice(3)
-  if (p.length === 10) p = '52' + p
-  return p.length >= 12 ? p : null
-}
 
 export default function MiDia() {
   const c = useColors()
@@ -136,32 +129,32 @@ export default function MiDia() {
       supabase.from('profiles').select('nombre, role').eq('id', user.id).maybeSingle(),
       // Leads que nadie ha tocado: ni WhatsApp, ni llamada, ni primer contacto.
       supabase.from('clientes')
-        .select('id, nombre, telefono, created_at, wa_count, call_count')
+        .select('id, nombre, telefono, zona_busqueda, created_at, wa_count, call_count')
         .eq('responsable_id', user.id).is('eliminado_at', null)
         .in('estado', ['por_perfilar', 'primer_contacto'])
         .is('primer_contacto_at', null)
         .gte('created_at', hace14)
         .order('created_at', { ascending: true }).limit(40),
       supabase.from('recordatorios')
-        .select('id, titulo, fecha_hora, cliente_id, clientes(nombre, telefono)')
+        .select('id, titulo, fecha_hora, cliente_id, clientes(nombre, telefono, zona_busqueda)')
         .eq('user_id', user.id).eq('completado', false)
         .gte('fecha_hora', inicio).lt('fecha_hora', fin)
         .order('fecha_hora', { ascending: true }),
       supabase.from('clientes')
-        .select('id, nombre, telefono, proximo_contacto')
+        .select('id, nombre, telefono, zona_busqueda, proximo_contacto')
         .eq('responsable_id', user.id).is('eliminado_at', null)
         .not('estado', 'in', ACTIVOS_EXCLUIDOS)
         .lt('proximo_contacto', inicio)
         .order('proximo_contacto', { ascending: true }).limit(40),
       supabase.from('clientes')
-        .select('id, nombre, telefono, proximo_contacto')
+        .select('id, nombre, telefono, zona_busqueda, proximo_contacto')
         .eq('responsable_id', user.id).is('eliminado_at', null)
         .not('estado', 'in', ACTIVOS_EXCLUIDOS)
         .gte('proximo_contacto', inicio).lt('proximo_contacto', fin)
         .order('proximo_contacto', { ascending: true }).limit(40),
       // Dormidos: sin movimiento en 7 días y SIN fecha de próximo contacto.
       supabase.from('clientes')
-        .select('id, nombre, telefono, updated_at')
+        .select('id, nombre, telefono, zona_busqueda, updated_at')
         .eq('responsable_id', user.id).is('eliminado_at', null)
         .not('estado', 'in', ACTIVOS_EXCLUIDOS)
         .is('proximo_contacto', null)
@@ -181,24 +174,24 @@ export default function MiDia() {
     }
     for (const l of (leadsRes.data ?? []) as any[]) {
       if ((l.wa_count ?? 0) > 0 || (l.call_count ?? 0) > 0) continue
-      meter({ key: 'l' + l.id, tipo: 'lead', clienteId: l.id, nombre: l.nombre, telefono: l.telefono,
+      meter({ key: 'l' + l.id, tipo: 'lead', clienteId: l.id, nombre: l.nombre, telefono: l.telefono, zona: l.zona_busqueda,
               motivo: `Entró ${hace(l.created_at)} y nadie lo ha contactado`, orden: +new Date(l.created_at) })
     }
     for (const r of (recsRes.data ?? []) as any[]) {
       meter({ key: 'r' + r.id, tipo: 'cita', clienteId: r.cliente_id, recordatorioId: r.id,
-              nombre: r.clientes?.nombre ?? r.titulo, telefono: r.clientes?.telefono ?? null,
+              nombre: r.clientes?.nombre ?? r.titulo, telefono: r.clientes?.telefono ?? null, zona: r.clientes?.zona_busqueda ?? null,
               motivo: `${hora(r.fecha_hora)} · ${r.titulo}`, orden: +new Date(r.fecha_hora) })
     }
     for (const v of (vencRes.data ?? []) as any[]) {
-      meter({ key: 'v' + v.id, tipo: 'vencido', clienteId: v.id, nombre: v.nombre, telefono: v.telefono,
+      meter({ key: 'v' + v.id, tipo: 'vencido', clienteId: v.id, nombre: v.nombre, telefono: v.telefono, zona: v.zona_busqueda,
               motivo: `Tocaba ${hace(v.proximo_contacto)}`, orden: +new Date(v.proximo_contacto) })
     }
     for (const h of (hoyRes.data ?? []) as any[]) {
-      meter({ key: 'h' + h.id, tipo: 'hoy', clienteId: h.id, nombre: h.nombre, telefono: h.telefono,
+      meter({ key: 'h' + h.id, tipo: 'hoy', clienteId: h.id, nombre: h.nombre, telefono: h.telefono, zona: h.zona_busqueda,
               motivo: `Programado a las ${hora(h.proximo_contacto)}`, orden: +new Date(h.proximo_contacto) })
     }
     for (const d of (dormRes.data ?? []) as any[]) {
-      meter({ key: 'd' + d.id, tipo: 'dormido', clienteId: d.id, nombre: d.nombre, telefono: d.telefono,
+      meter({ key: 'd' + d.id, tipo: 'dormido', clienteId: d.id, nombre: d.nombre, telefono: d.telefono, zona: d.zona_busqueda,
               motivo: `Sin movimiento ${hace(d.updated_at)} y sin fecha de seguimiento`, orden: +new Date(d.updated_at) })
     }
     lista.sort((a, b) => TIPO[a.tipo].prioridad - TIPO[b.tipo].prioridad || a.orden - b.orden)
@@ -237,8 +230,9 @@ export default function MiDia() {
   }
   function whatsapp(it: Item) {
     apuntarToque(it, 'whatsapp')
-    const num = waNumero(it.telefono)
-    if (num) abrirChatWhatsApp(`https://wa.me/${num}`)
+    // Abre con el mensaje ya redactado para su motivo; se puede cambiar antes de mandarlo.
+    if (!waNumero(it.telefono)) return
+    abrirChatWhatsApp(linkWhatsApp(it.telefono, mensajeSeguimiento(it.tipo, { nombre: it.nombre, zona: it.zona, yo: nombreUsuario })))
   }
   function llamar(it: Item) {
     apuntarToque(it, 'llamada')

@@ -31,6 +31,8 @@ import { Tooltip } from '../../components/Tooltip'
 export { ErrorBoundary } from '../../components/PantallaError'
 import { parseZonasGuardadas } from '../../lib/zonas-interes'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { interesSugerido, VERSION_CALIFICACION } from '../../lib/calificacion'
+import { hoyMX } from '../../lib/fecha-mx'
 import ProximoContactoModal from '../../components/ProximoContactoModal'
 import { useLeadsNuevos } from '../../lib/leads-nuevos'
 
@@ -51,6 +53,7 @@ type Cliente = {
   zona_busqueda: string | null
   presupuesto: string | null
   tipo_credito: string | null
+  fecha_mudanza?: string | null
   es_lead_campania?: boolean
   enviado_crm?: boolean
   responsable_id?: string | null
@@ -388,8 +391,10 @@ const SORT_LABELS: Record<SortBy, string> = {
 }
 
 type ColoresCard = ReturnType<typeof import('../../lib/ThemeContext').useColors>
-const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onChatbot, onEditar, soloLectura, enChatbot, onMoverPropietarios, onMoverLeads }: {
+const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onChatbot, onEditar, soloLectura, enChatbot, onMoverPropietarios, onMoverLeads, ultimoContacto }: {
   item: Cliente
+  /** Última llamada, WhatsApp o visita. null = ninguna; undefined = aún no se sabe. */
+  ultimoContacto?: string | null
   c: ColoresCard
   darkMode: boolean
   userRole: string | null
@@ -423,13 +428,19 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
   const recTinta = tinta(recVenc ? '#ef4444' : recHoy ? '#92400e' : TEAL, recFondo)
   // Nivel de interes: el fondo ya tenia variante oscura; la tinta se mide
   // contra ese fondo ("Alto" daba 4.29:1 y "Medio" 4.14:1 en modo claro).
-  const interesFondo = item.nivel_interes === 'alto' ? (darkMode ? '#2d1208' : '#fdeee6')
-    : item.nivel_interes === 'medio' ? (darkMode ? '#27200a' : '#fdf6e3')
+  // Sin nivel puesto por el asesor: la app sugiere uno (lib/calificacion.ts),
+  // solo si es alto o medio — "bajo" en cientos de tarjetas sería ruido.
+  // Manda siempre el del asesor; la sugerencia se confirma con un toque.
+  const sugerido = !item.nivel_interes ? interesSugerido(item, ultimoContacto) : null
+  const nivelSug = sugerido && sugerido.nivel !== 'bajo' ? sugerido.nivel : null
+  const nivel = item.nivel_interes ?? nivelSug
+  const interesFondo = nivel === 'alto' ? (darkMode ? '#2d1208' : '#fdeee6')
+    : nivel === 'medio' ? (darkMode ? '#27200a' : '#fdf6e3')
     : (darkMode ? '#0d1e18' : '#eaf4ef')
   const interes = {
     fondo: interesFondo,
-    tinta: tinta(item.nivel_interes === 'alto' ? (darkMode ? '#f4956a' : '#bf4e1a')
-      : item.nivel_interes === 'medio' ? (darkMode ? '#e8c84a' : '#9a7018')
+    tinta: tinta(nivel === 'alto' ? (darkMode ? '#f4956a' : '#bf4e1a')
+      : nivel === 'medio' ? (darkMode ? '#e8c84a' : '#9a7018')
       : (darkMode ? '#6dbf9a' : '#2d7a56'), interesFondo),
   }
   return (
@@ -468,6 +479,18 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
                 >
                   <Text style={[s.fuenteTagTxt, { color: interes.tinta }]}>
                     {NIVEL_INTERES_LABEL[item.nivel_interes]}
+                  </Text>
+                </TouchableOpacity>
+              ) : nivelSug ? (
+                <TouchableOpacity
+                  style={[s.fuenteTag, s.tagVacio, { borderColor: interes.tinta }]}
+                  disabled={soloLectura}
+                  onPress={() => onEditar(item, 'interes')}
+                  activeOpacity={0.7}
+                  accessibilityLabel={`Interés sugerido: ${nivelSug}, porque ${sugerido?.porque.join(', ')}. Toca para confirmarlo o cambiarlo.`}
+                >
+                  <Text style={[s.fuenteTagTxt, { color: interes.tinta }]}>
+                    {NIVEL_INTERES_LABEL[nivelSug]}? · sugerido
                   </Text>
                 </TouchableOpacity>
               ) : !soloLectura ? (
@@ -522,6 +545,12 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
             {!soloLectura && <Ionicons name="chevron-down" size={11} color={pill.tinta} />}
           </TouchableOpacity>
         </View>
+        {/* El porqué de la sugerencia, para que el asesor pueda confiar o corregirla. */}
+        {nivelSug && sugerido!.porque.length > 0 && (
+          <Text style={[s.metaTxt, { color: c.textSub, marginBottom: 6 }]} numberOfLines={2}>
+            💡 Por qué: {sugerido!.porque.join(' · ')}
+          </Text>
+        )}
         <View style={s.metaRow}>
           <TouchableOpacity
             style={s.metaItem}
@@ -999,7 +1028,7 @@ export default function CRM() {
       for (let desde = 0; ; desde += PAGE) {
         let q = supabase
           .from('clientes')
-          .select('id, nombre, telefono, email, empresa, fuente_lead, estado, tipo_operacion, proximo_contacto, created_at, updated_at, nivel_interes, notas, zona_busqueda, presupuesto, tipo_credito, es_lead_campania, enviado_crm, responsable_id, donado_por_nombre, recibido_de_nombre, apartado_pendiente_at, recordatorios(id, titulo, fecha_hora, completado)')
+          .select('id, nombre, telefono, email, empresa, fuente_lead, estado, tipo_operacion, proximo_contacto, created_at, updated_at, nivel_interes, notas, zona_busqueda, presupuesto, tipo_credito, fecha_mudanza, es_lead_campania, enviado_crm, responsable_id, donado_por_nombre, recibido_de_nombre, apartado_pendiente_at, recordatorios(id, titulo, fecha_hora, completado)')
           .is('eliminado_at', null)
           // Los tres CRM del gerente son conjuntos SEPARADOS: una ficha está
           // en uno o en otro, nunca en dos. Un propietario vive en su cartera
@@ -1053,6 +1082,47 @@ export default function CRM() {
   // dejando al usuario sin CRM. Se sanea aquí una vez y quedan protegidos
   // todos los derivados (KPIs, chips, filtros y la lista).
   const clientes = useMemo(() => clientesRaw.filter((c): c is Cliente => !!c), [clientesRaw])
+
+  // Último contacto real de cada cliente, para el nivel de interés sugerido. Si
+  // la consulta falla, la sugerencia sale igual, sin contar lo reciente.
+  const { data: contactos } = useQuery({
+    queryKey: ['ultimo-contacto', claveCrm, miUid],
+    enabled: !!miUid,
+    staleTime: 1000 * 60 * 5,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('ultimo_contacto_clientes', {
+        // null = todos los que le toca ver; el servidor lo limita por rol.
+        p_responsable: verUid ?? null,
+      })
+      if (error) throw error
+      const mapa = (data ?? {}) as Record<string, string>
+      // Viendo el CRM de otro sin permiso para sus contactos llega vacío: es
+      // "no se sabe", no "nadie lo ha contactado".
+      return verUid && !Object.keys(mapa).length ? null : mapa
+    },
+  })
+
+  // Una vez al día se guarda qué se sugirió de MIS clientes (el servidor solo
+  // escribe lo que cambió): es lo que permite medir si la regla acierta.
+  useEffect(() => {
+    if (!miUid || !contactos || verUid) return
+    const mios = clientes.filter(x => x.responsable_id === miUid)
+    if (!mios.length) return
+    const llave = `@valera_calif_v${VERSION_CALIFICACION}_${miUid}`
+    const hoy = hoyMX()
+    let vigente = true
+    ;(async () => {
+      if (await AsyncStorage.getItem(llave) === hoy || !vigente) return
+      const filas = mios.flatMap(x => {
+        const r = interesSugerido(x, contactos[x.id] ?? null)
+        return r ? [{ id: x.id, nivel: r.nivel, puntos: r.puntos, porque: r.porque }] : []
+      }).slice(0, 2000)
+      if (!filas.length) return
+      const { error } = await supabase.rpc('registrar_calificaciones', { p_version: VERSION_CALIFICACION, p_filas: filas })
+      if (!error) await AsyncStorage.setItem(llave, hoy)
+    })().catch(() => {})
+    return () => { vigente = false }
+  }, [miUid, contactos, clientes, verUid])
 
   // Jalar para actualizar
   const [refreshing, setRefreshing] = useState(false)
@@ -1803,9 +1873,10 @@ export default function CRM() {
       onMoverPropietarios={puedeMover ? setAPropietario : undefined}
       onMoverLeads={puedeMover ? moverALeads : undefined}
       onEditar={abrirEdicion}
+      ultimoContacto={contactos ? contactos[item.id] ?? null : undefined}
       enChatbot={telefonosChatbot.has((item.telefono ?? '').replace(/\D/g, '').slice(-10))}
     />
-  ), [c, darkMode, userRole, abrirModalChatbot, abrirEdicion, soloLectura, telefonosChatbot, puedeMover])
+  ), [c, darkMode, userRole, abrirModalChatbot, abrirEdicion, soloLectura, telefonosChatbot, puedeMover, contactos])
 
   // Header que se desplaza con el scroll en vista lista.
   // Se usa View en lugar de Fragment porque ListHeaderComponent necesita un único nodo raíz.

@@ -230,7 +230,7 @@ export const ARTICULOS: Articulo[] = [
     pasos: [
       'Desde Propiedades toca "☀️ Mi día" (o búscalo con la lupa de arriba).',
       'Es una sola lista ordenada por urgencia: primero los leads nuevos sin tocar, luego citas y recordatorios de hoy, seguimientos vencidos, seguimientos de hoy y al final clientes sin contacto desde hace tiempo (😴).',
-      'Ve de arriba hacia abajo. Cada fila tiene "Llamar" y "WhatsApp" para contactarlo sin salir de ahí.',
+      'Ve de arriba hacia abajo. Cada fila tiene "Llamar" y "WhatsApp" para contactarlo sin salir de ahí. "WhatsApp" abre el chat con un mensaje ya escrito según el motivo (lead nuevo, seguimiento o cliente sin contacto), con su nombre y su zona; revísalo o cámbialo antes de mandarlo.',
       'Cuando termines con alguien toca "Listo": se registra el seguimiento y te pide la fecha del próximo contacto. La fila sale de la lista.',
       'Arriba tienes dos pestañas: "Pendientes" (esta lista) y "📓 Bitácora": todo lo que hiciste en el día, por hora y dividido en Mañana, Tarde y Noche (publicaciones, WhatsApps, llamadas, seguimientos, clientes nuevos, cambios de etapa y citas). Se llena sola; lo que marcas "Listo" pasa ahí.',
       'En la Bitácora puedes escribir una nota de tu día y tocar "Anotar". En el encabezado está la semana: toca un día (los que tienen puntito tuvieron actividad) para ver lo que hiciste ese día, y debajo los números del día: contactos, seguimientos, clientes, publicaciones y citas.',
@@ -242,6 +242,37 @@ export const ARTICULOS: Articulo[] = [
       '"Listo" cuenta para tus misiones; contactarlo por fuera sin tocar "Listo" no.',
     ],
     claves: ['mi dia', 'pendientes', 'lista', 'que hago hoy', 'por donde empiezo', 'cola', 'listo', 'urgente', 'dormido', 'sin contacto', 'organizar', 'orden', 'bitacora', 'que hice hoy', 'que hice ayer', 'historial del dia', 'nota del dia', 'resumen del dia'],
+  },
+  {
+    id: 'reactivar-cliente',
+    titulo: 'Oportunidad para reactivar a un cliente',
+    para: PROSPECCION,
+    pantalla: 'Aviso que sale solo al abrir la app, y Avisos → Requiere acción',
+    pasos: [
+      'Cuando entra una propiedad que le queda (zona y presupuesto) a un cliente tuyo que lleva 3 semanas sin contacto o está en "No contesta", te sale el aviso "🔥 Oportunidad para reactivar a…" con la propiedad.',
+      'Toca "Escribirle a…": se abre tu WhatsApp con un mensaje ya escrito, con la propiedad y su liga. Revísalo y mándalo.',
+      'Si quieres verla primero, toca la propiedad. Si ahorita no puedes, usa "Más tarde" o "No molestar hoy"; el aviso también queda en Avisos, en "Requiere acción".',
+      'Escribirle desde el aviso cuenta como contacto, igual que el botón de WhatsApp de su ficha.',
+    ],
+    despues: 'Si te contesta, muévelo de etapa y ponle próximo contacto para que no se vuelva a enfriar. Te llegan máximo 3 de estos avisos al día, y del mismo cliente uno cada 2 semanas.',
+    errores: [
+      'Si nunca te salen, revisa que tus clientes tengan presupuesto y zona: sin eso no se puede saber qué propiedad les queda.',
+      'Si el cliente ya tiene un próximo contacto programado, no se considera dormido y no sale este aviso.',
+    ],
+    claves: ['reactivar', 'reactivacion', 'cliente dormido', 'dormido', 'no contesta', 'oportunidad', 'le queda', 'propiedad nueva', 'volver a escribir', 'cliente frio', 'retomar'],
+  },
+  {
+    id: 'interes-sugerido',
+    titulo: 'Nivel de interés sugerido en tus clientes',
+    para: PROSPECCION,
+    pantalla: 'Clientes (CRM) → tarjeta del cliente',
+    pasos: [
+      'Si a un cliente no le has puesto nivel de interés, la app te sugiere uno cuando parece "Alto" o "Medio": sale con borde punteado y la palabra "sugerido" (por ejemplo "🔥 Alto? · sugerido").',
+      'Debajo sale el porqué, por ejemplo "💡 Por qué: paga de contado · contacto esta semana". Lo calcula con su etapa, su forma de pago, si ya dijo cuándo se muda y hace cuánto fue tu último WhatsApp o llamada desde la app.',
+      'Tócalo para confirmarlo o elegir otro. El que tú pongas siempre manda: la sugerencia solo sale mientras no le hayas puesto uno.',
+    ],
+    despues: 'Úsalo para decidir a quién atender primero: los "Alto" son los que más cerca están de una cita o un cierre.',
+    claves: ['interes', 'nivel de interes', 'sugerido', 'alto', 'medio', 'bajo', 'caliente', 'frio', 'tibio', 'calificacion', 'prioridad'],
   },
   {
     id: 'avisos-chatbot',

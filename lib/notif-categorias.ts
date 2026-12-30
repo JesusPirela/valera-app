@@ -13,6 +13,8 @@ export type Categoria = 'accion' | 'oportunidad' | 'novedad'
 export const TIPOS_ACCION = [
   'alarma_lead', 'nuevo_cliente', 'lead_caliente', 'aviso_chatbot', 'cita', 'recordatorio',
   'alarma_retro', 'apartado', 'coleccion_favorito', 'reel_visto',
+  // Cliente dormido al que le cayó una propiedad: hay que escribirle.
+  'reactivar_cliente',
 ] as const
 
 export const TIPOS_OPORTUNIDAD = [
