@@ -15,6 +15,7 @@ import {
   Dimensions,
   ScrollView,
   TextInput,
+  Linking,
 } from 'react-native'
 import { useFocusEffect, router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,7 +24,7 @@ import { useColors, useTheme } from '../../lib/ThemeContext'
 import { Image } from 'expo-image'
 import ConfirmarCitaModal, { type CitaPorConfirmar } from '../../components/ConfirmarCitaModal'
 import SelectorFechaHora from '../../components/SelectorFechaHora'
-import { categoria, type Categoria } from '../../lib/notif-categorias'
+import { categoria, esComentario, type Categoria } from '../../lib/notif-categorias'
 import { thumb } from '../../lib/img'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import { linkWhatsApp, mensajeMatch, mensajeReactivar } from '../../lib/mensajes-cliente'
@@ -65,6 +66,7 @@ const precioCorto = (n: number | null | undefined): string => {
 /** Etiqueta del botón principal según el tipo. '' = sin botón. */
 function textoAccion(n: Notificacion): string {
   if (n.tipo === 'alarma_lead' || n.tipo === 'nuevo_cliente' || n.tipo === 'lead_caliente' || n.tipo === 'aviso_chatbot') return 'Atender ahora'
+  if (esComentario(n.tipo)) return n.accion_url ? 'Abrir comentario' : ''
   if (n.tipo === 'alarma_retro') return 'Dar la retro'
   if (n.tipo === 'apartado') return 'Revisar apartado'
   if (n.tipo === 'coleccion_favorito') return 'Ver qué le gustó'
@@ -741,6 +743,10 @@ export default function Notificaciones() {
     }
 
     // Ruta directa (ej. colección) tiene prioridad sobre cliente/propiedad.
+    if (esComentario(item.tipo)) {
+      if (item.accion_url) Linking.openURL(item.accion_url).catch(() => {})
+      return
+    }
     if (item.accion_url) { router.push(item.accion_url as any); return }
 
     // Admin + apartado que sigue pendiente: Sí / No aquí mismo. Si ya se

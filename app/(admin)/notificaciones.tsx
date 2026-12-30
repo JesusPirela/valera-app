@@ -10,6 +10,7 @@ import { getUsuarioActual } from '../../lib/sesion'
 import { useColors } from '../../lib/ThemeContext'
 import { usePullRefresh } from '../../hooks/usePullRefresh'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { esComentario } from '../../lib/notif-categorias'
 import { abrirAvisosChatbot } from '../../components/AvisosChatbot'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
@@ -50,6 +51,7 @@ function iconoPorTipo(tipo: string) {
   if (tipo === 'aviso_chatbot')         return '📲'
   if (tipo === 'apartado')              return '🏠'
   if (tipo === 'registro_constructora') return '🏗'
+  if (esComentario(tipo))               return '' // el título ya trae el suyo
   return '🔔'
 }
 
@@ -64,7 +66,7 @@ function ordenarPorPrioridad(items: Notificacion[]): Notificacion[] {
 }
 
 function esNavegable(n: Notificacion): boolean {
-  if (n.tipo === 'registro_constructora' && n.accion_url) return true
+  if ((n.tipo === 'registro_constructora' || esComentario(n.tipo)) && n.accion_url) return true
   if ((n.tipo === 'nuevo_cliente' || n.tipo === 'apartado') && n.cliente_id) return true
   if ((n.tipo === 'lead_caliente' || n.tipo === 'aviso_chatbot') && n.chatbot_lead_id) return true
   if (n.tipo === 'aviso_chatbot') return true // abre la ventana de avisos
@@ -121,7 +123,7 @@ function NotifItem({ item, onPress, onDelete, cardBg, textColor }: NotifItemProp
     })
   ).current
 
-  const esCliente   = item.tipo === 'nuevo_cliente' || item.tipo === 'lead_caliente'
+  const esCliente   = item.tipo === 'nuevo_cliente' || item.tipo === 'lead_caliente' || item.tipo === 'comentario_venta'
   const esDestacada = item.tipo === 'destacada'
   const navegable   = esNavegable(item)
   const hint        = hintTexto(item)
@@ -154,7 +156,7 @@ function NotifItem({ item, onPress, onDelete, cardBg, textColor }: NotifItemProp
         >
           <View style={styles.cardTop}>
             <View style={styles.cardTituloCont}>
-              <Text style={styles.icono}>{iconoPorTipo(item.tipo)}</Text>
+              {iconoPorTipo(item.tipo) !== '' && <Text style={styles.icono}>{iconoPorTipo(item.tipo)}</Text>}
               {!item.leida && (
                 <View style={[
                   styles.puntito,
@@ -190,7 +192,15 @@ function NotifItem({ item, onPress, onDelete, cardBg, textColor }: NotifItemProp
             {item.mensaje}
           </Text>
 
-          {hint !== '' && (
+          {esComentario(item.tipo) && item.accion_url ? (
+            <TouchableOpacity
+              style={[styles.btnAbrir, esCliente && styles.btnAbrirVenta]}
+              onPress={() => onPress(item)}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Text style={styles.btnAbrirTxt}>Abrir comentario</Text>
+            </TouchableOpacity>
+          ) : hint !== '' && (
             <Text style={[
               styles.tapHint,
               esCliente   && styles.tapHintCliente,
@@ -255,7 +265,9 @@ export default function AdminNotificaciones() {
   async function handlePress(item: Notificacion) {
     if (!item.leida) marcarLeida(item.id)
 
-    if (item.tipo === 'registro_constructora' && item.accion_url) {
+    if (esComentario(item.tipo)) {
+      if (item.accion_url) Linking.openURL(item.accion_url).catch(() => Alert.alert('No se pudo abrir', 'Búscalo directamente en Facebook o Instagram.'))
+    } else if (item.tipo === 'registro_constructora' && item.accion_url) {
       // Es un link de WhatsApp (el registro para la constructora), asi que
       // pasa por el selector: lo manda quien recibe el aviso, desde su cuenta.
       abrirChatWhatsApp(item.accion_url)
@@ -381,6 +393,9 @@ const styles = StyleSheet.create({
   cardMensaje: { fontSize: 14, color: '#888', lineHeight: 20 },
   cardMensajeNoLeido: { color: '#555' },
   tapHint: { fontSize: 11, color: '#7a9ee8', marginTop: 6 },
+  btnAbrir: { alignSelf: 'flex-start', marginTop: 10, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, backgroundColor: '#1a6470' },
+  btnAbrirVenta: { backgroundColor: '#2e7d32' },
+  btnAbrirTxt: { color: '#fff', fontSize: 13, fontWeight: '700' },
 
   // Nuevo cliente — verde
   cardCliente: { borderColor: '#2e7d32', borderWidth: 1.5, backgroundColor: '#f6fff6' },

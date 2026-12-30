@@ -15,11 +15,15 @@ export const TIPOS_ACCION = [
   'alarma_retro', 'apartado', 'coleccion_favorito', 'reel_visto',
   // Cliente dormido al que le cayó una propiedad: hay que escribirle.
   'reactivar_cliente',
+  // Solo admin: queja u otro comentario en Facebook o Instagram.
+  'comentario_red',
 ] as const
 
 export const TIPOS_OPORTUNIDAD = [
   // Su cliente está viendo la colección que le mandó.
   'coleccion_abierta',
+  // Solo admin: alguien comentó que quiere vender o rentar su casa.
+  'comentario_venta',
   'match_cliente', 'bajada_precio', 'exclusiva', 'destacada', 'propiedad_libre',
 ] as const
 
@@ -31,6 +35,9 @@ export function categoria(tipo: string | null | undefined): Categoria {
   if (tipo && OPORTUNIDAD.has(tipo)) return 'oportunidad'
   return 'novedad'
 }
+
+/** Comentario de Facebook o Instagram: accion_url es la liga, fuera de la app. */
+export const esComentario = (tipo: string | null | undefined) => tipo === 'comentario_red' || tipo === 'comentario_venta'
 
 /** Tipos que cuentan para el globo rojo del menú. */
 export const TIPOS_CON_GLOBO: string[] = [...TIPOS_ACCION, ...TIPOS_OPORTUNIDAD]

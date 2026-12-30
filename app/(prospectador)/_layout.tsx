@@ -29,7 +29,7 @@ import NovedadesPopup from '../../components/NovedadesPopup'
 import PopupTrasLlamada from '../../components/PopupTrasLlamada'
 import ValeraAIChatAdmin from '../../components/ValeraAIChatAdmin'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
-import { TIPOS_CON_GLOBO } from '../../lib/notif-categorias'
+import { TIPOS_CON_GLOBO, esComentario } from '../../lib/notif-categorias'
 import { useLeadsNuevos } from '../../lib/leads-nuevos'
 
 const LOGO = require('../../assets/logo-recortado.png')
@@ -240,7 +240,10 @@ export default function ProspectadorLayout() {
         return
       }
 
-      if (accionUrl) {
+      if (esComentario(tipo)) {
+        // La liga es de Facebook/Instagram: el botón para abrirla está en Avisos.
+        router.push('/(prospectador)/notificaciones')
+      } else if (accionUrl) {
         router.push(accionUrl as any)
       } else if (clienteId) {
         router.push(`/(prospectador)/detalle-cliente?id=${clienteId}`)
