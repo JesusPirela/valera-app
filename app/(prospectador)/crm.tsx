@@ -209,6 +209,17 @@ function proximoRec(recs: Cliente['recordatorios']) {
 
 // (diasVencido se retiro con el aviso de "en riesgo": era lo unico que lo usaba)
 
+// Etiqueta "Repetido": el mismo teléfono está en otro cliente (es la misma persona).
+function PillRepetido({ n, darkMode, onPress }: { n: number; darkMode: boolean; onPress?: () => void }) {
+  return (
+    <TouchableOpacity onPress={onPress} disabled={!onPress} activeOpacity={0.7} accessibilityRole="button"
+      accessibilityLabel={`Cliente repetido: hay ${n} con el mismo teléfono. Toca para revisarlos`}
+      style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: darkMode ? 'rgba(251,191,36,0.16)' : '#fef3c7', marginLeft: 4 }}>
+      <Text style={{ fontSize: 11, fontWeight: '700', color: darkMode ? '#fbbf24' : '#92400e' }} numberOfLines={1}>🔁 Repetido ×{n}</Text>
+    </TouchableOpacity>
+  )
+}
+
 // Normaliza un teléfono para comparar duplicados (quita no-dígitos y el prefijo MX).
 function normalizarTel(tel: string): string {
   const d = (tel ?? '').replace(/\D/g, '')
@@ -391,8 +402,11 @@ const SORT_LABELS: Record<SortBy, string> = {
 }
 
 type ColoresCard = ReturnType<typeof import('../../lib/ThemeContext').useColors>
-const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onChatbot, onEditar, soloLectura, enChatbot, onMoverPropietarios, onMoverLeads, ultimoContacto }: {
+const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onChatbot, onEditar, soloLectura, enChatbot, onMoverPropietarios, onMoverLeads, ultimoContacto, repetido, onVerRepetidos }: {
   item: Cliente
+  /** Cuántos clientes comparten su teléfono (≥ 2 = repetido). */
+  repetido?: number
+  onVerRepetidos?: () => void
   /** Última llamada, WhatsApp o visita. null = ninguna; undefined = aún no se sabe. */
   ultimoContacto?: string | null
   c: ColoresCard
@@ -468,6 +482,7 @@ const ClienteCard = memo(function ClienteCard({ item, c, darkMode, userRole, onC
               >
                 <Text style={[s.cardNombre, { color: c.text }]} numberOfLines={1}>{item.nombre}</Text>
               </TouchableOpacity>
+              {repetido ? <PillRepetido n={repetido} darkMode={darkMode} onPress={onVerRepetidos} /> : null}
             </View>
             <View style={s.cardSubRow}>
               {item.nivel_interes ? (
@@ -1275,6 +1290,13 @@ export default function CRM() {
     return grupos
   }, [clientesCrm])
 
+  // id → cuántos comparten su teléfono (para la etiqueta "Repetido" en cada fila).
+  const repetidos = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const g of gruposDuplicados) for (const cl of g) m.set(cl.id, g.length)
+    return m
+  }, [gruposDuplicados])
+
   // ── Filtros ───────────────────────────────────────────────────
   const filtrados = useMemo(() => {
     let result = clientesCrm
@@ -1875,8 +1897,10 @@ export default function CRM() {
       onEditar={abrirEdicion}
       ultimoContacto={contactos ? contactos[item.id] ?? null : undefined}
       enChatbot={telefonosChatbot.has((item.telefono ?? '').replace(/\D/g, '').slice(-10))}
+      repetido={repetidos.get(item.id)}
+      onVerRepetidos={() => setShowDuplicadosModal(true)}
     />
-  ), [c, darkMode, userRole, abrirModalChatbot, abrirEdicion, soloLectura, telefonosChatbot, puedeMover, contactos])
+  ), [c, darkMode, userRole, abrirModalChatbot, abrirEdicion, soloLectura, telefonosChatbot, puedeMover, contactos, repetidos])
 
   // Header que se desplaza con el scroll en vista lista.
   // Se usa View en lugar de Fragment porque ListHeaderComponent necesita un único nodo raíz.
@@ -2376,6 +2400,7 @@ export default function CRM() {
                           <TouchableOpacity style={{ flex: 1 }} onPress={() => abrirEdicion(item, 'nombre')} activeOpacity={0.6}>
                             <Text style={[s.excelTd, s.excelTdBold, s.cellTxtNoPad, { color: c.text }]} numberOfLines={1}>{item.nombre}</Text>
                           </TouchableOpacity>
+                          {repetidos.has(item.id) && <PillRepetido n={repetidos.get(item.id)!} darkMode={darkMode} onPress={() => setShowDuplicadosModal(true)} />}
                         </View>
                       )
                     }
