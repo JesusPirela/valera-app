@@ -41,6 +41,18 @@ type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?
 // sigue "esperando respuesta" y le tocan los recordatorios.
 const AUTOMATICO_RE = /^\s*(¡?\s*(hola|hello|hi)!?\s*)?(complet[eé] el formulario|i filled (out|in) (your|the) form)|gracias por (su|tu) mensaje|lo responderemos|(te|le) (responderemos|atenderemos) (lo antes|en breve|a la brevedad)|mensaje autom[aá]tico/i
 const esRespuestaReal = (m: { rol?: string; texto?: string }) => m.rol === 'cliente' && !AUTOMATICO_RE.test(String(m.texto ?? ''))
+// Saludo/plantilla del bot ("Te escribimos de Valera… porque dejaste tus datos"):
+// no es una respuesta a lo que el cliente escribió.
+const SALUDO_RE = /te escribimos de valera real estate porque dejaste tus datos/i
+// El último mensaje REAL del cliente que nadie contestó (ni el bot ni su asesor).
+// Recordatorios, mensajes para retomar y saludos no cuentan como respuesta.
+function sinContestar(ms: Msg[]): Msg | null {
+  let i = ms.length - 1
+  while (i >= 0 && !esRespuestaReal(ms[i])) i--
+  if (i < 0) return null
+  const contestado = ms.slice(i + 1).some(m => m.rol === 'asesor' || (m.rol === 'bot' && !m.seg && !m.reeng && !SALUDO_RE.test(String(m.texto ?? ''))))
+  return contestado ? null : ms[i]
+}
 const respondioDeVerdad = (ms: { rol?: string; texto?: string }[]) => ms.some(esRespuestaReal)
 type Perfil = {
   nombre?: string | null
@@ -841,6 +853,29 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
       }
       continue
     }
+    // 1b) SIN CONTESTAR: un mensaje real del cliente que nadie contestó, aunque
+    //     después hayan salido recordatorios o saludos, o la plática esté
+    //     pausada. Se avisa una vez a su asesor (y a ti) con lo que escribió.
+    {
+      const pend = sinContestar(ms)
+      const tP = Date.parse(pend?.at ?? '') || 0
+      if (pend && !(pend as any).avisado && ahora - tP > 10 * 60_000 && ahora - tP < 7 * 86400_000) {
+        const detalle = `Escribió "${String(pend.texto).slice(0, 100)}" y nadie le contestó.`
+        inf.problemas.push({ conv: cv.id, nombre: nom, tipo: 'en_el_aire', detalle, grave: true })
+        if (ejecutar) {
+          if (cv.asignado_a) await db.from('notificaciones').insert({
+            user_id: cv.asignado_a, tipo: 'aviso_chatbot', cliente_id: cv.cliente_id ?? null,
+            titulo: `💬 Sin contestar · ${nom}`, mensaje: `${detalle} Escríbele tú.`,
+            accion_url: `/(prospectador)/platica-bot?conv=${cv.id}`, leida: false, push_enviado: false,
+          })
+          const { data: fresca } = await db.from('bot_conversaciones').select('mensajes').eq('id', cv.id).maybeSingle()
+          const nuevos = ((fresca?.mensajes ?? []) as Msg[]).map(m => m.at === pend.at && m.rol === 'cliente' ? { ...m, avisado: true } : m)
+          await db.from('bot_conversaciones').update({ mensajes: nuevos }).eq('id', cv.id)
+        }
+      }
+    }
+    // Las pausadas también pasan por la revisión de calidad (antes se brincaban).
+    if (cv.bot_pausado && respondioDeVerdad(ms) && ms.some(m => m.rol === 'bot' && !m.rev && !m.seg)) paraRevisar.push(cv)
     // Pausado porque su asesor ya le escribió: ya lo atiende una persona, así que
     // su etapa pasa a "asignado" (y si no estaba en el CRM de Leads de su asesor, entra
     // sin avisos por WhatsApp: el asesor ya lo conoce).
@@ -938,6 +973,18 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
     }
   }
 
+  // Las que ya pasaron con su asesor o se descartaron también se revisan (un
+  // error del bot ahí lo tiene que saber el asesor para aclararlo).
+  {
+    const { data: otras } = await db.from('bot_conversaciones').select(SEL_CONV_CRM)
+      .eq('simulacion', false).in('estado', ['asignado', 'no_interesa', 'sin_respuesta'])
+      .gte('updated_at', new Date(ahora - 7 * 86400_000).toISOString()).limit(300)
+    const ya = new Set(paraRevisar.map((c: any) => c.id))
+    for (const cv of (otras ?? []) as any[]) {
+      const ms = (cv.mensajes ?? []) as Msg[]
+      if (!ya.has(cv.id) && respondioDeVerdad(ms) && ms.some(m => m.rol === 'bot' && !m.rev && !m.seg)) paraRevisar.push(cv)
+    }
+  }
   // 5) Revisión de calidad con IA (las más recientes primero, máx. 12 por vuelta).
   if (ejecutar && claudeDisponible()) {
     const lote = paraRevisar.sort((a, b) => String(b.mensajes?.at?.(-1)?.at ?? '').localeCompare(String(a.mensajes?.at?.(-1)?.at ?? ''))).slice(0, 12)
@@ -951,10 +998,21 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
         // no puede saber si el bot dijo bien precio, recámaras o zona).
         const cods = [...new Set(ms.slice(desde).flatMap(m => m.props ?? []))].slice(0, 15)
         const casas = (await datosDe(db, cods)).map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} recámaras` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''} · zona: ${p.zona ?? '¿?'}${p.extras ? `\n    Características: ${String(p.extras).slice(0, 300)}` : ''}`).join('\n')
+        const { data: edos } = cods.length ? await db.from('propiedades').select('codigo, estado_mx').in('codigo', cods) : { data: [] }
+        const fuera = ((edos ?? []) as { codigo: string; estado_mx: string | null }[]).filter(p => p.estado_mx && !esQro(p.estado_mx)).map(p => p.codigo)
         const r = await llamarClaude(modeloClaude(), SISTEMA_SUPERVISOR, `Perfil que lleva el bot: ${perfil}\n\nCASAS QUE SE LE MANDARON (datos reales del inventario):\n${casas || '(ninguna)'}\n\nPlática:\n${trozo}`, 700, 30_000)
         if (!r.ok || !r.texto) { inf.errores.push(`${cv.nombre}: revisión ${r.err ?? 'sin respuesta'}`); return }
         let probs: { tipo: string; detalle: string; grave: boolean }[] = []
         try { probs = (JSON.parse(r.texto.slice(r.texto.indexOf('{'), r.texto.lastIndexOf('}') + 1)).problemas ?? []).filter((p: any) => p?.tipo && p?.detalle) } catch { return }
+        if (fuera.length) probs.unshift({ tipo: 'invento', detalle: `Le mandó casas fuera de Querétaro (${fuera.join(', ')}).`, grave: true })
+        // Si ya la lleva un asesor, él se entera del error grave para aclararlo con el cliente.
+        const gravesConv = probs.filter(p => p.grave)
+        if (gravesConv.length && cv.asignado_a && (cv.bot_pausado || cv.estado === 'asignado')) await db.from('notificaciones').insert({
+          user_id: cv.asignado_a, tipo: 'aviso_chatbot', cliente_id: cv.cliente_id ?? null,
+          titulo: `⚠️ El bot se equivocó con ${cv.nombre ?? 'tu cliente'}`,
+          mensaje: `${gravesConv.map(p => p.detalle).join(' ')} Aclárale tú.`.slice(0, 500),
+          accion_url: `/(prospectador)/platica-bot?conv=${cv.id}`, leida: false, push_enviado: false,
+        })
         inf.revisionIA.revisadas++
         if (probs.length) inf.revisionIA.conProblemas++
         for (const p of probs) inf.problemas.push({ conv: cv.id, nombre: String(cv.nombre ?? 'Cliente'), tipo: String(p.tipo), detalle: String(p.detalle).slice(0, 200), grave: p.grave === true })
@@ -1728,6 +1786,9 @@ serve(async (req) => {
     // Primer mensaje: el que tendría que ser plantilla aprobada por Meta.
     // Fijo a propósito (en WhatsApp real no se puede improvisar).
     if (body.inicio) {
+      // Ya platicó con el bot: no se le manda otra vez el saludo encima de su
+      // plática (pasó: escribió "me interesa en Qro" y le llegó el saludo dos veces).
+      if (conv && respondioDeVerdad(previos)) return json({ ok: false, aviso: 'Ya platicó con el bot: no se le vuelve a mandar el saludo.' })
       // Lo que contestó en el formulario ya cuenta como perfil.
       let p0: Perfil = { operacion: 'venta' }  // todos compran
       if (respuestas.length) {
