@@ -139,14 +139,14 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
     `Extraes datos de un cliente inmobiliario (Querétaro, México) de su mensaje de WhatsApp. Devuelve SOLO JSON con las claves que el mensaje diga o confirme; omite las demás:
 {"nombre":string,"operacion":"venta"|"renta","zona":string,"zona_no":[string],"cerca_de":string,"email":string,"presupuesto":number,"pago":"contado"|"bancario"|"infonavit"|"fovissste"|"cofinavit"|"otro","recamaras":number,"tipo":"casa"|"departamento"|"terreno"|"local"|"oficina","cuando":string}
 "zona" = colonia o zona donde quiere vivir (Centro Sur, Juriquilla…). "cerca_de" = un LUGAR de referencia que menciona ("cerca del estadio", "por la UAQ", "cerca de mi trabajo en…") — eso NO es la zona, no lo pongas en "zona". "recamaras" = el mínimo que pide ("mínimo 2" = 2). "zona_no" = zonas o municipios que dice que NO quiere ("nada en El Marqués" → ["El Marqués"]). Si da un rango de presupuesto ("de 2 a 2.9"), usa el MÁXIMO. "comprar" = venta. Presupuesto en pesos como número ("4 millones" = 4000000, "15 mil al mes" = 15000, "4.5" hablando de casas = 4500000). Si contesta una pregunta del bot con un "sí"/"no", interprétalo según la pregunta.`,
-    `Pregunta anterior del bot: "${ultimoBot.slice(0, 400)}"\nMensaje del cliente: "${mensaje.slice(0, 600)}"`,
+    `Pregunta anterior del bot: "${ultimoBot.slice(0, 400)}"\nMensaje del cliente: "${sinLigas(mensaje).slice(0, 600)}"`,
     300, 6000, uso,
   )
   const d = r?.data ?? {}
   const out: Perfil = { ...perfil }
   // Los modelos chicos "rellenan" datos con un simple "sí". Un dato ya
   // conocido solo se cambia si el mensaje lo dice de verdad.
-  const m = mensaje.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const m = sinLigas(mensaje).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const nuevo = (k: keyof Perfil) => out[k] == null || out[k] === ''
   if (typeof d.nombre === 'string' && d.nombre.trim() && (nuevo('nombre') || /llamo|soy|nombre/.test(m))) out.nombre = d.nombre.trim()
   if ((d.operacion === 'venta' || d.operacion === 'renta') && (nuevo('operacion') || /compr|rent|vend|venta/.test(m))) out.operacion = d.operacion
@@ -377,8 +377,10 @@ function bonito(s: string): string {
 // Los teléfonos ("Phone number: +52…") NO son montos: pasó que se
 // tomó un teléfono como presupuesto de $524 mil millones. Tope: $150 M.
 const sinTelefonos = (s: string) => s.replace(/(phone( number)?|tel[eé]fono|whats(app)?|cel(ular)?)\s*:?\s*[+\d][\d\s().-]{6,}/gi, ' ').replace(/\+?\d[\d\s-]{9,}\d/g, ' ')
+// El número de una liga (…zibata-12345678.html) no es un presupuesto.
+const sinLigas = (s: string) => s.replace(/(https?:\/\/|www\.)\S+/gi, ' (liga) ')
 function montos(s: string): number[] {
-  const t = sinTelefonos(s).replace(/(\d),(\d{1,2})(?=\s*(m|mdp|millones?)\b)/gi, '$1.$2').replace(/(\d),(\d{3})/g, '$1$2')
+  const t = sinTelefonos(sinLigas(s)).replace(/(\d),(\d{1,2})(?=\s*(m|mdp|millones?)\b)/gi, '$1.$2').replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
   return [...t.matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(m|mdp|millones?|k|mil)?\b/gi)].map(m => {
     const n = Number(m[1]); const u = (m[2] ?? '').toLowerCase()
     return u.startsWith('m') ? n * 1_000_000 : (u === 'k' || u === 'mil') ? n * 1000 : n
@@ -390,7 +392,7 @@ function maxMonto(s: string): number | null {
   return maxMontoViejo(s)
 }
 function maxMontoViejo(s: string): number | null {
-  const nums = [...sinTelefonos(s).matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(m|mdp|millones?|k|mil)?\b/gi)].map(m => {
+  const nums = [...sinTelefonos(sinLigas(s)).matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(m|mdp|millones?|k|mil)?\b/gi)].map(m => {
     const n = Number(m[1]); const u = (m[2] ?? '').toLowerCase()
     return u.startsWith('m') ? n * 1_000_000 : (u === 'k' || u === 'mil') ? n * 1000 : n
   }).filter(n => n >= 1000 && n <= 150_000_000)
