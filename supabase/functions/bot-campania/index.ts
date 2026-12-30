@@ -22,7 +22,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
 import { claudeDisponible, modeloClaude, llamarClaude, agenteClaude, PRECIOS_CLAUDE, type Herramienta } from '../_shared/claude.ts'
-import { buscarAvanzado, verPropiedad, revisarRespuesta, ubicarLugar, pideMasBarato, precioDeReferencia, quitarDisculpa, quitarCodigos, type Filtros } from './inventario.ts'
+import { buscarAvanzado, soloCentroSur, esDeElMarquesSur, verPropiedad, revisarRespuesta, ubicarLugar, pideMasBarato, precioDeReferencia, quitarDisculpa, quitarCodigos, type Filtros } from './inventario.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
@@ -288,6 +288,7 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
   let deQro = filas.filter(f => {
     const e: any = porCodigo.get(f.codigo) ?? {}
     if (!esQro(e.estado_mx)) return false
+    if (soloCentroSur([perfil.zona]) && esDeElMarquesSur(e)) return false   // pidió Centro Sur: Capital Sur solo se sugiere
     // Sin tipo dicho: casas y departamentos, nunca terrenos/locales/oficinas.
     if (!perfil.tipo && /terreno|local|oficina|bodega/.test(String(e.tipo ?? ''))) return false
     // Nada muy por debajo de lo que puede pagar (un terreno de $432 mil a quien busca de $2 a $2.9 M).
@@ -790,6 +791,7 @@ const SISTEMA_SUPERVISOR = `Eres el supervisor de calidad de un bot de WhatsApp 
 - presupuesto: le preguntó su presupuesto (está prohibido).
 - tono: sonó a robot, informal (modismos), con muletillas o usó "usted".
 - debio_pasar: el cliente pidió una persona, está molesto o preguntó algo que solo un asesor puede resolver, y el bot no lo pasó con su asesor.
+Capital Sur (El Marqués) está bien para quien pidió "zona sur" en general; solo es error si pidió específicamente CENTRO SUR y se la mandó (sugerirla sin mandarla está bien).
 Compara lo que dijo el bot con "CASAS QUE SE LE MANDARON" (precio, recámaras y zona reales) y con el perfil. Si el bot dio un dato que coincide con esa lista, NO es invento.
 Sé exigente con lo que cuenta como error: solo lo que de verdad afecta al cliente. NO marques detalles de estilo (largo del mensaje, cómo saludó, una palabra), ni cosas que no puedes comprobar. "tono" solo si usó "usted" o modismos claros. Si dudas, no lo marques. Máximo 3 problemas, los más importantes. Si todo está bien, problemas vacío (es lo normal).
 Devuelve SOLO JSON: {"problemas":[{"tipo":"respuesta_mala|en_el_aire|invento|insistente|presupuesto|tono|debio_pasar","detalle":"qué pasó, en una frase","grave":true|false}]}
@@ -1890,6 +1892,13 @@ serve(async (req) => {
       })
       : await buscar(db, perfil, new Set([...enviadas, ...delAnuncio]))
     const nuevas = [...anuncioProps, ...encontradas].slice(0, 3)
+    // Pidió Centro Sur: Capital Sur no se le manda, pero si ahí hay opciones se le puede sugerir.
+    const enCapital = !esCaptacion && soloCentroSur([perfil.zona])
+      ? (await buscarAvanzado(db, { zonas: ['Capital Sur'], presupuesto_max: perfil.presupuesto ?? undefined, recamaras_min: perfil.recamaras ?? undefined, tipo: perfil.tipo ?? undefined, excluir_codigos: [...enviadas], limite: 3 })).length
+      : 0
+    const notaCapital = enCapital
+      ? `CAPITAL SUR: el cliente pidió CENTRO SUR. Capital Sur está en El Marqués (al sureste) y NO es Centro Sur: nunca le mandes casas de ahí por tu cuenta. Hay ${enCapital} opción${enCapital === 1 ? '' : 'es'} en Capital Sur dentro de lo que busca: si en Centro Sur hay pocas o no le convencen, puedes SUGERIRLE Capital Sur en una frase (sin fotos ni códigos, diciendo que está en El Marqués) y solo si dice que sí, búscalas con buscar_propiedades zonas ["Capital Sur"].\n\n`
+      : ''
     const yaEnviadas = [...enviadas].filter(c => !nuevas.some(n => n.codigo === c))
     const props = esCaptacion ? [] : [...nuevas, ...(await datosDe(db, yaEnviadas.slice(-8)))]
     // 3) Respuesta
@@ -1913,7 +1922,7 @@ serve(async (req) => {
     const zonaCorta = perfil.zona ? String(perfil.zona).replace(/^zona\s+zona\s+/i, 'zona ').replace(/\s*\(.*\)\s*$/, '').toLowerCase() : null
     const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate.${zonaCorta ? ` En ${zonaCorta} nos especializamos y tenemos muy buenas opciones.` : ''} ${esDelAnuncio ? `Te comparto la casa del anuncio${encontradas.length ? ' y otras que encajan con lo que buscas' : ''}` : `Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones`} 👇\n\nSi alguna te late, me dices y te la agendo para que la conozcas 🏡`
     const sysPrompt = esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null })
-    const userPrompt = `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.${masBarato ? `\n\nEL CLIENTE BUSCA PAGAR MENOS: compara contra $${masBarato.toLocaleString('es-MX')}. Si le mandas opciones, SOLO por debajo de ese precio, de la más barata a la más cara; no menciones ninguna de ese precio o más. Las nuevas del INVENTARIO y de tus búsquedas ya vienen por debajo. Si en su zona no hay más baratas, díselo.` : ''}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
+    const userPrompt = `${notaCapital}CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.${masBarato ? `\n\nEL CLIENTE BUSCA PAGAR MENOS: compara contra $${masBarato.toLocaleString('es-MX')}. Si le mandas opciones, SOLO por debajo de ese precio, de la más barata a la más cara; no menciones ninguna de ese precio o más. Las nuevas del INVENTARIO y de tus búsquedas ya vienen por debajo. Si en su zona no hay más baratas, díselo.` : ''}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
     const ordenGratis = elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
       : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/]
     // Lo que el bot "conoce" en esta vuelta (para el supervisor): el inventario
@@ -1960,7 +1969,8 @@ serve(async (req) => {
         if (Array.isArray(input.zonas) && input.zonas.length && perfil.zona) {
           const sinAc = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
           const dicho = sinAc(mensaje), ultima = sinAc(String(perfil.zona))
-          const ok = (input.zonas as string[]).filter(z => { const n = sinAc(z).replace(/^zona\s+/, ''); return dicho.includes(n) || ultima.includes(n) || n.includes(ultima) })
+          const sugirioCapital = sinAc([...historial].reverse().find(m => m.rol === 'bot')?.texto ?? '').includes('capital sur')   // aceptó la sugerencia ("sí")
+          const ok = (input.zonas as string[]).filter(z => { const n = sinAc(z).replace(/^zona\s+/, ''); return dicho.includes(n) || ultima.includes(n) || n.includes(ultima) || (sugirioCapital && n.includes('capital sur')) })
           input = { ...input, zonas: ok.length ? ok : [String(perfil.zona)] }
         }
         if (!input.tipo && perfil.tipo) input = { ...input, tipo: perfil.tipo }

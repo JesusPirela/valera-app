@@ -145,6 +145,17 @@ function base(db: any, f: Filtros) {
 }
 
 // deno-lint-ignore no-explicit-any
+// Pidió CENTRO SUR (no la zona sur completa): Capital Sur y Zen Life (El Marqués)
+// NUNCA se le mandan; el bot solo puede sugerírselas. Para "zona sur" en general sí entran.
+const EL_MARQUES_SUR = /capital sur|zen life/
+export function soloCentroSur(zonas: (string | null | undefined)[]): boolean {
+  const t = zonas.filter(Boolean).map(z => normal(String(z)))
+  return t.some(z => /centro sur/.test(z) && !/\bsur\b/.test(z.replace(/\b(centro|capital) sur\b/g, ' '))) && !t.some(z => EL_MARQUES_SUR.test(z))
+}
+export function esDeElMarquesSur(p: { titulo?: string | null; direccion?: string | null }): boolean {
+  return EL_MARQUES_SUR.test(normal(`${p.titulo ?? ''} ${p.direccion ?? ''}`))
+}
+
 export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   const limite = Math.min(Math.max(f.limite ?? 5, 1), 8)
   const excluir = new Set(f.excluir_codigos ?? [])
@@ -220,6 +231,7 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     const { data } = await base(db, f).limit(300)
     for (const p of data ?? []) if (!filas.some(x => x.codigo === p.codigo)) filas.push(p)
   }
+  if (soloCentroSur(f.zonas ?? [])) for (let i = filas.length - 1; i >= 0; i--) if (esDeElMarquesSur(filas[i])) filas.splice(i, 1)
   const zonasNo = (f.excluir_zonas ?? []).map(normal).filter(Boolean)
   const carac = (f.caracteristicas ?? []).map(c => ({ c, ss: sinonimos(c) }))
   const recMin = f.recamaras_min ?? 0

@@ -46,7 +46,7 @@ ZONAS DE QUERÉTARO (revisadas contra las coordenadas del inventario; no las mez
 - Zona Refugio (noreste, El Marqués): Zibatá, Zakia, El Refugio, Zarú, La Pradera. A quien pide norte se le pueden ofrecer, diciendo que están al noreste.
 - Oriente: El Campanario, Lomas del Marqués, Balcones Coloniales.
 - Sur: Milenio III, El Mirador (incluye Santaluz), Centro Sur, Cimatario, Loma Dorada.
-- El Marqués, al sureste: Capital Sur, Ciudad Maderas, Real Solare, Zen Life. Capital Sur está en El Marqués: NO es Centro Sur ni está "dentro" de la zona sur.
+- El Marqués, al sureste: Capital Sur, Ciudad Maderas, Real Solare, Zen Life. Capital Sur está en El Marqués: NO es Centro Sur. A quien busca "zona sur" en general sí se le puede ofrecer (aclarando que está en El Marqués); a quien pidió Centro Sur solo se le sugiere, no se le manda.
 - Corregidora (suroeste): El Pueblito, Los Olvera, Candiles, Vista Real, El Condado. NO es norte ni sur.
 - Altozano: solo si el cliente lo nombra.
 Cada propiedad del INVENTARIO trae su "Ubicación" (colonia, zona y dirección de su ficha): es la ÚNICA ubicación que puedes decir. Si el cliente pide una zona y la casa está en otra, díselo con claridad.
