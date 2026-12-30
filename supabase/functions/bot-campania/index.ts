@@ -722,9 +722,9 @@ async function mandarContactoAsesor(db: any, convId: string, asesorId: string | 
 // asesor es el asignado; si no hay, el automático o el que toca de la pool de
 // la campaña, y si no, el dueño de la campaña. El bot se calla, al asesor le
 // llega el popup + WhatsApp, y al cliente el contacto de su asesor.
-const SEL_CONV_CRM = 'id, nombre, telefono, perfil, cita, estado, cliente_id, lead_id, asignado_a, bot_pausado, simulacion, mensajes, created_at, campanias(nombre, bot_pool_id, bot_asesor_auto, asignado_a)'
+const SEL_CONV_CRM = 'id, nombre, telefono, perfil, cita, estado, cliente_id, lead_id, asignado_a, bot_pausado, pausado_por, simulacion, mensajes, created_at, campanias(nombre, bot_pool_id, bot_asesor_auto, asignado_a)'
 // deno-lint-ignore no-explicit-any
-async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string): Promise<{ r: 'ok' | 'ya' | 'error'; destino?: string; error?: string }> {
+async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string, silencioso = false): Promise<{ r: 'ok' | 'ya' | 'error'; destino?: string; error?: string }> {
   const destino: string | null = cv.asignado_a ?? cv.campanias?.bot_asesor_auto
     ?? (cv.campanias?.bot_pool_id ? await siguienteDePool(db, cv.campanias.bot_pool_id) : null) ?? cv.campanias?.asignado_a ?? null
   if (!destino) return { r: 'error', error: 'la campaña no tiene asesor' }
@@ -748,7 +748,7 @@ async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string):
     bot_pausado: true, pausado_por: destino, pausado_at: ahora, updated_at: ahora,
   }).eq('id', cv.id)
   if (cv.lead_id) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
-  if (cv.simulacion === false) {
+  if (cv.simulacion === false && !silencioso) {
     await avisarAsesorWA(db, destino, { nombre: cv.nombre, telefono: cv.telefono, perfil: pf, campanias: cv.campanias }, cv.cita?.texto ?? null)
     await mandarContactoAsesor(db, cv.id, destino, String(cv.telefono ?? ''), lineaDePlatica(cv.mensajes ?? []))
   }
@@ -789,7 +789,7 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
   const inf = {
     ejecutado: ejecutar, revisadas: 0,
     reintentos: [] as string[], atorados: [] as string[], recordatoriosAtrasados: [] as string[], sinPrimerMensaje: [] as string[],
-    alCrm: [] as string[], retomar: [] as string[], revisionIA: { revisadas: 0, conProblemas: 0 },
+    alCrm: [] as string[], tomadas: [] as string[], descartados: [] as string[], retomar: [] as string[], revisionIA: { revisadas: 0, conProblemas: 0 },
     problemas: [] as { conv: string; nombre: string; tipo: string; detalle: string; grave: boolean }[], errores: [] as string[],
   }
   const { data: convs } = await db.from('bot_conversaciones').select(SEL_CONV_CRM)
@@ -837,6 +837,24 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
         if (!(ult as any).avisado) {
           inf.problemas.push({ conv: cv.id, nombre: nom, tipo: 'en_el_aire', detalle: `Escribió "${String(ult.texto).slice(0, 80)}" y el bot no le pudo contestar.`, grave: true })
           if (ejecutar) await db.from('bot_conversaciones').update({ mensajes: [...ms.slice(0, -1), { ...ult, avisado: true }] }).eq('id', cv.id)
+        }
+      }
+      continue
+    }
+    // Pausado porque su asesor ya le escribió: ya lo atiende una persona, así que
+    // su etapa pasa a "asignado" (y si no estaba en el CRM de Leads de su asesor, entra
+    // sin avisos por WhatsApp: el asesor ya lo conoce).
+    if (!captacion && cv.bot_pausado && ['conversando', 'listo'].includes(cv.estado) && (cv.asignado_a || cv.pausado_por)) {
+      inf.tomadas.push(nom)
+      if (ejecutar) {
+        const quien = cv.asignado_a ?? cv.pausado_por
+        const { data: cl } = cv.cliente_id ? await db.from('clientes').select('enviado_crm, es_lead_campania, responsable_id').eq('id', cv.cliente_id).maybeSingle() : { data: null }
+        if (cl && (cl.enviado_crm || (cl.es_lead_campania && cl.responsable_id === quien))) {
+          const t = new Date().toISOString()
+          await db.from('bot_conversaciones').update({ estado: 'asignado', asignado_a: quien, asignado_at: t, updated_at: t }).eq('id', cv.id)
+        } else {
+          const r = await pasarConvAlCrm(db, { ...cv, asignado_a: quien }, 'lo atiende una persona', 'Ya le escribiste; sigue la plática con él.', true)
+          if (r.r === 'error') inf.errores.push(`${nom}: ${r.error}`)
         }
       }
       continue
@@ -948,6 +966,62 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
         await db.from('bot_conversaciones').update({ mensajes: nuevos }).eq('id', cv.id)
       }))
     }
+  }
+
+  // DESCARTADOS (no le interesa / no contestó): van al CRM de Leads de su asesor
+  // con un aviso de por qué se descartó, por si quiere intentarlo él. Una vez
+  // por cliente (se reconoce por el aviso "✖ Descartado").
+  const { data: desc } = await db.from('bot_conversaciones').select(SEL_CONV_CRM)
+    .eq('simulacion', false).in('estado', ['no_interesa', 'sin_respuesta'])
+    .gte('created_at', new Date(ahora - 30 * 86400_000).toISOString()).limit(100)
+  let motivosIA = 0
+  for (const cv of (desc ?? []) as any[]) {
+    const nom = String(cv.nombre ?? 'Cliente')
+    const destino: string | null = cv.asignado_a ?? cv.campanias?.bot_asesor_auto ?? cv.campanias?.asignado_a ?? null
+    if (!destino) continue
+    if (cv.cliente_id) {
+      const { count } = await db.from('notificaciones').select('id', { count: 'exact', head: true })
+        .eq('cliente_id', cv.cliente_id).like('titulo', '✖ Descartado%')
+      if ((count ?? 0) > 0) continue
+    }
+    const ms = (cv.mensajes ?? []) as Msg[]
+    const reales = ms.filter(esRespuestaReal)
+    let motivo = ''
+    if (cv.estado === 'sin_respuesta' || !reales.length) {
+      motivo = `No contestó ninguno de los ${ms.filter(m => m.rol === 'bot').length} mensajes del bot.`
+    } else if (motivosIA < 8) {
+      motivosIA++
+      const plat = ms.slice(-12).map(m => `${m.rol === 'cliente' ? 'Cliente' : 'Bot'}: ${String(m.texto ?? '').slice(0, 300)}`).join('\n')
+      const r = await llamarClaude(modeloClaude(),
+        'Lees la plática de WhatsApp entre un bot inmobiliario y un cliente que el bot descartó. Di en UNA frase corta (máx. 25 palabras), en español y en tercera persona, por qué se descartó según lo que dijo el cliente (por ejemplo: "Dijo que ya compró casa en otra zona"). Solo la frase, sin comillas.',
+        plat, 120, 15000)
+      motivo = r.ok ? String(r.texto ?? '').trim().replace(/^"|"$/g, '') : ''
+    } else continue   // el resto en la siguiente vuelta
+    if (!motivo) motivo = `Le dijo al bot: "${String(reales[reales.length - 1]?.texto ?? '').slice(0, 120)}"`
+    inf.descartados.push(`${nom}: ${motivo}`)
+    if (!ejecutar) continue
+    let cid: string | null = cv.cliente_id ?? null
+    if (!cid) {
+      const { data, error } = await db.rpc('bot_asignar', { p_conv: cv.id, p_asesor: destino })
+      if (error || !data) { inf.errores.push(`${nom}: ${error?.message ?? 'no se pudo crear su ficha'}`); continue }
+      cid = String(data)
+      await db.from('notificaciones').delete().eq('cliente_id', cid).eq('user_id', destino).like('titulo', '🤖%').gte('created_at', new Date(Date.now() - 120_000).toISOString())
+    }
+    const { data: cl } = await db.from('clientes').select('enviado_crm, es_lead_campania, responsable_id, notas').eq('id', cid).maybeSingle()
+    const upd: Record<string, unknown> = {
+      notas: [`✖ Descartado por el bot: ${motivo}`, String(cl?.notas ?? '').split('\n').filter(l => !l.startsWith('✖ Descartado por el bot:')).join('\n').trim()].filter(Boolean).join('\n'),
+    }
+    // Si ya lo pasó a su CRM normal, ahí se queda; si no, a su CRM de Leads.
+    if (!cl?.enviado_crm) Object.assign(upd, { responsable_id: destino, es_lead_campania: true, en_bandeja_leads: false })
+    await db.from('clientes').update(upd).eq('id', cid)
+    await db.from('notificaciones').insert({
+      user_id: destino, tipo: 'nuevo_cliente', cliente_id: cid,
+      titulo: `✖ Descartado por el bot · ${nom}`,
+      mensaje: `${motivo} Está en tu ${cl?.enviado_crm ? 'CRM' : 'CRM de Leads'} por si quieres intentarlo tú.`,
+      accion_url: cl?.enviado_crm ? `/(prospectador)/detalle-cliente?id=${cid}` : '/(prospectador)/leads-campania', leida: false, push_enviado: false,
+    })
+    await db.from('bot_conversaciones').update({ cliente_id: cid, asignado_a: destino }).eq('id', cv.id)
+    if (cv.lead_id) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
   }
 
   // Lo grave (y lo que necesita una persona) te llega en UNA notificación.
