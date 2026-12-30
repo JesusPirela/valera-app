@@ -6,7 +6,7 @@
 // hay 2, propone 2; solo sale de su zona cuando ahí no hay nada, y lo avisa.
 import { supabase } from './supabase'
 import { parsePresupuesto, parseZonas } from './match-propiedades'
-import { elegirParaColeccion, mensajeColeccion, recamarasEnNotas, type Sugerencia } from './coleccion-reglas'
+import { elegirParaColeccion, mensajeColeccion, recamarasEnNotas, type LoQueBusca, type Sugerencia } from './coleccion-reglas'
 // El mismo mapa de zonas del bot: entiende "zona_sur_(milenio,_mirador)".
 import { resolverZona } from '../supabase/functions/bot-campania/zonas'
 
@@ -40,6 +40,8 @@ export async function pedirSugerencias(p: {
 
 export type OpcionesCliente = {
   nombre: string; zona: string | null; recamaras: number | null
+  /** Para decirle al cliente por qué le queda cada una. */
+  busca: LoQueBusca
   opciones: Sugerencia[]
   /** Por qué no hay opciones, para decírselo al asesor. */
   falta: 'presupuesto' | null
@@ -51,8 +53,16 @@ export async function opcionesParaCliente(clienteId: string): Promise<OpcionesCl
     .select('nombre, presupuesto, zona_busqueda, tipo_operacion, notas').eq('id', clienteId).maybeSingle()
   if (error || !cl) throw new Error(error?.message ?? 'No se encontró al cliente.')
   const operacion = cl.tipo_operacion === 'renta' ? 'renta' : 'venta'
-  const base = { nombre: cl.nombre as string, zona: (cl.zona_busqueda ?? null) as string | null, recamaras: recamarasEnNotas(cl.notas) }
+  const recamaras = recamarasEnNotas(cl.notas)
   const rango = parsePresupuesto(cl.presupuesto, operacion)
+  // Con un solo número parsePresupuesto abre un margen (de 0.75 a 1.1): para
+  // decir "entra en tu presupuesto" cuenta el número que dijo.
+  const conMargen = !!rango && Math.abs(rango.max / rango.min - 1.1 / 0.75) < 0.001
+  const tope = rango ? Math.round(conMargen ? rango.max / 1.1 : rango.max) : null
+  const base = {
+    nombre: cl.nombre as string, zona: (cl.zona_busqueda ?? null) as string | null, recamaras,
+    busca: { operacion, tope, terminos: terminosDeZona(cl.zona_busqueda), recamaras } as LoQueBusca,
+  }
   if (!rango) return { ...base, opciones: [], falta: 'presupuesto' }
 
   const pedir = (min: number) => pedirSugerencias({ clienteId, min, max: rango.max, zonas: terminosDeZona(cl.zona_busqueda), operacion, limite: 60 })

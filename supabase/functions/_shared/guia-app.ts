@@ -162,6 +162,8 @@ export const ARTICULOS: Articulo[] = [
       'Ponle un título (ej. "Casas en Zibatá para Juan"), elige al cliente (opcional) y, si quieres, un mensaje para él.',
       'Toca "Crear y elegir propiedades →" y con "Agregar propiedades" busca por código, título o zona. Lo ideal son 4 o 5 que le encajen.',
       'Revisa el "Mensaje para tu cliente": es el que se manda por WhatsApp y sale arriba de la colección. Lo puedes cambiar cuando quieras.',
+      'Si la colección es de un cliente, debajo de cada propiedad sale "💡" con por qué le queda (su zona, su presupuesto o las recámaras que pide). Él lo ve en la colección: tócalo para cambiarlo, o bórralo y no sale. En las que no tienen toca "+ Decirle por qué le queda".',
+      'Tu cliente ve un mapa con el precio de cada propiedad y el botón "📍 Ver en el mapa". Las que no tienen ubicación en su ficha no salen en el mapa.',
       'Mándala con "Enviar por WhatsApp" o "Copiar link". "Con formulario" manda el link con un formulario para que el cliente deje sus datos.',
     ],
     despues: 'En la colección ves cuántas veces la abrieron ("👁 La abrió"), cuáles marcó como favoritas ("❤️ Favorita del cliente") y quién se registró en el formulario. Además te llega el aviso "👀 … abrió tu colección" cuando la abre, con las propiedades que vio.',
@@ -169,7 +171,7 @@ export const ARTICULOS: Articulo[] = [
       'Si el cliente no tiene presupuesto en su ficha, "✨ Colección en un toque" no puede elegir: ponlo o arma la colección tú.',
       'Si borras la colección, el link deja de funcionar para el cliente.',
     ],
-    claves: ['un toque', 'abrio mi coleccion', 'coleccion', 'colecciones', 'varias propiedades', 'varias casas', 'un solo link', 'link', 'mandar opciones', 'favoritas', 'favorito', 'corazon', 'seleccion', 'formulario'],
+    claves: ['un toque', 'abrio mi coleccion', 'coleccion', 'colecciones', 'varias propiedades', 'varias casas', 'un solo link', 'link', 'mandar opciones', 'favoritas', 'favorito', 'corazon', 'seleccion', 'formulario', 'mapa', 'por que le queda', 'ubicacion'],
   },
   {
     id: 'leads-campania',

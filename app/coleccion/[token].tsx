@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, ActivityIndicator,
   StyleSheet, Platform, Linking, useWindowDimensions, TextInput, Alert,
@@ -9,6 +9,8 @@ import { supabase } from '../../lib/supabase'
 import { thumb } from '../../lib/img'
 import { formatPrecioLang, tipoLabel } from '../../lib/ficha-i18n'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import MapaColeccion from '../../components/MapaColeccion'
+import { puntosCercanos } from '../../components/MapaColeccion.tipos'
 
 const TEAL = '#1a6470'
 const MORADO = '#5e35b1'
@@ -29,6 +31,10 @@ type Item = {
   estacionamientos: number | null
   imagen: string | null
   favorito: boolean
+  // Solo en las colecciones para un cliente (no en directas ni invitación).
+  lat?: number | null
+  lng?: number | null
+  motivo?: string | null
 }
 type Coleccion = {
   titulo: string | null
@@ -55,6 +61,19 @@ export default function ColeccionPublica() {
   const [fTelefono, setFTelefono] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [enviado, setEnviado] = useState(false)
+
+  const scrollRef = useRef<ScrollView>(null)
+  const mapaY = useRef(0)
+  const [enMapa, setEnMapa] = useState<string[]>([])
+  const puntos = useMemo(() => puntosCercanos((col?.items ?? [])
+    .filter(i => i.lat != null && i.lng != null)
+    .map(i => ({ id: i.propiedad_id, lat: Number(i.lat), lng: Number(i.lng), precio: i.precio, favorito: !!favs[i.propiedad_id] }))), [col, favs])
+  const elegidas = (col?.items ?? []).filter(i => enMapa.includes(i.propiedad_id))
+
+  function verEnMapa(it: Item) {
+    setEnMapa([it.propiedad_id])
+    scrollRef.current?.scrollTo({ y: Math.max(0, mapaY.current - 12), animated: true })
+  }
 
   useEffect(() => { if (token) cargar() }, [token])
 
@@ -137,7 +156,7 @@ export default function ColeccionPublica() {
   const numFav = (col.items ?? []).filter(i => favs[i.propiedad_id]).length
 
   return (
-    <ScrollView style={s.page} contentContainerStyle={{ alignItems: 'center', paddingBottom: 120 }}>
+    <ScrollView ref={scrollRef} style={s.page} contentContainerStyle={{ alignItems: 'center', paddingBottom: 120 }}>
       <View style={[s.wrap, { width: cardW }]}>
         <Text style={s.marca}>VALERA REAL ESTATE</Text>
         <Text style={s.titulo}>
@@ -155,6 +174,22 @@ export default function ColeccionPublica() {
           <Text style={s.hintTxt}>♥  Toca el corazón para marcar tus favoritas</Text>
           <Text style={s.hintTxt}>👆  Toca una tarjeta para ver todos los detalles</Text>
         </View>
+
+        {puntos.length > 0 ? (
+          <View style={s.mapa} onLayout={e => { mapaY.current = e.nativeEvent.layout.y }}>
+            <Text style={s.mapaTit}>📍 Dónde están</Text>
+            <MapaColeccion puntos={puntos} elegidos={enMapa} onElegir={setEnMapa} />
+            {elegidas.length ? elegidas.map(it => (
+              <TouchableOpacity key={it.propiedad_id} style={s.mapaFila} onPress={() => abrirFicha(it)} activeOpacity={0.8}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.mapaPrecio}>{formatPrecioLang(it.precio, 'es')}</Text>
+                  <Text style={s.dir} numberOfLines={1}>{it.titulo}</Text>
+                </View>
+                <Text style={s.mapaVer}>Ver →</Text>
+              </TouchableOpacity>
+            )) : <Text style={s.mapaNota}>Toca un precio para ver cuál es</Text>}
+          </View>
+        ) : null}
 
         {(col.items ?? []).map((it) => {
           const fav = !!favs[it.propiedad_id]
@@ -191,7 +226,15 @@ export default function ColeccionPublica() {
                   {it.estacionamientos != null ? <Text style={s.spec}>🚗 {it.estacionamientos}</Text> : null}
                   {it.m2 != null ? <Text style={s.spec}>📐 {it.m2} m²</Text> : null}
                 </View>
-                <Text style={s.verFicha}>Ver ficha completa →</Text>
+                {it.motivo ? <Text style={s.motivo}>💡 {it.motivo}</Text> : null}
+                <View style={s.pie}>
+                  <Text style={s.verFicha}>Ver ficha completa →</Text>
+                  {puntos.some(p => p.id === it.propiedad_id) ? (
+                    <TouchableOpacity onPress={(e) => { e.stopPropagation?.(); verEnMapa(it) }} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                      <Text style={s.verFicha}>📍 Ver en el mapa</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
               </View>
             </TouchableOpacity>
           )
@@ -279,6 +322,14 @@ const s = StyleSheet.create({
   specs: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 },
   spec: { fontSize: 13, color: '#4a5b60' },
   verFicha: { fontSize: 13, color: TEAL, fontWeight: '700', marginTop: 12 },
+  pie: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 },
+  motivo: { fontSize: 13.5, lineHeight: 19, color: '#14505a', backgroundColor: '#e9f4f5', borderRadius: 10, paddingHorizontal: 11, paddingVertical: 8, marginTop: 12, overflow: 'hidden' },
+  mapa: { marginTop: 16 },
+  mapaTit: { fontSize: 15, fontWeight: '800', color: '#0f2b30', marginBottom: 8 },
+  mapaNota: { fontSize: 12.5, color: '#6a797e', textAlign: 'center', marginTop: 8 },
+  mapaFila: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e6eaec', paddingHorizontal: 14, paddingVertical: 10, marginTop: 8 },
+  mapaPrecio: { fontSize: 15, fontWeight: '800', color: TEAL },
+  mapaVer: { color: TEAL, fontWeight: '800', fontSize: 13.5 },
   footer: { textAlign: 'center', color: '#9aa5ab', fontSize: 12, marginTop: 28 },
   cta: {
     position: 'absolute', bottom: 20, alignSelf: 'center', backgroundColor: '#25D366',

@@ -1,5 +1,6 @@
 // Reglas de la "Colección en un toque", sin conexión a la base (se pueden probar solas).
 import { primerNombre } from './mensajes-cliente'
+import { normal, ubicar } from '../supabase/functions/bot-campania/zonas'
 
 export type Sugerencia = {
   id: string; codigo: string | null; titulo: string | null; direccion: string | null
@@ -21,6 +22,44 @@ export function recamarasEnNotas(notas: string | null | undefined): number | nul
 export function mensajeColeccion(nombre: string | null): string {
   const n = primerNombre(nombre)
   return `Hola${n ? ' ' + n : ''}, te preparé estas opciones según lo que platicamos. Marca con ♥ las que te gusten y te las enseño.`
+}
+
+export type LoQueBusca = {
+  operacion: 'venta' | 'renta'
+  /** Lo más que dijo que puede pagar, sin margen. */
+  tope: number | null
+  /** Textos de su zona, como los busca la app en la dirección. */
+  terminos: string[]
+  recamaras: number | null
+}
+
+/**
+ * Por qué le queda esta propiedad, en una frase para el cliente. Solo dice lo
+ * que de verdad cumple; si no cumple nada claro, null (no se inventa).
+ */
+export function motivoPara(
+  p: { titulo: string | null; direccion: string | null; precio: number | null; operacion?: string | null; recamaras?: number | null },
+  b: LoQueBusca,
+): string | null {
+  const partes: string[] = []
+  const en = (texto: string | null) => {
+    const t = ' ' + normal(texto ?? '')
+    return b.terminos.some(z => t.includes(z.startsWith(' ') ? ' ' + normal(z) : normal(z)))
+  }
+  if (en(p.direccion)) {
+    const colonia = ubicar(p.direccion)?.replace(/\s*\(.*$/, '')
+    partes.push(colonia ? `está en ${colonia}, por donde buscas` : 'está por donde buscas')
+  } else if (en(p.titulo)) partes.push('está por donde buscas')
+  const mismaOperacion = !p.operacion || p.operacion === b.operacion
+  if (mismaOperacion && b.tope && p.precio && Number(p.precio) <= b.tope) partes.push('entra en tu presupuesto')
+  const rec = Number(p.recamaras ?? 0)
+  if (b.recamaras && rec >= b.recamaras) {
+    partes.push(rec > b.recamaras ? `tiene ${rec} recámaras, más de las que pides`
+      : rec === 1 ? 'tiene la recámara que pides' : `tiene las ${rec} recámaras que pides`)
+  }
+  if (!partes.length) return null
+  const frase = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(', ')}${partes.length === 2 && partes[0].includes(',') ? ',' : ''} y ${partes[partes.length - 1]}`
+  return frase.charAt(0).toUpperCase() + frase.slice(1) + '.'
 }
 
 const esQro = (s: Sugerencia) => !s.estado_mx || /quer[eé]taro/i.test(s.estado_mx)

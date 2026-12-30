@@ -17,6 +17,7 @@ import { infoEstadoPropiedad, ESTADO_PRINCIPAL } from '../../lib/estados-mexico'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import { avisar } from '../../lib/db'
 import { opcionesParaCliente, type Sugerencia } from '../../lib/coleccion-rapida'
+import { motivoPara, type LoQueBusca } from '../../lib/coleccion-reglas'
 
 const BASE_LINK = 'https://valeraapp.valerarealestate.com/coleccion/'
 
@@ -24,6 +25,9 @@ type Item = {
   propiedad_id: string; codigo: string; titulo: string; precio: number | null
   direccion: string; imagen: string | null; favorito: boolean
   visto_at: string | null; vistas: number
+  operacion?: string | null; recamaras?: number | null
+  /** Por qué le queda. null = sin calcular · '' = el asesor lo quitó. */
+  motivo?: string | null
 }
 type Detalle = {
   id: string; token: string; titulo: string | null; cliente_nombre: string | null
@@ -58,6 +62,8 @@ export default function ColeccionDetalle() {
 
   const [mensaje, setMensaje] = useState<string | null>(null)   // null = sin tocar
   const [sugeridas, setSugeridas] = useState<Sugerencia[]>([])
+  const [loQueBusca, setLoQueBusca] = useState<{ clienteId: string; b: LoQueBusca } | null>(null)
+  const [editando, setEditando] = useState<{ id: string; texto: string } | null>(null)
 
   const [addModal, setAddModal] = useState(false)
   const [busca, setBusca] = useState('')
@@ -88,7 +94,7 @@ export default function ColeccionDetalle() {
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
 
   // La pestaña se reutiliza entre colecciones: nada de la anterior se queda.
-  useEffect(() => { setDet(null); setMensaje(null); setSugeridas([]); setLoading(true) }, [id])
+  useEffect(() => { setDet(null); setMensaje(null); setSugeridas([]); setLoQueBusca(null); setEditando(null); setLoading(true) }, [id])
 
   // Otras que le quedan al cliente, para agregarlas sin buscar.
   const clienteId = det?.cliente_id ?? null
@@ -96,10 +102,40 @@ export default function ColeccionDetalle() {
     if (!clienteId) return
     let vivo = true
     opcionesParaCliente(clienteId)
-      .then(o => { if (vivo) setSugeridas(o.opciones.filter(s => s.tipo !== 'terreno' && s.tipo !== 'local')) })
+      .then(o => {
+        if (!vivo) return
+        setSugeridas(o.opciones.filter(s => s.tipo !== 'terreno' && s.tipo !== 'local'))
+        setLoQueBusca({ clienteId, b: o.busca })
+      })
       .catch(() => { /* sin red: queda el buscador */ })
     return () => { vivo = false }
   }, [clienteId, id])
+
+  const guardarMotivo = useCallback(async (propiedadId: string, motivo: string) => {
+    setDet(d => d && d.id === id ? { ...d, items: d.items.map(i => i.propiedad_id === propiedadId ? { ...i, motivo } : i) } : d)
+    const { error } = await supabase.from('coleccion_items').update({ motivo }).eq('coleccion_id', id).eq('propiedad_id', propiedadId)
+    return !error
+  }, [id])
+
+  // Las que todavía no tienen su porqué (recién agregadas) se calculan solas. Lo
+  // que el asesor cambió o quitó no se toca.
+  useEffect(() => {
+    if (!det || det.id !== id || !loQueBusca || loQueBusca.clienteId !== det.cliente_id) return
+    for (const i of det.items) {
+      if (i.motivo !== null) continue
+      const m = motivoPara(i, loQueBusca.b)
+      if (m) guardarMotivo(i.propiedad_id, m)
+    }
+  }, [det, loQueBusca, id, guardarMotivo])
+
+  async function terminarMotivo() {
+    if (!editando) return
+    const { id: pid, texto } = editando
+    setEditando(null)
+    const antes = det?.items.find(i => i.propiedad_id === pid)?.motivo ?? ''
+    if (texto.trim() === antes) return
+    if (!await guardarMotivo(pid, texto.trim())) avisar('No se pudo guardar. Intenta de nuevo.')
+  }
 
   async function guardarMensaje() {
     if (!det || mensaje === null || mensaje.trim() === (det.mensaje ?? '')) return
@@ -317,6 +353,20 @@ export default function ColeccionDetalle() {
                   : item.visto_at ? <Text style={[st.vistoTag]}>👁 La abrió</Text>
                   : <Text style={[st.noVisto, { color: c.textMute }]}>Sin abrir aún</Text>}
               </View>
+              {item.motivo === undefined ? null : editando?.id === item.propiedad_id ? (
+                <TextInput
+                  style={[st.input, st.motivoInput, { color: c.text, borderColor: c.border, backgroundColor: c.bg }]}
+                  value={editando.texto} onChangeText={t => setEditando({ id: item.propiedad_id, texto: t })}
+                  onBlur={terminarMotivo} onSubmitEditing={terminarMotivo} autoFocus maxLength={160}
+                  placeholder="Ej: Está a 5 minutos de tu trabajo" placeholderTextColor={c.textMute}
+                />
+              ) : (
+                <TouchableOpacity onPress={() => setEditando({ id: item.propiedad_id, texto: item.motivo ?? '' })} hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}>
+                  <Text style={[st.motivo, { color: item.motivo ? c.textSub : c.textMute }]}>
+                    {item.motivo ? `💡 ${item.motivo} ✏️` : '+ Decirle por qué le queda'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
             <TouchableOpacity onPress={() => quitar(item)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Ionicons name="trash-outline" size={18} color="#ef4444" />
@@ -446,6 +496,8 @@ const st = StyleSheet.create({
   favTag: { fontSize: 12, color: '#e11d48', fontWeight: '700' },
   vistoTag: { fontSize: 12, color: '#0369a1', fontWeight: '700' },
   noVisto: { fontSize: 12 },
+  motivo: { fontSize: 12.5, lineHeight: 17, marginTop: 6 },
+  motivoInput: { fontSize: 13, paddingVertical: 7, marginTop: 6 },
   btnElim: { alignItems: 'center', marginTop: 28, padding: 10 },
   btnElimTxt: { color: '#ef4444', fontWeight: '700', fontSize: 14 },
   ov: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
