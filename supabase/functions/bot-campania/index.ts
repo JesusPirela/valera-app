@@ -1808,6 +1808,20 @@ serve(async (req) => {
       // Ya platicó con el bot: no se le manda otra vez el saludo encima de su
       // plática (pasó: escribió "me interesa en Qro" y le llegó el saludo dos veces).
       if (conv && respondioDeVerdad(previos)) return json({ ok: false, aviso: 'Ya platicó con el bot: no se le vuelve a mandar el saludo.' })
+      // Su asesor ya le escribió o le llamó (en esta ficha o en otra con el mismo
+      // teléfono, últimos 14 días): el bot no se mete; se pausa y lo sigue la persona.
+      if (conv && body.real) {
+        const t10 = tel10(String(conv.telefono ?? ''))
+        const { data: fichas } = t10 ? await db.from('clientes').select('id, responsable_id').ilike('telefono', `%${t10}`) : { data: [] }
+        const ids = ((fichas ?? []) as { id: string }[]).map(f => f.id)
+        const { data: previo } = ids.length ? await db.from('interacciones').select('cliente_id').in('cliente_id', ids)
+          .in('tipo', ['mensaje', 'llamada', 'visita']).gte('created_at', new Date(Date.now() - 14 * 86400_000).toISOString()).limit(1) : { data: [] }
+        if (previo?.length) {
+          const quien = ((fichas ?? []) as { id: string; responsable_id: string | null }[]).find(f => f.id === previo[0].cliente_id)?.responsable_id ?? conv.asignado_a ?? null
+          await db.from('bot_conversaciones').update({ bot_pausado: true, pausado_por: quien, pausado_at: new Date().toISOString() }).eq('id', conv.id)
+          return json({ ok: false, aviso: 'Su asesor ya lo contactó: el bot no le escribe.' })
+        }
+      }
       // Lo que contestó en el formulario ya cuenta como perfil.
       let p0: Perfil = { operacion: 'venta' }  // todos compran
       if (respuestas.length) {
