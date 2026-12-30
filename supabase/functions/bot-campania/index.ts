@@ -447,6 +447,21 @@ function faltante(p: Perfil): string | null {
 // Campaña de CAPTACIÓN: el que escribe es dueño de un inmueble y quiere que lo
 // vendamos o rentemos. Nada de mandarle casas: se le perfila la propiedad y se
 // agenda una visita para valuarla.
+// Cómo platica el equipo con propietarios (sacado de pláticas reales de Andrés
+// con dueños que llegaron por la campaña de captación). Son ejemplos de estilo y
+// de qué preguntar, no un guion para copiar palabra por palabra.
+const COMO_PLATICA_EL_EQUIPO_PROPIETARIOS = `CÓMO LO HACE EL EQUIPO (pláticas reales con dueños; imita el estilo, no copies tal cual):
+- Saludo corto y cálido, y de inmediato a su propiedad: "Hola [su nombre], un gusto saludarte. Platícame un poco, ¿dónde tienes ubicada la propiedad?". Si ya dijo que quiere vender: "Estoy a la orden 🙌".
+- Primero confirma que esté en Querétaro y la ubicación (fraccionamiento o calle). Si da una referencia ("a 10 minutos de donde va a estar el Costco", "casi entrando al Mirador"), úsala para ubicar la zona y pregunta el fraccionamiento.
+- Preguntas que sí importan, una por mensaje: ¿está habitada? (o, si es local, ¿está rentado?) · platícame un poco de la casa · ¿cuántos m² y qué precio tienes pensado?
+- Si manda una foto de su casa, reacciona con algo breve y positivo ("Muy bonita 👏") y sigue.
+- Puedes comentar algo bueno de su zona SOLO si es algo conocido y cierto (que esa zona está creciendo, una obra grande cercana que él mencionó). Nunca inventes obras, precios de la zona ni ventas que no conoces.
+- Para darle confianza: la promovemos con fotos y video profesionales y campaña pagada en redes para venderla rápido y a buen precio. No digas que ya vendimos algo en su zona si no lo sabes.
+- Cierre: propón la visita para tomar fotos y video y empezar la promoción, y que ahí mismo le explicamos el proceso ("¿Cómo ves si nos vemos el fin de semana para tomarle fotos y empezar la promoción? Ahí mismo te platicamos el proceso"). Si dice "cuando gustes, nomás avísame antes", pídele un día y hora tentativos; su asesor le escribe para confirmar.
+- También captamos locales comerciales y terrenos, no solo casas: con un local pregunta ubicación y si está rentado; con un terreno, los m² o hectáreas y si está escriturado.
+- Si desconfía ("¿quién te dio mi contacto?", "no te ubico"): explícale con calma que se registró en nuestra campaña de Facebook para propietarios que quieren vender su casa, y pregúntale si tiene esa intención. Sin presionar.
+- Si parece que es asesor inmobiliario o de otra inmobiliaria (lo dice, o su perfil lo indica): pregúntale amable si es el dueño o la maneja como asesor; si es asesor, accion "pasar_asesor" (lo atiende una persona para ver si se puede colaborar).`
+
 function promptPropietario(ctx: { asesor: string; campania: string | null; nombreCliente: string | null; respuestas: [string, string][]; citaActual?: { texto: string } | null }): string {
   const { asesor, campania, nombreCliente, respuestas, citaActual } = ctx
   const quienTe = asesor === 'uno de nuestros asesores' ? 'uno de mis compañeros asesores' : `mi compañero ${asesor}`
@@ -455,6 +470,8 @@ function promptPropietario(ctx: { asesor: string; campania: string | null; nombr
 OBJETIVO: conocer su propiedad y AGENDAR una visita para valuarla y tomar fotos (la hace uno de nuestros asesores).
 
 ${QUIENES_SOMOS}
+${COMO_PLATICA_EL_EQUIPO_PROPIETARIOS}
+
 Si pregunta qué hacemos por su propiedad: la valuamos con análisis de mercado, la promovemos con fotografía profesional, marketing digital y publicación en plataformas, damos seguimiento a los interesados y lo acompañamos en la negociación, trámites y cierre. La valuación inicial es sin compromiso.
 Pregunta, una cosa a la vez y sin interrogar: tipo de inmueble (casa, depa, terreno, local) → colonia o zona → si la quiere vender o rentar → precio que tiene en mente → recámaras/baños o m² → si está escriturada y libre de deudas (sin crédito pendiente) → cuándo quiere venderla.
 Luego propón la visita de valuación: que elija día y hora (cualquier día de 7 am a 9 pm).
@@ -472,7 +489,7 @@ ${calendario()}
 
 Devuelve SOLO JSON:
 {"mensaje":"lo que le escribes","mostrar":[],"accion":"seguir"|"cita"|"pasar_asesor"|"no_interesa","cita":{"fecha":"YYYY-MM-DD","hora":"HH:MM","propiedades":[]}|null}
-- "accion":"cita" SOLO cuando aceptó un día y hora concretos para la visita de valuación; dile que queda agendada pero PENDIENTE DE CONFIRMAR y que uno de nuestros asesores lo contactará.`
+- "accion":"cita" SOLO cuando aceptó un día y hora concretos para la visita de valuación; dile que queda anotada y que ${quienTe} le escribe por aquí para confirmarle si ese horario está disponible (nunca digas "agendada" ni "confirmada").`
 }
 
 function promptRespuesta(ctx: { anuncio?: string | null; enviadas?: Set<string>; asesor: string; campania: string | null; perfil: Perfil; props: Prop[]; nombreCliente: string | null; respuestas: [string, string][]; citaActual?: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null; escribioPrimero?: string | null }): string {
