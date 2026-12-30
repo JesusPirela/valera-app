@@ -22,7 +22,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
 import { claudeDisponible, modeloClaude, llamarClaude, agenteClaude, PRECIOS_CLAUDE, type Herramienta } from '../_shared/claude.ts'
-import { buscarAvanzado, verPropiedad, revisarRespuesta, ubicarLugar, type Filtros } from './inventario.ts'
+import { buscarAvanzado, verPropiedad, revisarRespuesta, ubicarLugar, pideMasBarato, precioDeReferencia, quitarDisculpa, type Filtros } from './inventario.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
@@ -1307,9 +1307,9 @@ serve(async (req) => {
             const e1 = await enviarWA(String(cv.telefono), { texto, linea })
             const fotos: { sid: string; codigo: string }[] = []
             for (const pr of opciones) {
-              if (!pr.foto) continue
+              // Sin foto que WhatsApp acepte (webp): van sus datos y su liga de todos modos.
               const pie = `🏡 ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} recámaras` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.zona ? `\n📍 ${pr.zona}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}\nRef. ${pr.codigo}`
-              const e2 = await enviarWA(String(cv.telefono), { texto: pie, media: pr.foto, linea })
+              const e2 = await enviarWA(String(cv.telefono), { texto: pie, media: pr.foto ?? undefined, linea })
               if (e2.ok && e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
             }
             reg.enviado = e1.ok; if (!e1.ok) reg.error = e1.error
@@ -1723,12 +1723,25 @@ serve(async (req) => {
     const esCaptacion = /captaci/i.test(String(conv?.campanias?.nombre ?? campania ?? ''))
     // La casa del anuncio va primero (si sigue disponible y no se la han mandado).
     const delAnuncio = esCaptacion ? [] : propiedadesAnuncio(conv?.campanias?.nombre ?? campania).filter(c => !enviadas.has(c))
-    const anuncioProps = delAnuncio.length ? await propsDelAnuncio(db, delAnuncio) : []
+    // "Está cara, ¿algo más barato?": solo casas por debajo de la que le pareció
+    // cara (antes se conservaba su tope y se preferían las más cercanas a él).
+    let masBarato: number | null = null
+    if (!esCaptacion && !form && enviadas.size && pideMasBarato(mensaje)) {
+      const precios = new Map((await datosDe(db, [...enviadas])).map(p => [p.codigo, p.precio]))
+      const dicho = mensaje.match(/VR-?\s?(\d{2,5})/i)
+      const citada = ref ?? (dicho ? `VR-${dicho[1].padStart(3, '0')}` : null)
+      const ultima = [...historial].reverse().find(m => m.props?.length)?.props ?? []
+      masBarato = precioDeReferencia({
+        citado: citada ? precios.get(citada) : null, montos: montos(mensaje), enviadas: [...precios.values()],
+        ultimaTanda: ultima.map(c => precios.get(c) ?? 0).filter(Boolean),
+      })
+    }
+    const anuncioProps = (delAnuncio.length ? await propsDelAnuncio(db, delAnuncio) : []).filter(p => !masBarato || p.precio < masBarato)
     // Si dio un lugar ("cerca del Estadio Corregidora"), la búsqueda avanzada:
     // mide distancia en el mapa y lee la descripción de cada ficha.
-    const encontradas: Prop[] = esCaptacion ? [] : perfil.cerca_de
+    const encontradas: Prop[] = esCaptacion ? [] : perfil.cerca_de || (masBarato && perfil.zona)
       ? await buscarAvanzado(db, {
-        zonas: perfil.zona ? [String(perfil.zona)] : [], cerca_de: String(perfil.cerca_de),
+        zonas: perfil.zona ? [String(perfil.zona)] : [], cerca_de: perfil.cerca_de ? String(perfil.cerca_de) : undefined, mas_barato_que: masBarato ?? undefined,
         presupuesto_max: perfil.presupuesto ?? undefined, presupuesto_min: perfil.presupuesto_min ?? undefined,
         recamaras_min: perfil.recamaras ?? undefined, tipo: perfil.tipo ?? undefined,
         excluir_codigos: [...enviadas, ...delAnuncio], limite: 4,
@@ -1758,7 +1771,7 @@ serve(async (req) => {
     const zonaCorta = perfil.zona ? String(perfil.zona).replace(/^zona\s+zona\s+/i, 'zona ').replace(/\s*\(.*\)\s*$/, '').toLowerCase() : null
     const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate.${zonaCorta ? ` En ${zonaCorta} nos especializamos y tenemos muy buenas opciones.` : ''} ${esDelAnuncio ? `Te comparto la casa del anuncio${encontradas.length ? ' y otras que encajan con lo que buscas' : ''}` : `Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones`} 👇\n\nSi alguna te late, me dices y te la agendo para que la conozcas 🏡`
     const sysPrompt = esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null })
-    const userPrompt = `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
+    const userPrompt = `CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.${masBarato ? `\n\nEL CLIENTE BUSCA PAGAR MENOS: compara contra $${masBarato.toLocaleString('es-MX')}. Si le mandas opciones, SOLO por debajo de ese precio, de la más barata a la más cara; no menciones ninguna de ese precio o más. Las nuevas del INVENTARIO y de tus búsquedas ya vienen por debajo. Si en su zona no hay más baratas, díselo.` : ''}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
     const ordenGratis = elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
       : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/]
     // Lo que el bot "conoce" en esta vuelta (para el supervisor): el inventario
@@ -1813,6 +1826,7 @@ serve(async (req) => {
         if (!input.recamaras_min && perfil.recamaras) input = { ...input, recamaras_min: perfil.recamaras }
         if (!input.presupuesto_max && perfil.presupuesto) input = { ...input, presupuesto_max: perfil.presupuesto, presupuesto_min: perfil.presupuesto_min ?? undefined }
         if (perfil.zona_no?.length) input = { ...input, excluir_zonas: [...new Set([...((input.excluir_zonas as string[]) ?? []), ...perfil.zona_no])] }
+        if (masBarato) input = { ...input, mas_barato_que: masBarato }
         const res = await buscarAvanzado(db, { ...(input as Filtros), excluir_codigos: [...enviadas] })
         for (const p of res) {
           if (!props.some(x => x.codigo === p.codigo)) props.push(p as unknown as Prop)
@@ -1849,8 +1863,12 @@ serve(async (req) => {
       if (prob) {
         console.warn('[bot-campania] supervisor:', prob)
         revision = { problema: prob, original: String(r.data.mensaje).slice(0, 400) }
-        const r2 = await generar(`\n\nCORRIGE TU RESPUESTA (no la repitas igual): ${prob}`)
-        if (r2?.data?.mensaje && !revisarRespuesta(String(r2.data.mensaje), conocidas, presup)) r = r2
+        const r2 = await generar(`\n\nCORRIGE TU RESPUESTA (no la repitas igual): ${prob}\nEl cliente NO vio ese borrador: no te disculpes ni menciones un error, un dato anterior o una corrección. Escribe el mensaje como si fuera el primero.`)
+        if (r2?.data?.mensaje && !revisarRespuesta(String(r2.data.mensaje), conocidas, presup)) {
+          // Si el cliente es quien reclama un dato equivocado, la disculpa sí va.
+          const reclama = /dijiste|dijeron|equivoc|error|otro precio|diferente/i.test(mensaje)
+          r = reclama ? r2 : { ...r2, data: { ...r2.data, mensaje: quitarDisculpa(String(r2.data.mensaje)) } }
+        }
         else {
           const quien = asesor === 'uno de nuestros asesores' ? 'uno de mis compañeros asesores' : `mi compañero ${asesor}`
           r = { data: { mensaje: `Ese dato te lo confirma ${quien} para no darte información equivocada 😊 ¿Te parece si te contacta?`, mostrar: [], accion: 'pasar_asesor' }, modelo: `${r?.modelo ?? ''}+supervisor` }
@@ -1991,11 +2009,11 @@ serve(async (req) => {
         const env = await enviarWA(telefono, { texto, linea: lineaR })
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
         for (const pr of mostrar) {
-          if (!pr.foto) continue
+          // Sin foto que WhatsApp acepte (webp): van sus datos y su liga de todos modos.
           // El código va al final y chiquito: al cliente le importa la casa y el
           // precio; la referencia sirve si reenvía la foto o le pregunta al asesor.
           const pie = `🏡 ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.ubicacion ? `\n📍 ${pr.ubicacion}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}\nRef. ${pr.codigo}`
-          const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto, linea: lineaR })
+          const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto ?? undefined, linea: lineaR })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
         }

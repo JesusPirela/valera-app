@@ -27,6 +27,7 @@ export type Filtros = {
   parecida_a?: string; radio_km?: number
   cerca_de?: string   // un lugar: "Estadio Corregidora", "HEB El Mirador", "UAQ"…
   limite?: number; excluir_codigos?: string[]
+  mas_barato_que?: number   // "algo más barato": solo por debajo de este precio y de menor a mayor
 }
 
 // Cómo puede venir escrita cada característica en la descripción de la ficha.
@@ -132,6 +133,11 @@ function base(db: any, f: Filtros) {
     .eq('estado', 'disponible').eq('es_inventario', false).eq('operacion', 'venta').ilike('estado_mx', 'quer%')
   // Sin tipo dicho: CASAS (los anuncios son de casas). Departamentos solo si los pide.
   q = q.eq('tipo', f.tipo || 'casa')
+  // "Más barato": el tope es estricto (sin el 5 % extra) y el piso baja con él.
+  if (f.mas_barato_que) {
+    const tope = Math.min(f.mas_barato_que - 1, f.presupuesto_max ?? Infinity)
+    return q.lte('precio', tope).gte('precio', Math.round(tope * 0.45))
+  }
   if (f.presupuesto_max) q = q.lte('precio', Math.round(f.presupuesto_max * 1.05))
   if (f.presupuesto_min) q = q.gte('precio', Math.round(f.presupuesto_min * 0.8))
   else if (f.presupuesto_max) q = q.gte('precio', Math.round(f.presupuesto_max * 0.45))
@@ -239,7 +245,8 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     }
     // Precio: mejor cerca del tope (lo que puede pagar), no lo más barato.
     // Dentro del presupuesto primero; hasta 5 % arriba solo de respaldo.
-    if (f.presupuesto_max) { const r = Number(p.precio) / f.presupuesto_max; pts += r > 1 ? -1 : r >= 0.75 ? 1.5 : r >= 0.6 ? 0.5 : -0.5 }
+    // Si pidió algo más barato, estar cerca del tope no suma.
+    if (f.presupuesto_max && !f.mas_barato_que) { const r = Number(p.precio) / f.presupuesto_max; pts += r > 1 ? -1 : r >= 0.75 ? 1.5 : r >= 0.6 ? 0.5 : -0.5 }
     if (p.tipo === 'casa' && f.tipo !== 'departamento') pts += 1
     if (p.destacada) pts += 0.5
     let dist: number | null = null
@@ -265,7 +272,7 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     && !(f.cerca_de && centro && !x.lugarEnDesc && (x.dist == null || x.dist > (f.radio_km ?? 4) * 2))
     && !(f.cerca_de && x.lugarEnDesc && x.dist != null && x.dist > (f.radio_km ?? 4) * 4))
   // Con presupuesto: lo más cercano al tope primero. Sin presupuesto: de menor a mayor precio.
-  puntuadas.sort((a, b) => b.pts - a.pts || (f.presupuesto_max ? Number(b.p.precio) - Number(a.p.precio) : Number(a.p.precio) - Number(b.p.precio)))
+  puntuadas.sort((a, b) => b.pts - a.pts || (f.presupuesto_max && !f.mas_barato_que ? Number(b.p.precio) - Number(a.p.precio) : Number(a.p.precio) - Number(b.p.precio)))
   // Si pidió varias zonas ("El Mirador y Corregidora"), se alternan: la mejor
   // de cada una, luego la segunda de cada una…
   let elegidas = puntuadas.slice(0, limite)
@@ -276,6 +283,7 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     for (let k = 0; mezcla.length < limite && colas.some(c => c.length > k); k++) for (const c of colas) if (c[k] && mezcla.length < limite) mezcla.push(c[k])
     elegidas = [...mezcla, ...resto].slice(0, limite)
   }
+  if (f.mas_barato_que) elegidas = [...elegidas].sort((a, b) => Number(a.p.precio) - Number(b.p.precio))
   // Foto para WhatsApp: la primera JPG/PNG de la ficha.
   const ids = elegidas.map(x => x.p.id)
   const fotos: Record<string, string> = {}
@@ -304,6 +312,41 @@ export async function verPropiedad(db: any, codigo: string) {
     ubicacion: ubicar(p.direccion, p.titulo) ?? p.zona, colonia_y_municipio: String(p.direccion ?? '').split(',').map((x: string) => x.trim()).filter((x: string) => x && !/^\d/.test(x)).slice(0, 3).join(', '),
     descripcion: String(p.descripcion ?? p.caracteristicas_texto ?? p.descripcion_corta ?? '').replace(/\s+/g, ' ').slice(0, 1500),
   }
+}
+
+// ── "Algo más barato" ──────────────────────────────────────────────────────
+// ¿El cliente dice que está caro o pide algo más económico?
+export function pideMasBarato(mensaje: string): boolean {
+  const m = normal(mensaje)
+  if (/\bno (me )?(esta|estan|es|son|parece|parecen|se me hace|se me hacen) (tan |muy |nada )?car[ao]s?\b/.test(m)) return false
+  // "¿cuál es la más barata?" pregunta por las que ya vio, no pide otras.
+  if (/\b(cual|cuales)\b.{0,25}\b(la|las) mas (barat|economic|accesible)/.test(m)) return false
+  return /\b(mas|menos) (barat|economic|accesible|car[ao])/.test(m) && !/\bmas car[ao]/.test(m)
+    || /\balgo (barat|economic|accesible)/.test(m)
+    || /\b(menor|menos) precio\b|\bprecio mas bajo\b/.test(m)
+    || /\b(esta|estan|es|son|muy|poco|algo|hace|hacen|parece|parecen|veo|demasiado) car[ao]s?\b/.test(m)
+    || /\b(sale|salen|fuera|pasa|pasan) de(l)? (mi )?presupuesto\b/.test(m)
+}
+// Precio del que hay que bajar: el de la casa que citó o nombró; si no, el de
+// la más barata de la última tanda. null = dio su propio presupuesto (manda ese).
+export function precioDeReferencia(o: { citado?: number | null; montos: number[]; enviadas: number[]; ultimaTanda: number[] }): number | null {
+  if (o.citado) return o.citado
+  if (o.montos.length) return o.enviadas.find(p => o.montos.some(n => Math.abs(n - p) / p <= 0.02)) ?? null
+  return o.ultimaTanda.length ? Math.min(...o.ultimaTanda) : null
+}
+
+// La corrección interna no se le cuenta al cliente: él nunca vio el borrador
+// ("Perdón por el dato de precio que te di antes…" sin haberle dado ninguno).
+export function quitarDisculpa(texto: string): string {
+  const pide = /\b(perd[oó]n|perdona|disculpa|disculpe|una disculpa|me equivoqu[eé]|corrijo|correcci[oó]n)/i
+  const limpio = texto.split(/(?<=[.!?…])[ \t]+|(?=\n)/).map(fr => {
+    if (!pide.test(fr)) return fr
+    // Si la frase también trae datos de casas, solo se quita la parte de la disculpa.
+    const i = fr.search(/[;:,]/)
+    const resto = i >= 0 ? fr.slice(i + 1).trim() : ''
+    return /\d/.test(resto) ? resto.charAt(0).toUpperCase() + resto.slice(1) : ''
+  }).filter(Boolean).join(' ').replace(/ *\n */g, '\n').trim()
+  return limpio.length >= 20 ? limpio : texto
 }
 
 // ── Supervisor ─────────────────────────────────────────────────────────────
