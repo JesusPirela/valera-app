@@ -230,6 +230,22 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
   const terminos = terminosZona(perfil.zona)
   if (!terminos.length) return []
   const filas: { codigo: string; titulo: string; precio: string; foto_path: string | null }[] = []
+  // Las DIRECTAS van primero (siempre que cumplan zona, presupuesto y lo
+  // demás). Se piden aparte porque la búsqueda normal solo trae las 3 más caras
+  // por colonia y una directa más barata se quedaba fuera.
+  const directas = new Set<string>()
+  {
+    const { data, error } = await db.rpc('propiedades_campana_directas', {
+      p_zonas: terminos, p_operacion: perfil.operacion, p_tipo: perfil.tipo ?? 'casa',
+      p_presupuesto: perfil.presupuesto ? Math.round(perfil.presupuesto * 1.05) : null,
+    })
+    if (error) console.warn('[bot-campania] directas', error.message)
+    for (const f of (data ?? []) as typeof filas) {
+      if (excluir.has(f.codigo)) continue
+      directas.add(f.codigo)
+      filas.push(f)
+    }
+  }
   for (const z of terminos) {
     // Las ya enviadas no cuentan: se piden las siguientes (más baratas) hasta
     // juntar opciones nuevas, máx. 4 vueltas por término.
@@ -241,7 +257,7 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
       if (error) { console.warn('[bot-campania] buscar', error.message); break }
       const lote = (data ?? []) as { codigo: string; titulo: string; precio: string; foto_path: string | null }[]
       for (const f of lote) if (!excluir.has(f.codigo) && !filas.some(x => x.codigo === f.codigo)) filas.push(f)
-      if (lote.length < 3 || filas.length >= 12) break
+      if (lote.length < 3 || filas.length - directas.size >= 12) break
       tope = Math.min(...lote.map(f => Number(f.precio))) - 1
     }
   }
@@ -271,8 +287,23 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
     const bien = deQro.filter(f => Number((porCodigo.get(f.codigo) as any)?.recamaras ?? 0) >= perfil.recamaras!)
     if (bien.length) deQro = bien
   }
-  // Casas primero si pidió casa o no dijo (la mayoría busca casa).
-  if (perfil.tipo !== 'departamento') deQro.sort((a, b) => Number((porCodigo.get(b.codigo) as any)?.tipo === 'casa') - Number((porCodigo.get(a.codigo) as any)?.tipo === 'casa'))
+  // Orden: 1) las de las colonias principales de la zona antes que las de
+  // colonias vecinas ("zona norte": Juriquilla antes que Zibatá), 2) dentro de
+  // eso las DIRECTAS primero, 3) casas primero si pidió casa o no dijo (la
+  // mayoría busca casa). sort es estable: lo demás queda como venía.
+  const zr = resolverZona(perfil.zona)
+  const principales = zr.reconocida ? zr.principales.map(sin) : []
+  const grupo = (c: string) => {
+    if (!principales.length) return 0
+    const e: any = porCodigo.get(c) ?? {}
+    const texto = sin(`${e.titulo ?? ''} ${e.direccion ?? ''} ${e.zona ?? ''}`)
+    return principales.some(t => texto.includes(t)) ? 0 : 1
+  }
+  const esCasa = (c: string) => perfil.tipo !== 'departamento' && (porCodigo.get(c) as any)?.tipo === 'casa'
+  deQro.sort((a, b) =>
+    grupo(a.codigo) - grupo(b.codigo) ||
+    Number(directas.has(b.codigo)) - Number(directas.has(a.codigo)) ||
+    Number(esCasa(b.codigo)) - Number(esCasa(a.codigo)))
   return deQro.slice(0, 3).map(f => {
     const e: any = porCodigo.get(f.codigo) ?? {}
     return {

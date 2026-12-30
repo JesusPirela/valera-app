@@ -124,7 +124,7 @@ export async function ubicarLugar(lugar: string): Promise<{ lat: number; lng: nu
   return res
 }
 
-const COLS = 'id, codigo, titulo, precio, tipo, recamaras, banos, m2, estacionamientos, direccion, zona, estado_mx, lat, lng, destacada, caracteristicas_texto, descripcion_corta, descripcion'
+const COLS = 'id, codigo, titulo, precio, tipo, recamaras, banos, m2, estacionamientos, direccion, zona, estado_mx, lat, lng, destacada, directa, caracteristicas_texto, descripcion_corta, descripcion'
 
 // deno-lint-ignore no-explicit-any
 function base(db: any, f: Filtros) {
@@ -245,6 +245,14 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     let dist: number | null = null
     if (centro && p.lat && p.lng) { dist = km(centro, { lat: Number(p.lat), lng: Number(p.lng) }); pts += dist <= (f.radio_km ?? 4) ? 3 : dist <= (f.radio_km ?? 4) * 2 ? 1 : -2 }
     else if (centro && !lugarEnDesc) pts -= 3   // sin ubicación en el mapa ni en la descripción: no se puede saber si está cerca
+    // Las DIRECTAS primero, pero solo si cumplen TODO lo que pidió: la colonia
+    // (no una de respaldo), dentro del presupuesto, cerca del lugar y con las
+    // características. Si no, compiten como cualquier otra.
+    if (p.directa
+      && (!principales.size || [...principales].some(k => dir.includes(normal(k))))
+      && (!f.presupuesto_max || Number(p.precio) <= f.presupuesto_max)
+      && (!centro || !!lugarEnDesc || (dist != null && dist <= (f.radio_km ?? 4)))
+      && tiene.length === carac.length) pts += 3
     // A cuál de las zonas que pidió pertenece (para alternarlas).
     const grupo = porZona.findIndex(ks => ks.some(k => dir.includes(normal(k))))
     return { p, pts, tiene, dist, dir, grupo, menciona, lugarEnDesc }
