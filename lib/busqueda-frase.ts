@@ -24,6 +24,8 @@ export type FraseEntendida = {
   /** 'todas' si nombró un lugar fuera de Querétaro; null = no dijo. */
   estado: 'queretaro' | 'todas' | null
   sinFiltro: string[]
+  /** Lo que queda en `busqueda` lo dijo como lugar ("en Zibatá"). */
+  lugar: boolean
   /** Cuántos filtros reconoció (sin contar el texto que queda). */
   filtros: number
 }
@@ -74,7 +76,7 @@ const RELLENO = new Set(('a al algo alguna alguno algun algunas algunos aqui ahi
   + 'dame damelas muestrame muestra ensename enseñame encuentra encuentrame hay tienes tienen tengo ver hola oye valeria por favor porfa gracias pues este eh em mmm bueno '
   + 'me te le les lo la las el los un una unos unas de del en con sin que y e o para por su sus mi mis se es sea sean este esta esten tenga tengan tiene cuente cuenten incluya '
   + 'propiedad propiedades inmueble inmuebles opcion opciones cliente clienta persona familia pareja senor senora presupuesto precio costo valor cueste cuesten valga pesos mxn '
-  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles haya hayan habra existe existen exista existan tengas manejan manejen ensename').split(' '))
+  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles haya hayan habra existe existen exista existan tengas manejan manejen ensename mejor ahora pero mismo misma mismos mismas esos esas ese esa ellos ellas entonces bien ok').split(' '))
 // Estas sí significan algo aunque empiecen con relleno.
 const COMPLETAS = /^(una planta|un piso|un nivel|una sola planta|un solo piso|un solo nivel|la vista|la pradera|la vida|la loma|la joya|la espiga|el refugio|el mirador|el pueblito|el campanario|el marques|el roble|los olvera|los heroes|las trojes|la piedad)\b/
 
@@ -88,7 +90,7 @@ function orillas(t: string): string {
 export function entenderFrase(texto: string): FraseEntendida {
   const r: FraseEntendida = {
     busqueda: '', operacion: null, tipo: null, recamaras: null, precioMin: '', precioMax: '',
-    amueblada: null, estado: null, sinFiltro: [], filtros: 0,
+    amueblada: null, estado: null, sinFiltro: [], lugar: false, filtros: 0,
   }
   // Un código manda sobre todo lo demás.
   const cod = normalizar(texto).match(/\bv\s*\.?\s*r\s*[-.]?\s*(\d{1,5})\b/)
@@ -190,6 +192,7 @@ export function entenderFrase(texto: string): FraseEntendida {
     // "alberca y jardín" = las dos cosas.
     const opciones = limpio.split(/\s+(?:o|u)\s+(?:en\s+)?/).map(orillas).filter(Boolean)
     if (!opciones.length) continue
+    if (lugar) r.lugar = true
     const sub = opciones.map(o => o.split(/\s+(?:y|e)\s+(?:en\s+)?/).map(orillas).filter(x => x && !/^\d+$/.test(x)))
     // "en Zibatá, Zakia o El Refugio": la lista sigue siendo de lugares.
     if (previoLugar && trozo.startsWith('|') && opciones.length > 1) partes.push([partes.pop(), ...sub.flat()].join(' o '))
@@ -208,6 +211,58 @@ export function entenderFrase(texto: string): FraseEntendida {
   r.busqueda = finales.join(', ')
   r.filtros = [r.operacion, r.tipo, r.recamaras, r.precioMin || r.precioMax || null, r.amueblada, r.estado].filter(x => x != null).length
   return r
+}
+
+export type FiltrosFrase = Pick<FraseEntendida, 'busqueda' | 'operacion' | 'tipo' | 'recamaras' | 'precioMin' | 'precioMax' | 'amueblada'>
+
+const DE_CERO = /^(?:\W*(?:y|ahora|mejor|ok|bueno)\s+)*(?:(?:haz\s+)?(?:una\s+)?(?:nueva\s+busqueda|busqueda\s+nueva|otra\s+busqueda)|(?:empieza|empezar|empecemos|empiezo|comienza|comenzar)\s+de\s+(?:nuevo|cero)|(?:borra|limpia|quita|reinicia)(?:r|me)?\s+(?:todo|la\s+busqueda|(?:todos\s+)?los\s+filtros))\b[\s,.:]*/
+
+/**
+ * Se platica: primero "depa en venta en Real Solare" y luego "con presupuesto
+ * máximo de 1 millón 50 mil". Lo segundo se SUMA a lo que ya está puesto.
+ * Empieza una búsqueda nueva si nombra otro lugar sin más ("casa en Zibatá"),
+ * si pide tipo y operación completos, o si lo dice ("nueva búsqueda").
+ * `limpiar` = solo pidió borrar.
+ */
+export function combinarFrase(antes: FiltrosFrase, texto: string): { f: FraseEntendida; filtros: FiltrosFrase; sumada: boolean; limpiar: boolean } {
+  const n = normalizar(texto).trim()
+  const cero = n.match(DE_CERO)
+  const dicho = cero ? n.slice(cero[0].length) : n
+  const f = entenderFrase(cero ? dicho : texto)
+  const solo: FiltrosFrase = { busqueda: f.busqueda, operacion: f.operacion, tipo: f.tipo, recamaras: f.recamaras, precioMin: f.precioMin, precioMax: f.precioMax, amueblada: f.amueblada }
+  const algo = !!(f.filtros || f.busqueda)
+  if (cero) return { f, filtros: solo, sumada: false, limpiar: !algo }
+  const habia = !!(antes.busqueda.trim() || antes.operacion || antes.tipo || antes.recamaras != null || antes.precioMin || antes.precioMax || antes.amueblada != null)
+  const codigo = /^VR-/i.test(f.busqueda) || /^vr\W*\d+$/i.test(antes.busqueda.trim())
+  // Cómo empieza dice si sigue hablando de lo mismo.
+  const sigue = /^\W*(?:y|pero|tambien|ademas|mejor|ahora|entonces|con|sin|que|de|solo|en|por)\b/.test(n)
+  const nueva = !habia || codigo || !algo || (f.busqueda ? !sigue : !!(f.tipo && f.operacion && !sigue))
+  if (nueva) return { f, filtros: solo, sumada: false, limpiar: false }
+
+  const num = (v: string) => parseFloat(v.replace(/[^0-9.]/g, '')) || 0
+  const cambiaOp = f.operacion != null && antes.operacion != null && f.operacion !== antes.operacion
+  let min = f.precioMin, max = f.precioMax
+  // De venta a renta el precio de antes ya no sirve.
+  if (!cambiaOp) {
+    if (!min && !max) { min = antes.precioMin; max = antes.precioMax }
+    else if (!min && num(antes.precioMin) < num(max)) min = antes.precioMin
+    else if (!max && num(antes.precioMax) > num(min)) max = antes.precioMax
+  }
+  let busqueda = antes.busqueda.trim()
+  if (f.busqueda) {
+    if (!busqueda) busqueda = f.busqueda
+    // "también en Zakia" = cualquiera de los dos; "mejor en Zakia" = ese.
+    else if (f.lugar) busqueda = /^\W*(?:y|tambien|ademas)\b/.test(n) && !/,/.test(busqueda + f.busqueda) ? `${busqueda} o ${f.busqueda}` : f.busqueda
+    // "con alberca" = además del lugar.
+    else busqueda = [busqueda, ...f.busqueda.split(', ').filter(x => !busqueda.split(', ').includes(x))].join(', ')
+  }
+  return {
+    f, sumada: true, limpiar: false,
+    filtros: {
+      busqueda, operacion: f.operacion ?? antes.operacion, tipo: f.tipo ?? antes.tipo, recamaras: f.recamaras ?? antes.recamaras,
+      precioMin: min, precioMax: max, amueblada: f.operacion === 'venta' ? null : f.amueblada ?? antes.amueblada,
+    },
+  }
 }
 
 /** "zibata o zakia, alberca" → [["zibata","zakia"],["alberca"]] (y de o). */

@@ -45,7 +45,7 @@ function fmtDinero(v?: string): string | null {
   if (!v || !v.trim()) return null
   const n = parseFloat(v.replace(/[^0-9.]/g, ''))
   if (isNaN(n)) return v.trim()
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`
+  if (n >= 1_000_000) return `$${+(n / 1_000_000).toFixed(2)}M`
   if (n >= 1_000) return `$${Math.round(n / 1_000)}k`
   return `$${n}`
 }

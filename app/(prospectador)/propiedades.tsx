@@ -62,7 +62,7 @@ import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propied
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MenuCopiarFicha from '../../components/MenuCopiarFicha'
 import BotonVoz from '../../components/BotonVoz'
-import { entenderFrase, terminosBusqueda } from '../../lib/busqueda-frase'
+import { combinarFrase, terminosBusqueda } from '../../lib/busqueda-frase'
 
 type Propiedad = {
   id: string
@@ -589,6 +589,9 @@ export default function ProspectadorPropiedades() {
   const buscadorRef = useRef<TextInput>(null)
   // Línea bajo el buscador: lo que escuchó el micrófono, o por qué no pudo.
   const [avisoVoz, setAvisoVoz] = useState<string | null>(null)
+  // La última frase se sumó a los filtros que ya había: se ofrece empezar de nuevo.
+  const [vozSumada, setVozSumada] = useState(false)
+  const textoFrase = useRef('')
   const [mostrarFiltros, setMostrarFiltros] = useState(false)
   const [toggling, setToggling] = useState<Set<string>>(new Set())
   const flatListRef = useRef<FlatList>(null)
@@ -1584,10 +1587,11 @@ export default function ProspectadorPropiedades() {
   // convertirla en filtros, sin cambiarle nada hasta que la toque.
   const frase = useMemo(() => {
     if (!/\S\s+\S/.test(busqueda.trim()) || parsearPrecioBusqueda(busqueda)) return null
-    const f = entenderFrase(busqueda)
+    const { f, filtros: x } = interpretar(busqueda, false)
     if (!f.filtros || /^VR-/.test(f.busqueda)) return null
-    return etiquetaBusqueda({ ...f, busqueda: f.busqueda || undefined }) + (f.amueblada === true ? ' · Amueblada' : f.amueblada === false ? ' · Sin amueblar' : '')
-  }, [busqueda])
+    return etiquetaBusqueda(x) + (x.amueblada === true ? ' · Amueblada' : x.amueblada === false ? ' · Sin amueblar' : '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busqueda, filtroOperacion, filtroTipo, filtroRecamaras, precioMin, precioMax, filtroAmueblada])
 
   // Auto-guardar la búsqueda cuando el usuario deja de teclear/ajustar (1.6 s).
   // Una frase sin convertir en filtros no se guarda: así como está no encuentra nada.
@@ -1610,18 +1614,42 @@ export default function ProspectadorPropiedades() {
     setFiltroDestacada(!!b.destacada)
   }
   // Una frase (dicha o escrita) → filtros. Lo que no es filtro queda en el buscador.
+  // Se suma a lo que ya estaba puesto si sigue hablando de lo mismo (combinarFrase).
+  function interpretar(texto: string, dicha: boolean) {
+    // Al escribir, el buscador ya trae la frase: el texto de antes solo cuenta si
+    // sigue ahí ("real solare" + "con presupuesto de 1 millón").
+    const previo = dicha ? busqueda : textoFrase.current && texto.startsWith(textoFrase.current + ' ') ? textoFrase.current : ''
+    return combinarFrase(
+      { busqueda: previo, operacion: filtroOperacion as any, tipo: filtroTipo as any, recamaras: filtroRecamaras, precioMin, precioMax, amueblada: filtroAmueblada },
+      dicha ? texto : texto.slice(previo.length),
+    )
+  }
+  function empezarDeNuevo() {
+    aplicarBusqueda({ id: '', ts: 0 })
+    setFiltroAmueblada(null)
+    textoFrase.current = ''
+    setAvisoVoz(null); setVozSumada(false)
+  }
   function aplicarFrase(texto: string, dicha: boolean) {
-    const f = entenderFrase(texto)
+    const { f, filtros, sumada, limpiar } = interpretar(texto, dicha)
+    if (limpiar) { empezarDeNuevo(); setAvisoVoz('Listo, empieza una búsqueda nueva.'); return }
     if (!f.filtros && !f.busqueda) {
-      setAvisoVoz(`Escuché "${texto}", pero no encontré qué buscar. Prueba: "casa en Zibatá, 3 recámaras, hasta 3 millones".`)
+      setVozSumada(false)
+      setAvisoVoz(f.sinFiltro.length
+        ? `Todavía no se puede filtrar por ${f.sinFiltro.join(' ni ')}.`
+        : `Escuché "${texto}", pero no encontré qué buscar. Prueba: "casa en Zibatá, 3 recámaras, hasta 3 millones".`)
       return
     }
-    const pesos = (v: string) => (v ? Number(v).toLocaleString('en-US') : '')
-    aplicarBusqueda({ id: '', ts: 0, busqueda: f.busqueda, operacion: f.operacion, tipo: f.tipo, recamaras: f.recamaras, precioMin: pesos(f.precioMin), precioMax: pesos(f.precioMax) })
-    setFiltroAmueblada(f.amueblada)
+    const pesos = (v: string) => (v ? Number(v.replace(/[^0-9.]/g, '')).toLocaleString('en-US') : '')
+    const b = { ...filtros, precioMin: pesos(filtros.precioMin), precioMax: pesos(filtros.precioMax) }
+    aplicarBusqueda({ id: '', ts: 0, ...b, ...(sumada ? { nueva: filtroNueva, exclusiva: filtroExclusiva, destacada: filtroDestacada } : {}) })
+    setFiltroAmueblada(filtros.amueblada)
     if (f.estado) setFiltroEstado(f.estado)
+    textoFrase.current = filtros.busqueda
+    setVozSumada(sumada)
     setAvisoVoz([
       dicha ? `🎤 "${texto}"` : null,
+      sumada ? `Se sumó a tu búsqueda: ${etiquetaBusqueda(b)}` : null,
       f.sinFiltro.length ? `Todavía no se puede filtrar por ${f.sinFiltro.join(' ni ')}.` : null,
     ].filter(Boolean).join('  ·  ') || null)
   }
@@ -2119,7 +2147,7 @@ export default function ProspectadorPropiedades() {
               <BotonVoz
                 color={darkMode ? '#fff' : '#1a6470'}
                 onTexto={t => aplicarFrase(t, true)}
-                onAviso={setAvisoVoz}
+                onAviso={a => { setVozSumada(false); setAvisoVoz(a) }}
                 onSinGrabadora={() => {
                   buscadorRef.current?.focus()
                   setAvisoVoz('Toca el micrófono de tu teclado y di, por ejemplo: "casa en Zibatá, 3 recámaras, hasta 3 millones".')
@@ -2132,6 +2160,11 @@ export default function ProspectadorPropiedades() {
               </TouchableOpacity>
             ) : null}
             {avisoVoz ? <Text style={styles.avisoVoz} accessibilityLiveRegion="polite">{avisoVoz}</Text> : null}
+            {avisoVoz && vozSumada ? (
+              <TouchableOpacity style={[styles.recienteChip, { alignSelf: 'flex-start', marginTop: 7 }]} onPress={empezarDeNuevo} activeOpacity={0.8} accessibilityRole="button">
+                <Text style={styles.recienteChipTxt}>↺ Empezar de nuevo</Text>
+              </TouchableOpacity>
+            ) : null}
 
             {/* Búsquedas recientes (historial): toca para retomar */}
             {recientes.length > 0 && (

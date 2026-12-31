@@ -344,7 +344,7 @@ export const ARTICULOS: Articulo[] = [
     pantalla: 'Propiedades',
     pasos: [
       'En Propiedades usa el buscador ("Buscar o precio"): escribe colonia, código (VR-…) o un precio, por ejemplo "2,5" para 2.5 millones.',
-      'O dilo: toca el micrófono 🎤 del buscador, di por ejemplo "casa en Zibatá, 3 recámaras, hasta 3 millones" y tócalo otra vez. Se ponen solos la zona, el tipo, las recámaras y el precio. En la app del celular se abre el teclado: usa su micrófono y luego toca "✨ Buscar".',
+      'O dilo: toca el micrófono 🎤 del buscador, di por ejemplo "casa en Zibatá, 3 recámaras, hasta 3 millones" y tócalo otra vez. Se ponen solos la zona, el tipo, las recámaras y el precio. Luego puedes seguir: "con presupuesto máximo de 2 millones" o "mejor en Juriquilla" se suma a lo que ya buscabas; para borrar todo di "nueva búsqueda". En la app del celular se abre el teclado: usa su micrófono y luego toca "✨ Buscar".',
       'Usa los filtros rápidos: Venta, Renta, Nuevas, Destacadas, Exclusivas, Sin publicar, y 📍 Querétaro u ✈️ Otros estados.',
       'Toca una tarjeta para ver la ficha completa: fotos, descripción, ubicación ("🗺️ Abrir en Maps") y si ya la publicaste.',
     ],
