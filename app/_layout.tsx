@@ -511,6 +511,9 @@ export default function RootLayout() {
     if (pathnameRef.current.startsWith('/reel/')) return  // reel compartido, sin auth
     if (pathnameRef.current.startsWith('/formulario')) return  // formulario público, sin auth
     if (pathnameRef.current.startsWith('/ruta')) return  // hoja de ruta por link, sin auth
+    if (pathnameRef.current.startsWith('/reporte/')) return  // reporte del propietario, sin auth
+    if (pathnameRef.current === '/buscar' || pathnameRef.current.startsWith('/buscar?')) return  // buscador público, sin auth
+    if (pathnameRef.current.startsWith('/a/')) return  // página de enlaces del asesor, sin auth
     if (!session) {
       if (accountSwitch.pending) return  // cambio de cuenta en progreso — no ir al login
       // `session` en null NO significa "no tiene sesión": también es el estado

@@ -45,7 +45,7 @@ const TEAL = '#1a6470'
 export default function FichaPublica() {
   // ?a=<id del asesor>: link "con mis datos" → tarjeta del asesor y botón "Quiero visitarla".
   // ?t=<teléfono>: links viejos de "Copiar ficha" (solo el número).
-  const { codigo, lang, a, t } = useLocalSearchParams<{ codigo: string; lang?: string; a?: string; t?: string }>()
+  const { codigo, lang, a, t, o } = useLocalSearchParams<{ codigo: string; lang?: string; a?: string; t?: string; o?: string }>()
   const [asesor, setAsesor] = useState<{ nombre: string | null; telefono: string } | null>(null)
   const [elegirVisita, setElegirVisita] = useState(false)
   const [propiedad, setPropiedad] = useState<Propiedad | null>(null)
@@ -107,6 +107,8 @@ export default function FichaPublica() {
 
       const data = await Promise.race([query, timeout])
       if (!data) { setNotFound(true); setLoading(false); return }
+      // Cuenta la vista para el reporte del propietario.
+      supabase.rpc('registrar_vista_ficha', { p_codigo: (data as any).codigo, p_origen: o ? String(o) : (a ? 'enlaces' : 'ficha') }).then(undefined, () => {})
       setPropiedad({
         ...data,
         propiedad_imagenes: [...(data.propiedad_imagenes ?? [])].sort((a: any, b: any) => a.orden - b.orden),

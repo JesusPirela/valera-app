@@ -10,6 +10,7 @@ import { thumb } from '../../lib/img'
 import { formatPrecioLang, tipoLabel } from '../../lib/ficha-i18n'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import ElegirVisita from '../../components/ElegirVisita'
+import ComentariosCasa, { type Comentario } from '../../components/ComentariosCasa'
 import MapaColeccion from '../../components/MapaColeccion'
 import { puntosCercanos } from '../../components/MapaColeccion.tipos'
 
@@ -56,6 +57,7 @@ export default function ColeccionPublica() {
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [favs, setFavs] = useState<Record<string, boolean>>({})
+  const [comentarios, setComentarios] = useState<Record<string, Comentario[]>>({})
   const { width } = useWindowDimensions()
   const cardW = Math.min(width - 32, 560)
 
@@ -92,6 +94,13 @@ export default function ColeccionPublica() {
       const map: Record<string, boolean> = {}
       for (const it of c.items ?? []) map[it.propiedad_id] = it.favorito
       setFavs(map)
+      if (!c.es_invitacion) {
+        supabase.rpc('coleccion_comentarios_de', { p_token: token }).then(({ data: cs }) => {
+          const m: Record<string, Comentario[]> = {}
+          for (const k of (cs ?? []) as any[]) (m[k.propiedad_id] ??= []).push({ texto: k.texto, created_at: k.created_at })
+          setComentarios(m)
+        }, () => {})
+      }
     } catch { setNotFound(true) } finally { setLoading(false) }
   }
 
@@ -127,7 +136,7 @@ export default function ColeccionPublica() {
     supabase.rpc('coleccion_registrar_vista_item', {
       p_token: token, p_propiedad_id: it.propiedad_id,
     }).then(undefined, () => {})
-    router.push(`/ficha/${it.codigo}`)
+    router.push(`/ficha/${it.codigo}?o=coleccion`)
   }
 
   async function enviarSolicitud() {
@@ -304,6 +313,15 @@ export default function ColeccionPublica() {
                     <Text style={s.noTxt}>No es para mí</Text>
                   </TouchableOpacity>
                 )}
+                {!col.es_invitacion ? (
+                  <ComentariosCasa color={TEAL} comentarios={comentarios[it.propiedad_id] ?? []}
+                    onEnviar={async (texto) => {
+                      const { data, error } = await supabase.rpc('coleccion_comentar', { p_token: token, p_propiedad_id: it.propiedad_id, p_texto: texto })
+                      if (error || !(data as any)?.ok) return false
+                      setComentarios(m => ({ ...m, [it.propiedad_id]: [...(m[it.propiedad_id] ?? []), { texto, created_at: new Date().toISOString() }] }))
+                      return true
+                    }} />
+                ) : null}
                 <View style={s.pie}>
                   <Text style={s.verFicha}>Ver ficha completa →</Text>
                   {puntos.some(p => p.id === it.propiedad_id) ? (

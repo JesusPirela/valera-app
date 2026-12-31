@@ -61,6 +61,16 @@ export default function ColeccionDetalle() {
   // auto: la armó la app ('1'), o la armó con casas de otra zona ('otra').
   const { id, auto } = useLocalSearchParams<{ id: string; auto?: string }>()
   const [det, setDet] = useState<Detalle | null>(null)
+  // Comentarios que dejó el cliente en cada casa (desde el link).
+  const [comentarios, setComentarios] = useState<Record<string, { texto: string; created_at: string }[]>>({})
+  useEffect(() => {
+    if (!id) return
+    supabase.from('coleccion_comentarios').select('propiedad_id, texto, created_at').eq('coleccion_id', id).order('created_at').then(({ data }) => {
+      const m: Record<string, { texto: string; created_at: string }[]> = {}
+      for (const k of (data ?? []) as any[]) (m[k.propiedad_id] ??= []).push(k)
+      setComentarios(m)
+    }, () => {})
+  }, [id])
   const [loading, setLoading] = useState(true)
   const [registrados, setRegistrados] = useState<{ id: string; nombre: string; telefono: string; created_at: string }[]>([])
 
@@ -359,6 +369,9 @@ export default function ColeccionDetalle() {
                   : item.visto_at ? <Text style={[st.vistoTag]}>👁 La abrió</Text>
                   : <Text style={[st.noVisto, { color: c.textMute }]}>Sin abrir aún</Text>}
               </View>
+              {(comentarios[item.propiedad_id] ?? []).map((k, i) => (
+                <Text key={i} style={[st.vistoTag, { marginTop: 4, fontWeight: '600' }]}>💬 "{k.texto}" · {new Date(k.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}</Text>
+              ))}
               {item.motivo === undefined ? null : editando?.id === item.propiedad_id ? (
                 <TextInput
                   style={[st.input, st.motivoInput, { color: c.text, borderColor: c.border, backgroundColor: c.bg }]}

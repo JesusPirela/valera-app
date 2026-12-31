@@ -864,6 +864,19 @@ export default function DetallePropiedad() {
     }
   }
 
+  // Reporte para el propietario: link secreto con vistas, difusión e interés.
+  const [reporteCopiado, setReporteCopiado] = useState(false)
+  async function copiarReporte() {
+    if (!propiedad?.id) return
+    const { data: tok, error } = await supabase.rpc('crear_reporte_propietario', { p_propiedad_id: propiedad.id })
+    if (error || !tok) { Alert.alert('No se pudo', 'Intenta de nuevo en un momento.'); return }
+    const u = `https://valeraapp.valerarealestate.com/reporte/${tok}`
+    if (Platform.OS === 'web') { try { await navigator.clipboard.writeText(u) } catch { /* ignorar */ } }
+    else await Clipboard.setStringAsync(u)
+    setReporteCopiado(true)
+    setTimeout(() => setReporteCopiado(false), 2500)
+  }
+
   async function copiarUrlOrigen() {
     const u = propiedad?.url_origen
     if (!u) return
@@ -1555,6 +1568,19 @@ export default function DetallePropiedad() {
               </TouchableOpacity>
             </View>
             <Text style={styles.descripcion}>{propiedad.descripcion}</Text>
+          </View>
+        ) : null}
+
+        {!esAliado(rol) ? (
+          <View style={styles.seccion}>
+            <View style={styles.seccionHeader}>
+              <Text style={styles.seccionTitulo}>Reporte para el dueño</Text>
+              <TouchableOpacity style={[styles.copiarBtn, reporteCopiado && styles.copiarBtnActivo]} onPress={copiarReporte}>
+                <Text style={[styles.copiarBtnText, reporteCopiado && styles.copiarBtnTextActivo]}>
+                  {reporteCopiado ? '✓ Link copiado' : '📊 Copiar link'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         ) : null}
 

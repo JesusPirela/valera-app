@@ -1207,14 +1207,19 @@ serve(async (req) => {
   try {
     // Tarjeta PÚBLICA del asesor para la ficha/colección compartida "con mis datos"
     // (?asesor_publico=<id>): solo su nombre y su WhatsApp, que es lo que el cliente necesita.
+    // El WhatsApp del bot (público: es al que escriben los clientes). Lo usa el
+    // buscador público cuando el link no trae asesor.
+    if (new URL(req.url).searchParams.get('whatsapp_publico')) {
+      return json({ telefono: datosLinea(lineaActiva()).from.replace(/\D/g, '') || null })
+    }
     const asesorPub = new URL(req.url).searchParams.get('asesor_publico')
     if (asesorPub) {
       if (!/^[0-9a-f-]{36}$/i.test(asesorPub)) return json({ asesor: null })
       const dbp = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-      const { data: pf } = await dbp.from('profiles').select('nombre, telefono, activo').eq('id', asesorPub).maybeSingle()
+      const { data: pf } = await dbp.from('profiles').select('nombre, telefono, activo, avatar_url').eq('id', asesorPub).maybeSingle()
       const tel = String(pf?.telefono ?? '').replace(/\D/g, '').slice(-10)
       if (!pf || pf.activo === false || tel.length !== 10) return json({ asesor: null })
-      return json({ asesor: { nombre: nombreParaCliente(pf.nombre), telefono: tel } })
+      return json({ asesor: { nombre: nombreParaCliente(pf.nombre), telefono: tel, avatar_url: (pf as any).avatar_url ?? null } })
     }
     // service_role = el servidor (pruebas / otras funciones). El gateway ya
     // verificó la firma del JWT, así que basta con leer su rol.
