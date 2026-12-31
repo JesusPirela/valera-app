@@ -1,0 +1,9 @@
+{
+  "titulo": "Tu cliente te dice qué le pareció cada casa",
+  "resumen": "En la colección ahora puede pedir visita o decirte por qué no le gustó.",
+  "puntos": [
+    "Si toca \"📅 Quiero visitarla\", te llega un aviso en la app aunque no te mande el WhatsApp. Escríbele para agendar.",
+    "Si toca \"No es para mí\", puede decir si fue el precio, la zona, el tamaño u otra cosa.",
+    "Lo ves en tu colección, debajo de cada propiedad. Úsalo para mandarle mejores opciones."
+  ]
+}

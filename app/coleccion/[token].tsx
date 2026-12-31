@@ -35,7 +35,11 @@ type Item = {
   lat?: number | null
   lng?: number | null
   motivo?: string | null
+  respuesta?: Respuesta
+  respuesta_motivo?: string | null
 }
+type Respuesta = 'visitar' | 'no' | null
+const MOTIVOS_NO = [['precio', 'El precio'], ['zona', 'La zona'], ['tamano', 'El tamaño'], ['otro', 'Otra cosa']] as const
 type Coleccion = {
   titulo: string | null
   mensaje: string | null
@@ -66,7 +70,7 @@ export default function ColeccionPublica() {
   const mapaY = useRef(0)
   const [enMapa, setEnMapa] = useState<string[]>([])
   const puntos = useMemo(() => puntosCercanos((col?.items ?? [])
-    .filter(i => i.lat != null && i.lng != null)
+    .filter(i => i.lat != null && i.lng != null && i.respuesta !== 'no')
     .map(i => ({ id: i.propiedad_id, lat: Number(i.lat), lng: Number(i.lng), precio: i.precio, favorito: !!favs[i.propiedad_id] }))), [col, favs])
   const elegidas = (col?.items ?? []).filter(i => enMapa.includes(i.propiedad_id))
 
@@ -99,6 +103,24 @@ export default function ColeccionPublica() {
       })
     } catch { setFavs(f => ({ ...f, [it.propiedad_id]: !nuevo })) }  // revertir
   }, [favs, token])
+
+  // "Quiero visitarla" / "No es para mí". Solo en las colecciones de un cliente:
+  // en las demás el campo no viene y no se guarda nada.
+  async function responder(it: Item, respuesta: Respuesta, motivo: string | null = null) {
+    if (it.respuesta === undefined) return
+    const poner = (r: Respuesta, m: string | null) => setCol(c => c && ({ ...c, items: c.items.map(i =>
+      i.propiedad_id === it.propiedad_id ? { ...i, respuesta: r, respuesta_motivo: m } : i) }))
+    const eraFav = !!favs[it.propiedad_id]
+    poner(respuesta, motivo)
+    if (respuesta === 'no') setFavs(f => ({ ...f, [it.propiedad_id]: false }))
+    const { data, error } = await supabase.rpc('coleccion_responder', {
+      p_token: token, p_propiedad_id: it.propiedad_id, p_respuesta: respuesta, p_motivo: motivo,
+    })
+    if (error || !(data as any)?.ok) {
+      poner(it.respuesta, it.respuesta_motivo ?? null)
+      setFavs(f => ({ ...f, [it.propiedad_id]: eraFav }))
+    }
+  }
 
   function abrirFicha(it: Item) {
     supabase.rpc('coleccion_registrar_vista_item', {
@@ -142,7 +164,9 @@ export default function ColeccionPublica() {
   }
 
   // "Quiero visitarla" de UNA casa: WhatsApp al asesor con esa casa y su ficha.
+  // Además queda guardado y le llega el aviso en la app, por si no manda el mensaje.
   function quieroVisitar(it: Item) {
+    responder(it, 'visitar')
     const tel = (col?.agente?.telefono ?? '').replace(/\D/g, '')
     if (!tel) return
     const num = tel.length === 10 ? `52${tel}` : tel
@@ -203,6 +227,27 @@ export default function ColeccionPublica() {
 
         {(col.items ?? []).map((it) => {
           const fav = !!favs[it.propiedad_id]
+          if (it.respuesta === 'no') return (
+            <View key={it.propiedad_id} style={[s.card, s.descartada]}>
+              <View style={s.descFila}>
+                <Text style={s.descTit} numberOfLines={2}>{formatPrecioLang(it.precio, 'es')} · {it.titulo}</Text>
+                <TouchableOpacity onPress={() => responder(it, null)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} accessibilityRole="button">
+                  <Text style={s.mapaVer}>Deshacer</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={s.descPreg}>{it.respuesta_motivo ? 'Gracias, tu asesor lo tomará en cuenta.' : '¿Qué no te convenció?'}</Text>
+              <View style={s.chips}>
+                {MOTIVOS_NO.map(([id, txt]) => {
+                  const on = it.respuesta_motivo === id
+                  return (
+                    <TouchableOpacity key={id} style={[s.chip, on && s.chipOn]} onPress={() => responder(it, 'no', on ? null : id)} accessibilityRole="button">
+                      <Text style={[s.chipTxt, on && { color: '#fff' }]}>{txt}</Text>
+                    </TouchableOpacity>
+                  )
+                })}
+              </View>
+            </View>
+          )
           return (
             <TouchableOpacity key={it.propiedad_id} style={s.card} activeOpacity={0.9} onPress={() => abrirFicha(it)}>
               <View style={s.imgWrap}>
@@ -237,11 +282,18 @@ export default function ColeccionPublica() {
                   {it.m2 != null ? <Text style={s.spec}>📐 {it.m2} m²</Text> : null}
                 </View>
                 {it.motivo ? <Text style={s.motivo}>💡 {it.motivo}</Text> : null}
-                {!col.es_invitacion && col.agente?.telefono ? (
+                {!col.es_invitacion && (col.agente?.telefono || it.respuesta !== undefined) ? (
                   <TouchableOpacity style={s.visitarBtn} onPress={(e) => { e.stopPropagation?.(); quieroVisitar(it) }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={`Quiero visitar ${it.titulo}`}>
-                    <Text style={s.visitarTxt}>📅 Quiero visitarla</Text>
+                    <Text style={s.visitarTxt}>{it.respuesta === 'visitar' ? '✓ Quieres visitarla' : '📅 Quiero visitarla'}</Text>
                   </TouchableOpacity>
                 ) : null}
+                {it.respuesta === undefined ? null : it.respuesta === 'visitar' ? (
+                  <Text style={s.avisado}>Le avisamos a tu asesor para que agende contigo.</Text>
+                ) : (
+                  <TouchableOpacity style={s.noBtn} onPress={(e) => { e.stopPropagation?.(); responder(it, 'no') }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={`No es para mí: ${it.titulo}`}>
+                    <Text style={s.noTxt}>No es para mí</Text>
+                  </TouchableOpacity>
+                )}
                 <View style={s.pie}>
                   <Text style={s.verFicha}>Ver ficha completa →</Text>
                   {puntos.some(p => p.id === it.propiedad_id) ? (
@@ -306,6 +358,17 @@ export default function ColeccionPublica() {
 const s = StyleSheet.create({
   visitarBtn: { marginTop: 10, minHeight: 42, borderRadius: 10, backgroundColor: TEAL, alignItems: 'center', justifyContent: 'center' },
   visitarTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  noBtn: { marginTop: 8, minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: '#cfd8db', alignItems: 'center', justifyContent: 'center' },
+  noTxt: { color: '#4a5b60', fontWeight: '700', fontSize: 14 },
+  avisado: { fontSize: 13, color: '#4a5b60', textAlign: 'center', marginTop: 8 },
+  descartada: { padding: 14, backgroundColor: '#f8fafa' },
+  descFila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  descTit: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: '700', color: '#6a797e' },
+  descPreg: { fontSize: 13.5, color: '#4a5b60', marginTop: 10 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  chip: { minHeight: 38, justifyContent: 'center', borderRadius: 19, borderWidth: 1, borderColor: '#cfd8db', backgroundColor: '#fff', paddingHorizontal: 14 },
+  chipOn: { backgroundColor: TEAL, borderColor: TEAL },
+  chipTxt: { fontSize: 13.5, fontWeight: '600', color: '#4a5b60' },
   page: { flex: 1, backgroundColor: '#f4f6f7' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: '#f4f6f7' },
   wrap: { paddingTop: 24 },

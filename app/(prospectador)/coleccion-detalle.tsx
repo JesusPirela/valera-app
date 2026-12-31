@@ -28,7 +28,11 @@ type Item = {
   operacion?: string | null; recamaras?: number | null
   /** Por qué le queda. null = sin calcular · '' = el asesor lo quitó. */
   motivo?: string | null
+  /** Lo que contestó el cliente de esta casa. */
+  respuesta?: 'visitar' | 'no' | null
+  respuesta_motivo?: string | null
 }
+const PORQUE_NO: Record<string, string> = { precio: 'por el precio', zona: 'por la zona', tamano: 'por el tamaño', otro: 'por otra cosa' }
 type Detalle = {
   id: string; token: string; titulo: string | null; cliente_nombre: string | null
   cliente_id: string | null; cliente_telefono: string | null
@@ -349,7 +353,9 @@ export default function ColeccionDetalle() {
               <Text style={[st.itemPrecio, { color: c.text }]}>{fmt(item.precio)}</Text>
               <Text style={[st.itemTitulo, { color: c.textSub }]} numberOfLines={1}>{item.codigo} · {item.titulo}</Text>
               <View style={st.itemStats}>
-                {item.favorito ? <Text style={st.favTag}>❤️ Favorita del cliente</Text>
+                {item.respuesta === 'visitar' ? <Text style={st.visitaTag}>📅 Quiere visitarla</Text>
+                  : item.respuesta === 'no' ? <Text style={st.vistoTag}>👎 No es para él o ella{item.respuesta_motivo ? ` (${PORQUE_NO[item.respuesta_motivo] ?? 'por otra cosa'})` : ''}</Text>
+                  : item.favorito ? <Text style={st.favTag}>❤️ Favorita del cliente</Text>
                   : item.visto_at ? <Text style={[st.vistoTag]}>👁 La abrió</Text>
                   : <Text style={[st.noVisto, { color: c.textMute }]}>Sin abrir aún</Text>}
               </View>
@@ -496,6 +502,7 @@ const st = StyleSheet.create({
   favTag: { fontSize: 12, color: '#e11d48', fontWeight: '700' },
   vistoTag: { fontSize: 12, color: '#0369a1', fontWeight: '700' },
   noVisto: { fontSize: 12 },
+  visitaTag: { fontSize: 12, fontWeight: '800', color: '#1a8a5a' },
   motivo: { fontSize: 12.5, lineHeight: 17, marginTop: 6 },
   motivoInput: { fontSize: 13, paddingVertical: 7, marginTop: 6 },
   btnElim: { alignItems: 'center', marginTop: 28, padding: 10 },
