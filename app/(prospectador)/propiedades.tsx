@@ -62,7 +62,7 @@ import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propied
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MenuCopiarFicha from '../../components/MenuCopiarFicha'
 import BotonVoz from '../../components/BotonVoz'
-import { combinarFrase, terminosBusqueda } from '../../lib/busqueda-frase'
+import { combinarFrase, lugaresDe, terminosBusqueda } from '../../lib/busqueda-frase'
 
 type Propiedad = {
   id: string
@@ -156,6 +156,18 @@ function formatearInputPrecio(texto: string): string {
   const digitos = texto.replace(/\D/g, '')
   if (!digitos) return ''
   return parseInt(digitos, 10).toLocaleString('es-MX')
+}
+
+// Código, dirección, título o desarrollo (sin la descripción).
+function coincidePorNombre(p: Propiedad, q: string): boolean {
+  const qDigits = q.replace(/\D/g, '')
+  const cod = normalizar(p.codigo)
+  // Código tolerante a ceros: "4", "004" y "vr-004" encuentran VR-004
+  return cod.includes(q) || (qDigits !== '' && cod.replace(/\D/g, '').includes(qDigits)) ||
+    normalizar(p.direccion).includes(q) ||
+    normalizar(p.titulo).includes(q) ||
+    // Por desarrollo/constructora: escribir "balkan" trae sus modelos.
+    normalizar(p.nombre_constructora).includes(q)
 }
 
 function mezclar<T>(arr: T[]): T[] {
@@ -592,6 +604,9 @@ export default function ProspectadorPropiedades() {
   // La última frase se sumó a los filtros que ya había: se ofrece empezar de nuevo.
   const [vozSumada, setVozSumada] = useState(false)
   const textoFrase = useRef('')
+  // Ver también las que solo mencionan la zona en su descripción.
+  const [verMenciones, setVerMenciones] = useState(false)
+  useEffect(() => { setVerMenciones(false) }, [busqueda])
   const [mostrarFiltros, setMostrarFiltros] = useState(false)
   const [toggling, setToggling] = useState<Set<string>>(new Set())
   const flatListRef = useRef<FlatList>(null)
@@ -1291,7 +1306,9 @@ export default function ProspectadorPropiedades() {
       (p.destacada && (!p.destacada_hasta || new Date(p.destacada_hasta).getTime() > _ahora))
     )
 
-  const propiedadesFiltradas = useMemo(() => {
+  const lugares = useMemo(() => lugaresDe(propiedades.map(p => p.direccion)), [propiedades])
+
+  const todasFiltradas = useMemo(() => {
   let propiedadesFiltradas = propiedades
 
   if (busqueda.trim()) {
@@ -1307,15 +1324,7 @@ export default function ProspectadorPropiedades() {
     // es cualquiera de los dos. Una búsqueda normal es un solo término.
     const terminos = terminosBusqueda(busqueda)
     const coincide = (p: Propiedad, q: string) => {
-      const qDigits = q.replace(/\D/g, '')
-      const cod = normalizar(p.codigo)
-      // Código tolerante a ceros: "4", "004" y "vr-004" encuentran VR-004
-      const codMatch = cod.includes(q) || (qDigits !== '' && cod.replace(/\D/g, '').includes(qDigits))
-      return codMatch ||
-        normalizar(p.direccion).includes(q) ||
-        normalizar(p.titulo).includes(q) ||
-        // Por desarrollo/constructora: escribir "balkan" trae sus modelos.
-        normalizar(p.nombre_constructora).includes(q) ||
+      return coincidePorNombre(p, q) ||
         // Y lo que solo está en la descripción: "alberca", "roof garden",
         // "una planta", "inversión", "amueblada". Los ids los trajo el
         // servidor aparte.
@@ -1528,6 +1537,18 @@ export default function ProspectadorPropiedades() {
     viewsData, userId, filtroEstado, filtroOrden, saturadasMap,
   ])
 
+  // Buscando una zona, las que solo la nombran en su descripción ("a 4 min del
+  // Tec Milenio") no están ahí: quedan aparte, a un toque. Si no hay ninguna que
+  // sí esté, se muestran, porque a veces la dirección viene incompleta.
+  const [enZona, menciones] = useMemo(() => {
+    const grupos = busqueda.trim() && !parsearPrecioBusqueda(busqueda)
+      ? terminosBusqueda(busqueda).filter(ops => ops.some(q => lugares.has(q))) : []
+    if (!grupos.length) return [todasFiltradas, 0] as const
+    const si = todasFiltradas.filter(p => grupos.every(ops => ops.some(q => coincidePorNombre(p, q))))
+    return si.some(p => !esCerrada(p.estado)) ? [si, todasFiltradas.length - si.length] as const : [todasFiltradas, 0] as const
+  }, [todasFiltradas, busqueda, lugares])
+  const propiedadesFiltradas = verMenciones ? todasFiltradas : enZona
+
   // Al cambiar cualquier filtro/búsqueda, volver al primer bloque visible
   useEffect(() => { setVisibleCount(PAGE_WEB) }, [
     busqueda, filtroOperacion, filtroTipo, filtroRecamaras, ordenPrecio,
@@ -1622,6 +1643,7 @@ export default function ProspectadorPropiedades() {
     return combinarFrase(
       { busqueda: previo, operacion: filtroOperacion as any, tipo: filtroTipo as any, recamaras: filtroRecamaras, precioMin, precioMax, amueblada: filtroAmueblada },
       dicha ? texto : texto.slice(previo.length),
+      q => lugares.has(q),
     )
   }
   function empezarDeNuevo() {
@@ -2163,6 +2185,16 @@ export default function ProspectadorPropiedades() {
             {avisoVoz && vozSumada ? (
               <TouchableOpacity style={[styles.recienteChip, { alignSelf: 'flex-start', marginTop: 7 }]} onPress={empezarDeNuevo} activeOpacity={0.8} accessibilityRole="button">
                 <Text style={styles.recienteChipTxt}>↺ Empezar de nuevo</Text>
+              </TouchableOpacity>
+            ) : null}
+            {menciones > 0 && !frase ? (
+              <TouchableOpacity onPress={() => setVerMenciones(v => !v)} activeOpacity={0.7} accessibilityRole="button" hitSlop={6}>
+                <Text style={styles.avisoVoz}>
+                  {verMenciones
+                    ? 'Incluye las que solo mencionan la zona en su descripción. '
+                    : `${menciones} más solo ${menciones === 1 ? 'menciona' : 'mencionan'} la zona en su descripción. `}
+                  <Text style={{ fontWeight: '700', textDecorationLine: 'underline' }}>{verMenciones ? 'Quitarlas' : 'Ver también'}</Text>
+                </Text>
               </TouchableOpacity>
             ) : null}
 

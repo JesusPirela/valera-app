@@ -76,7 +76,7 @@ const RELLENO = new Set(('a al algo alguna alguno algun algunas algunos aqui ahi
   + 'dame damelas muestrame muestra ensename enseñame encuentra encuentrame hay tienes tienen tengo ver hola oye valeria por favor porfa gracias pues este eh em mmm bueno '
   + 'me te le les lo la las el los un una unos unas de del en con sin que y e o para por su sus mi mis se es sea sean este esta esten tenga tengan tiene cuente cuenten incluya '
   + 'propiedad propiedades inmueble inmuebles opcion opciones cliente clienta persona familia pareja senor senora presupuesto precio costo valor cueste cuesten valga pesos mxn '
-  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles haya hayan habra existe existen exista existan tengas manejan manejen ensename mejor ahora pero mismo misma mismos mismas esos esas ese esa ellos ellas entonces bien ok').split(' '))
+  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles haya hayan habra existe existen exista existan tengas manejan manejen ensename busques busquen buscas busca encuentres muestres pongas pon agrega agregame agregale agregues anade anadele suma sumale incluye incluyeme incluyas mejor ahora pero mismo misma mismos mismas esos esas ese esa ellos ellas entonces bien ok').split(' '))
 // Estas sí significan algo aunque empiecen con relleno.
 const COMPLETAS = /^(una planta|un piso|un nivel|una sola planta|un solo piso|un solo nivel|la vista|la pradera|la vida|la loma|la joya|la espiga|el refugio|el mirador|el pueblito|el campanario|el marques|el roble|los olvera|los heroes|las trojes|la piedad)\b/
 
@@ -111,6 +111,9 @@ export function entenderFrase(texto: string): FraseEntendida {
     t = (t.slice(0, m.index) + ' | ' + t.slice(m.index! + m[0].length)).replace(/\s+/g, ' ')
     return true
   }
+
+  // "busca en las dos zonas": no es un lugar.
+  while (toma('\\b(?:(?:busca\\w*|en|por|de)\\s+)*(?:las\\s+|los\\s+)?(?:dos|tres|ambas|ambos|esas|esos|todas\\s+esas)\\s+(?:zonas|lugares|colonias|partes|lados|opciones)\\b', () => {}));
 
   // ── Recámaras ──
   const REC = '(?:recamaras?|rec\\b|cuartos?(?!\\s+de)|habitacion(?:es)?|dormitorios?|alcobas?)'
@@ -224,7 +227,7 @@ const DE_CERO = /^(?:\W*(?:y|ahora|mejor|ok|bueno)\s+)*(?:(?:haz\s+)?(?:una\s+)?
  * si pide tipo y operación completos, o si lo dice ("nueva búsqueda").
  * `limpiar` = solo pidió borrar.
  */
-export function combinarFrase(antes: FiltrosFrase, texto: string): { f: FraseEntendida; filtros: FiltrosFrase; sumada: boolean; limpiar: boolean } {
+export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (termino: string) => boolean = () => false): { f: FraseEntendida; filtros: FiltrosFrase; sumada: boolean; limpiar: boolean } {
   const n = normalizar(texto).trim()
   const cero = n.match(DE_CERO)
   const dicho = cero ? n.slice(cero[0].length) : n
@@ -235,26 +238,44 @@ export function combinarFrase(antes: FiltrosFrase, texto: string): { f: FraseEnt
   const habia = !!(antes.busqueda.trim() || antes.operacion || antes.tipo || antes.recamaras != null || antes.precioMin || antes.precioMax || antes.amueblada != null)
   const codigo = /^VR-/i.test(f.busqueda) || /^vr\W*\d+$/i.test(antes.busqueda.trim())
   // Cómo empieza dice si sigue hablando de lo mismo.
-  const sigue = /^\W*(?:y|pero|tambien|ademas|mejor|ahora|entonces|con|sin|que|de|solo|en|por)\b/.test(n)
+  const sigue = /^\W*(?:agrega\w*|anade\w*|suma\w*|incluye\w*|y|pero|tambien|ademas|mejor|ahora|entonces|con|sin|que|de|solo|en|por)\b/.test(n)
   const nueva = !habia || codigo || !algo || (f.busqueda ? !sigue : !!(f.tipo && f.operacion && !sigue))
   if (nueva) return { f, filtros: solo, sumada: false, limpiar: false }
 
   const num = (v: string) => parseFloat(v.replace(/[^0-9.]/g, '')) || 0
   const cambiaOp = f.operacion != null && antes.operacion != null && f.operacion !== antes.operacion
   let min = f.precioMin, max = f.precioMax
-  // De venta a renta el precio de antes ya no sirve.
-  if (!cambiaOp) {
+  // De venta a renta el precio de antes ya no sirve. Aunque antes no hubiera
+  // dicho venta: "hasta 1.2 millones" no es un precio de renta.
+  const tope = num(antes.precioMax) || num(antes.precioMin)
+  const absurdo = tope > 0 && (f.operacion === 'renta' ? tope >= 300_000 : f.operacion === 'venta' ? tope < 200_000 : false)
+  if (!cambiaOp && !absurdo) {
     if (!min && !max) { min = antes.precioMin; max = antes.precioMax }
     else if (!min && num(antes.precioMin) < num(max)) min = antes.precioMin
     else if (!max && num(antes.precioMax) > num(min)) max = antes.precioMax
   }
   let busqueda = antes.busqueda.trim()
   if (f.busqueda) {
-    if (!busqueda) busqueda = f.busqueda
-    // "también en Zakia" = cualquiera de los dos; "mejor en Zakia" = ese.
-    else if (f.lugar) busqueda = /^\W*(?:y|tambien|ademas)\b/.test(n) && !/,/.test(busqueda + f.busqueda) ? `${busqueda} o ${f.busqueda}` : f.busqueda
+    const conLugar = (g: string) => g.split(' o ').some(esLugar)
+    const grupos = busqueda ? busqueda.split(', ') : []
+    const nuevos = f.busqueda.split(', ')
+    const donde = grupos.findIndex(conLugar)
+    const cambia = /^\W*(?:mejor|ahora|pero|entonces)\b/.test(n)
+    const suma = /^\W*(?:y|tambien|ademas|agrega\w*|anade\w*|suma\w*|incluye\w*)\b|\btambien\b/.test(n)
+    // Los grupos que ya estaban con uno agregado o cambiado, sin repetir.
+    const lugares = nuevos.filter(conLugar)
+    if (!lugares.length && f.lugar) lugares.push(nuevos[0])
+    const extras = nuevos.filter(x => !lugares.includes(x))
+    if (!grupos.length) grupos.push(...lugares)
+    else if (lugares.length) {
+      const i = donde >= 0 ? donde : grupos.length === 1 && (cambia || suma) ? 0 : -1
+      // "también en Zakia" = cualquiera de los dos; "mejor en Zakia" = ese.
+      if (i >= 0) grupos[i] = [...new Set([...(suma && !cambia ? grupos[i].split(' o ') : []), ...lugares.join(' o ').split(' o ')])].join(' o ')
+      // Antes solo había dicho "con alberca": el lugar se agrega.
+      else grupos.push(...lugares)
+    }
     // "con alberca" = además del lugar.
-    else busqueda = [busqueda, ...f.busqueda.split(', ').filter(x => !busqueda.split(', ').includes(x))].join(', ')
+    busqueda = [...new Set([...grupos, ...extras])].join(', ')
   }
   return {
     f, sumada: true, limpiar: false,
@@ -263,6 +284,26 @@ export function combinarFrase(antes: FiltrosFrase, texto: string): { f: FraseEnt
       precioMin: min, precioMax: max, amueblada: f.operacion === 'venta' ? null : f.amueblada ?? antes.amueblada,
     },
   }
+}
+
+/**
+ * Los nombres de zonas y desarrollos que salen en las direcciones ("Milenio III,
+ * Querétaro" → "milenio iii", "milenio"). Así el buscador distingue un lugar de
+ * una característica: "a 4 min del Tec Milenio" en una descripción no hace que
+ * una casa de Corregidora esté en Milenio.
+ */
+export function lugaresDe(direcciones: (string | null | undefined)[]): Set<string> {
+  const n = new Map<string, number>()
+  for (const d of direcciones) {
+    const suyos = new Set<string>()
+    for (const parte of normalizar(d).split(',')) {
+      const x = parte.replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:fraccionamiento|fracc|residencial|condominio|colonia|col)\s+/, '')
+      if (x.length < 4 || /^\d+$/.test(x)) continue
+      for (const y of [x, x.replace(/\s+(?:i{1,3}|iv|v|\d+)$/, '')]) { suyos.add(y); suyos.add(y.replace(/^(?:el|la|los|las)\s+/, '')) }
+    }
+    suyos.forEach(x => n.set(x, (n.get(x) ?? 0) + 1))
+  }
+  return new Set([...n].filter(([, c]) => c >= 2).map(([x]) => x))
 }
 
 /** "zibata o zakia, alberca" → [["zibata","zakia"],["alberca"]] (y de o). */
