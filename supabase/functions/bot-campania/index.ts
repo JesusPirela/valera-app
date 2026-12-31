@@ -589,7 +589,16 @@ Devuelve SOLO JSON:
 // perfiló. Usa la plantilla aprobada "Se te asignó un nuevo lead en tu CRM"
 // (TWILIO_CONTENT_SID). Las variables no pueden llevar saltos de línea.
 // deno-lint-ignore no-explicit-any
-async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?: string | null; telefono?: string | null; perfil?: any; cita?: any; campanias?: { nombre?: string | null } | null }, citaTxt?: string | null) {
+// Por qué le llega el cliente al asesor (va en el aviso de WhatsApp).
+const POR_QUE: Record<string, string> = {
+  cita: 'quiere visitar una casa (cita por confirmar)',
+  pidio_asesor: 'pidió hablar con un asesor',
+  sin_opciones: 'el bot no encontró casas que encajen con lo que busca',
+  perfilado: 'el bot ya lo perfiló y le mandó opciones',
+  'perfilado por el bot': 'el bot ya lo perfiló y le mandó opciones',
+  'dejó de contestar al bot': 'platicó con el bot y dejó de contestar; ya tiene datos para que le escribas',
+}
+async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?: string | null; telefono?: string | null; perfil?: any; cita?: any; campanias?: { nombre?: string | null } | null; mensajes?: Msg[] | null }, citaTxt?: string | null, porque?: string | null) {
   try {
     if (!asesorId) return
     const { data: pf } = await db.from('profiles').select('telefono').eq('id', asesorId).maybeSingle()
@@ -597,8 +606,18 @@ async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?:
     if (tel.length !== 10) return
     const p = conv.perfil ?? {}
     const cita = citaTxt ?? conv.cita?.texto ?? null
-    const datos = [p.operacion === 'renta' ? 'Renta' : p.operacion ? 'Compra' : null, p.zona, p.presupuesto ? dinero(p.presupuesto) : null, p.pago, p.recamaras ? `${p.recamaras} recámaras` : null].filter(Boolean).join(' · ')
-    const extra = (`🤖 Perfilado por el bot${datos ? `: ${datos}` : ''}.` + (cita ? ` 📅 Cita por confirmar: ${cita}.` : '')).replace(/\s+/g, ' ').slice(0, 300)
+    // Todo lo que se sabe del cliente, en una línea (las plantillas de WhatsApp no aceptan saltos de línea).
+    const pres = p.presupuesto ? (p.presupuesto_min && p.presupuesto_min < p.presupuesto ? `${dinero(p.presupuesto_min)} a ${dinero(p.presupuesto)}` : `hasta ${dinero(p.presupuesto)}`) : null
+    const datos = [p.operacion === 'renta' ? 'Renta' : p.operacion ? 'Compra' : null, p.tipo, p.zona ? corregirZonas(String(p.zona)) : null, p.cerca_de ? `cerca de ${p.cerca_de}` : null,
+      pres, p.pago ? `pago ${p.pago}` : null, p.recamaras ? `${p.recamaras} recámaras` : null, p.cuando ? `para ${p.cuando}` : null,
+      p.zona_no?.length ? `no quiere ${p.zona_no.join(', ')}` : null, p.email ? `correo ${p.email}` : null].filter(Boolean).join(' · ')
+    const ms = (conv.mensajes ?? []) as Msg[]
+    const vio = [...new Set(ms.flatMap(m => m.props ?? []))].slice(-6)
+    const ultimo = [...ms].reverse().find(esRespuestaReal)?.texto
+    const motivo = porque ? (POR_QUE[porque] ?? porque) : 'el bot ya lo perfiló'
+    const extra = (`🤖 Por qué te llega: ${motivo}.` + (datos ? ` Busca: ${datos}.` : '') + (vio.length ? ` Casas que le mandó el bot: ${vio.join(', ')}.` : '')
+      + (cita ? ` 📅 Cita por confirmar: ${cita}.` : '') + (ultimo ? ` Lo último que escribió: "${String(ultimo).slice(0, 120)}".` : ''))
+      .replace(/\s+/g, ' ').slice(0, 900)
     const linea = lineaActiva()
     const campania = limpiarCampania(String(conv.campanias?.nombre ?? '')).replace(/\s+/g, ' ').trim().slice(0, 80) || 'Campaña de Facebook'
     const av = avisoAsesor(linea, campania, conv.nombre || 'Cliente', String(conv.telefono ?? '').replace(/\D/g, '').slice(-10) || 's/n', extra)
@@ -779,7 +798,7 @@ async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string, 
   }).eq('id', cv.id)
   if (cv.lead_id) await db.from('leads_campania').update({ cliente_id: cid }).eq('id', cv.lead_id)
   if (cv.simulacion === false && !silencioso) {
-    await avisarAsesorWA(db, destino, { nombre: cv.nombre, telefono: cv.telefono, perfil: pf, campanias: cv.campanias }, cv.cita?.texto ?? null)
+    await avisarAsesorWA(db, destino, { nombre: cv.nombre, telefono: cv.telefono, perfil: pf, campanias: cv.campanias, mensajes: cv.mensajes }, cv.cita?.texto ?? null, detalle)
     await mandarContactoAsesor(db, cv.id, destino, String(cv.telefono ?? ''), lineaDePlatica(cv.mensajes ?? []))
   }
   return { r: 'ok', destino }
@@ -1611,8 +1630,9 @@ serve(async (req) => {
         const { error } = await db.rpc('bot_asignar', { p_conv: id, p_asesor: asesor })
         if (error) { errores.push(error.message); continue }
         ok++
-        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita').eq('id', id).maybeSingle()
-        if (cv) await avisarAsesorWA(db, asesor, cv)
+        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita, mensajes, campanias(nombre)').eq('id', id).maybeSingle()
+        // deno-lint-ignore no-explicit-any
+        if (cv) await avisarAsesorWA(db, asesor, cv as any, null, 'te tocó por turno de la pool (se asignó desde el embudo del bot)')
       }
       return json({ ok, errores })
     }
@@ -1625,9 +1645,9 @@ serve(async (req) => {
         const { error } = await db.rpc('bot_asignar', { p_conv: id, p_asesor: body.asignar.asesor })
         if (error) { errores.push(error.message); continue }
         ok++
-        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita, campanias(nombre)').eq('id', id).maybeSingle()
+        const { data: cv } = await db.from('bot_conversaciones').select('nombre, telefono, perfil, cita, mensajes, campanias(nombre)').eq('id', id).maybeSingle()
         // deno-lint-ignore no-explicit-any
-        if (cv) await avisarAsesorWA(db, body.asignar.asesor, cv as any)
+        if (cv) await avisarAsesorWA(db, body.asignar.asesor, cv as any, null, 'te lo asignaron desde el embudo del bot')
       }
       return json({ ok, errores })
     }
@@ -2129,6 +2149,7 @@ serve(async (req) => {
     if (texto && !esCaptacion && !/VR-?\s?\d/i.test(mensaje))
       texto = quitarCodigos(texto, new Map([...conocidas].map(([cod, v]) => [cod, v.precio])))
 
+    let sinOpciones = false
     // SIN OPCIONES: ya está perfilado y no hay ninguna casa que encaje (ni
     // nuevas ni enviadas antes). No se le deja colgado con "¿otra zona?": se le
     // dice que lo contacta su asesor y se le pasa (WhatsApp + popup al asesor).
@@ -2137,6 +2158,7 @@ serve(async (req) => {
       const zonaTxt = perfil.zona ? ` en ${String(perfil.zona).replace(/\s*\(.*\)\s*$/, '').toLowerCase()}` : ''
       texto = `Por ahora no tenemos una opción que encaje exacto con lo que buscas${zonaTxt}. Te va a contactar ${quien} para buscarte más opciones y ayudarte personalmente 😊`
       accion = 'pasar_asesor'
+      sinOpciones = true
       mostrar.length = 0
     }
 
@@ -2265,7 +2287,7 @@ serve(async (req) => {
           await db.from('interacciones').insert({ cliente_id: conv.cliente_id, user_id: conv.asignado_a, tipo: 'nota', descripcion: `${nota}\n\n💬 Plática con el bot:\n${platica}` })
           await alCrmDeLeads(db, conv.cliente_id, conv.asignado_a, citaTxt ? 'el bot le agendó cita' : 'perfilado por el bot',
             `${conv.nombre ?? 'Tu lead'}${citaTxt ? ` quiere visitar: ${citaTxt}. Confírmale por WhatsApp.` : ' ya está perfilado. Escríbele.'}`)
-          await avisarAsesorWA(db, conv.asignado_a, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, citaTxt)
+          await avisarAsesorWA(db, conv.asignado_a, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias, mensajes: nuevosMsgs }, citaTxt, sinOpciones ? 'sin_opciones' : motivo)
         }
         await db.from('bot_conversaciones').update({ estado: 'asignado', asignado_at: new Date().toISOString() }).eq('id', conv.id)
         estado = 'asignado'; asignadoA = asesor
@@ -2290,7 +2312,7 @@ serve(async (req) => {
             }
             const { data: pd } = await db.from('profiles').select('nombre').eq('id', destino).maybeSingle()
             estado = 'asignado'; asignadoA = pd?.nombre ? String(pd.nombre).replace(/^Asesor\s+/i, '') : asesor
-            await avisarAsesorWA(db, destino, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias }, cita?.texto ?? conv.cita?.texto)
+            await avisarAsesorWA(db, destino, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias, mensajes: nuevosMsgs }, cita?.texto ?? conv.cita?.texto, sinOpciones ? 'sin_opciones' : motivo)
             asesorFinal = destino
             if (conv.simulacion === false) await mandarContactoAsesor(db, conv.id, destino, telefono, lineaR)
           }
