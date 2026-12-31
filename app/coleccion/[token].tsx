@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase'
 import { thumb } from '../../lib/img'
 import { formatPrecioLang, tipoLabel } from '../../lib/ficha-i18n'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import ElegirVisita from '../../components/ElegirVisita'
 import MapaColeccion from '../../components/MapaColeccion'
 import { puntosCercanos } from '../../components/MapaColeccion.tipos'
 
@@ -165,13 +166,20 @@ export default function ColeccionPublica() {
 
   // "Quiero visitarla" de UNA casa: WhatsApp al asesor con esa casa y su ficha.
   // Además queda guardado y le llega el aviso en la app, por si no manda el mensaje.
-  function quieroVisitar(it: Item) {
-    responder(it, 'visitar')
+  const [visitaItem, setVisitaItem] = useState<Item | null>(null)
+  function quieroVisitar(it: Item) { setVisitaItem(it) }
+  async function enviarVisita(it: Item, dia: string, hora: string) {
+    setVisitaItem(null)
+    // Guarda la respuesta y avisa al asesor con día y hora; si falla, el aviso simple de siempre.
+    const { data, error } = await supabase.rpc('solicitar_visita', { p_codigo: it.codigo, p_dia: dia, p_hora: hora, p_token: token })
+    if (!error && (data as any)?.ok) {
+      if (it.respuesta !== undefined) setCol(c => c && ({ ...c, items: c.items.map(i => i.propiedad_id === it.propiedad_id ? { ...i, respuesta: 'visitar', respuesta_motivo: null } : i) }))
+    } else responder(it, 'visitar')
     const tel = (col?.agente?.telefono ?? '').replace(/\D/g, '')
     if (!tel) return
     const num = tel.length === 10 ? `52${tel}` : tel
     const nom = col?.agente?.nombre ? ' ' + String(col.agente.nombre).split(/\s+/)[0] : ''
-    const msg = `Hola${nom}, me gustaría visitar esta casa: ${it.titulo} (${it.codigo}) https://valeraapp.valerarealestate.com/ficha/${it.codigo}`
+    const msg = `Hola${nom}, me gustaría visitar esta casa: ${it.titulo} (${it.codigo}) https://valeraapp.valerarealestate.com/ficha/${it.codigo}\n📅 Tentativamente: el ${dia} a las ${hora}`
     abrirChatWhatsApp(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`)
   }
 
@@ -192,6 +200,8 @@ export default function ColeccionPublica() {
   return (
     <ScrollView ref={scrollRef} style={s.page} contentContainerStyle={{ alignItems: 'center', paddingBottom: 120 }}>
       <View style={[s.wrap, { width: cardW }]}>
+        <ElegirVisita visible={!!visitaItem} color={TEAL} onCerrar={() => setVisitaItem(null)}
+          onEnviar={({ dia, hora }) => { if (visitaItem) enviarVisita(visitaItem, dia, hora) }} />
         <Text style={s.marca}>VALERA REAL ESTATE</Text>
         <Text style={s.titulo}>
           {col.es_invitacion ? 'Nuestro catálogo, en una sola app' : (col.titulo || 'Propiedades seleccionadas para ti')}

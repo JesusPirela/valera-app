@@ -15,6 +15,7 @@ import {
   IdiomaFicha, tf, tipoLabel, formatPrecioLang, traducirFicha,
 } from '../../lib/ficha-i18n'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import ElegirVisita from '../../components/ElegirVisita'
 
 type Propiedad = {
   id: string
@@ -46,6 +47,7 @@ export default function FichaPublica() {
   // ?t=<teléfono>: links viejos de "Copiar ficha" (solo el número).
   const { codigo, lang, a, t } = useLocalSearchParams<{ codigo: string; lang?: string; a?: string; t?: string }>()
   const [asesor, setAsesor] = useState<{ nombre: string | null; telefono: string } | null>(null)
+  const [elegirVisita, setElegirVisita] = useState(false)
   const [propiedad, setPropiedad] = useState<Propiedad | null>(null)
   const [loading, setLoading]   = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -391,15 +393,24 @@ export default function FichaPublica() {
       {asesor && (() => {
         const en = idioma === 'en'
         const nom = asesor.nombre ? asesor.nombre.split(/\s+/)[0] : ''
-        const msgVisita = en
-          ? `Hi${nom ? ' ' + nom : ''}, I'd like to visit this property: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}`
-          : `Hola${nom ? ' ' + nom : ''}, me gustaría visitar esta casa: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}`
+        const msgVisita = (dia: string, hora: string) => en
+          ? `Hi${nom ? ' ' + nom : ''}, I'd like to visit this property: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}\n📅 Tentatively: ${dia} at ${hora}`
+          : `Hola${nom ? ' ' + nom : ''}, me gustaría visitar esta casa: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}\n📅 Tentativamente: el ${dia} a las ${hora}`
         const msgInfo = en
           ? `Hi${nom ? ' ' + nom : ''}, I have a question about ${propiedad.codigo}: ${linkPublico}`
           : `Hola${nom ? ' ' + nom : ''}, tengo una pregunta sobre la ${propiedad.codigo}: ${linkPublico}`
         const wa = (m: string) => abrirChatWhatsApp(`https://wa.me/52${asesor.telefono}?text=${encodeURIComponent(m)}`)
         return (
           <View style={s.asesorBar}>
+            <ElegirVisita visible={elegirVisita} en={en} color={TEAL} onCerrar={() => setElegirVisita(false)}
+              onEnviar={({ dia, hora }) => {
+                setElegirVisita(false)
+                // Aviso en la app del asesor (solo links nuevos con su id).
+                if (a && /^[0-9a-f-]{36}$/i.test(String(a))) {
+                  supabase.rpc('solicitar_visita', { p_codigo: propiedad.codigo, p_dia: dia, p_hora: hora, p_asesor: a }).then(undefined, () => {})
+                }
+                wa(msgVisita(dia, hora))
+              }} />
             <View style={s.asesorInfo}>
               <View style={s.asesorAvatar}><Text style={s.asesorAvatarTxt}>{(asesor.nombre ?? 'V').trim().charAt(0).toUpperCase()}</Text></View>
               <View style={{ flex: 1 }}>
@@ -408,7 +419,7 @@ export default function FichaPublica() {
               </View>
             </View>
             <View style={s.asesorBtns}>
-              <TouchableOpacity style={[s.asesorBtn, s.asesorBtnMain]} onPress={() => wa(msgVisita)} activeOpacity={0.85} accessibilityRole="button">
+              <TouchableOpacity style={[s.asesorBtn, s.asesorBtnMain]} onPress={() => setElegirVisita(true)} activeOpacity={0.85} accessibilityRole="button">
                 <Text style={s.asesorBtnMainTxt}>{en ? '📅 I want to visit it' : '📅 Quiero visitarla'}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={s.asesorBtn} onPress={() => wa(msgInfo)} activeOpacity={0.85} accessibilityRole="button">
