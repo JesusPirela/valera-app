@@ -106,6 +106,7 @@ jobs:
           Header always set Referrer-Policy "strict-origin-when-cross-origin"
           Header always set Permissions-Policy "camera=(), microphone=(self), geolocation=()"
           Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+          Header always set Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests"
 
           <FilesMatch "\.html$">
             Header set Cache-Control "no-cache, no-store, must-revalidate"
