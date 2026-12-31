@@ -2193,7 +2193,15 @@ serve(async (req) => {
       // Plática real: la respuesta sale por WhatsApp (texto y una foto por
       // propiedad, con su código y precio).
       if (conv.simulacion === false) {
-        const env = await enviarWA(telefono, { texto, linea: lineaR })
+        // Con fotos: mensaje → fotos → la pregunta al final (si la pregunta va antes
+        // de las fotos, lo último que ve el cliente son fotos y no sabe qué contestar).
+        let intro = texto, preguntaFinal: string | null = null
+        if (mostrar.length) {
+          const m = texto.match(/(¿[^¿]*\?)\s*$/)
+          if (m && texto.slice(0, m.index).trim()) { intro = texto.slice(0, m.index).trim(); preguntaFinal = m[1].trim() }
+          else if (!m) preguntaFinal = mostrar.length > 1 ? '¿Cuál te llama más la atención?' : '¿Qué te parece? ¿Te gustaría verla?'
+        }
+        const env = await enviarWA(telefono, { texto: intro, linea: lineaR })
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
         for (const pr of mostrar) {
           // Sin foto que WhatsApp acepte (webp): van sus datos y su liga de todos modos.
@@ -2204,7 +2212,16 @@ serve(async (req) => {
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
         }
-        await db.from('bot_conversaciones').update({ mensajes: [...nuevosMsgs.slice(0, -1), { ...nuevosMsgs[nuevosMsgs.length - 1], fotos }] }).eq('id', conv.id)
+        let cierre: Msg | null = null
+        if (preguntaFinal) {
+          // Las fotos tardan más en llegar que el texto: una pausa para que la pregunta caiga después.
+          await new Promise(r => setTimeout(r, 3000))
+          const e3 = await enviarWA(telefono, { texto: preguntaFinal, linea: lineaR })
+          if (!e3.ok) console.warn('[bot-campania] pregunta final', e3.error)
+          else cierre = { rol: 'bot', texto: preguntaFinal, at: new Date().toISOString(), desde: desdeR, ...(e3.sid ? { sid: e3.sid } : {}) } as Msg
+        }
+        const ultimoBot = { ...nuevosMsgs[nuevosMsgs.length - 1], fotos, ...(cierre ? { texto: intro } : {}) }
+        await db.from('bot_conversaciones').update({ mensajes: [...nuevosMsgs.slice(0, -1), ultimoBot, ...(cierre ? [cierre] : [])] }).eq('id', conv.id)
       }
       // Ya era cliente de un asesor (lo mandaron al bot desde Leads de campaña):
       // en cuanto está listo se le actualiza SU ficha y se le avisa.
