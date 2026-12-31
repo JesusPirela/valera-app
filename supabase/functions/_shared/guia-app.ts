@@ -166,7 +166,7 @@ export const ARTICULOS: Articulo[] = [
       'Tu cliente ve un mapa con el precio de cada propiedad y el botón "📍 Ver en el mapa". Las que no tienen ubicación en su ficha no salen en el mapa.',
       'Mándala con "Enviar por WhatsApp" o "Copiar link". "Con formulario" manda el link con un formulario para que el cliente deje sus datos.',
     ],
-    despues: 'En la colección ves cuántas veces la abrieron ("👁 La abrió"), cuáles marcó como favoritas ("❤️ Favorita del cliente"), cuáles quiere visitar ("📅 Quiere visitarla", también te llega aviso), cuáles descartó y por qué ("👎", precio, zona o tamaño) y quién se registró en el formulario. Además te llega el aviso "👀 … abrió tu colección" cuando la abre, con las propiedades que vio.',
+    despues: 'En la colección ves cuántas veces la abrieron ("👁 La abrió"), cuáles marcó como favoritas ("❤️ Favorita del cliente"), cuáles quiere visitar ("📅 Quiere visitarla": su mensaje llega al WhatsApp de Valera con tu nombre como asesor, y a ti te llega aviso), cuáles descartó y por qué ("👎", precio, zona o tamaño) y quién se registró en el formulario. Además te llega el aviso "👀 … abrió tu colección" cuando la abre, con las propiedades que vio.',
     errores: [
       'Si el cliente no tiene presupuesto en su ficha, "✨ Colección en un toque" no puede elegir: ponlo o arma la colección tú.',
       'Si borras la colección, el link deja de funcionar para el cliente.',

@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase'
 import { thumb } from '../../lib/img'
 import { formatPrecioLang, tipoLabel } from '../../lib/ficha-i18n'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { VALERA_WA } from '../../lib/cita'
 import MapaColeccion from '../../components/MapaColeccion'
 import { puntosCercanos } from '../../components/MapaColeccion.tipos'
 
@@ -163,16 +164,14 @@ export default function ColeccionPublica() {
     abrirChatWhatsApp(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`)
   }
 
-  // "Quiero visitarla" de UNA casa: WhatsApp al asesor con esa casa y su ficha.
-  // Además queda guardado y le llega el aviso en la app, por si no manda el mensaje.
+  // "Quiero visitarla" de UNA casa: WhatsApp CENTRAL de Valera con esa
+  // casa, su ficha y quién es su asesor (para saber de quién es el cliente).
+  // Además queda guardado y al asesor le llega el aviso en la app, por si no manda el mensaje.
   function quieroVisitar(it: Item) {
     responder(it, 'visitar')
-    const tel = (col?.agente?.telefono ?? '').replace(/\D/g, '')
-    if (!tel) return
-    const num = tel.length === 10 ? `52${tel}` : tel
-    const nom = col?.agente?.nombre ? ' ' + String(col.agente.nombre).split(/\s+/)[0] : ''
-    const msg = `Hola${nom}, me gustaría visitar esta casa: ${it.titulo} (${it.codigo}) https://valeraapp.valerarealestate.com/ficha/${it.codigo}`
-    abrirChatWhatsApp(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`)
+    const nom = col?.agente?.nombre?.trim()
+    const msg = `Hola, me gustaría visitar esta casa: ${it.titulo} (${it.codigo}) https://valeraapp.valerarealestate.com/ficha/${it.codigo}${nom ? `\nMi asesor es ${nom}.` : ''}`
+    abrirChatWhatsApp(`https://wa.me/${VALERA_WA}?text=${encodeURIComponent(msg)}`)
   }
 
   if (loading) {
@@ -282,7 +281,7 @@ export default function ColeccionPublica() {
                   {it.m2 != null ? <Text style={s.spec}>📐 {it.m2} m²</Text> : null}
                 </View>
                 {it.motivo ? <Text style={s.motivo}>💡 {it.motivo}</Text> : null}
-                {!col.es_invitacion && (col.agente?.telefono || it.respuesta !== undefined) ? (
+                {!col.es_invitacion ? (
                   <TouchableOpacity style={s.visitarBtn} onPress={(e) => { e.stopPropagation?.(); quieroVisitar(it) }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={`Quiero visitar ${it.titulo}`}>
                     <Text style={s.visitarTxt}>{it.respuesta === 'visitar' ? '✓ Quieres visitarla' : '📅 Quiero visitarla'}</Text>
                   </TouchableOpacity>

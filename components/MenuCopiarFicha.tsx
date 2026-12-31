@@ -1,7 +1,8 @@
 // Copiar el link de una ficha, en dos versiones:
 //  · Link solo: la ficha tal cual.
 //  · Con mis datos: la ficha + una barra abajo con el nombre del asesor y los
-//    botones "Quiero visitarla" y WhatsApp, que le escriben a ESE asesor (?a=<id>).
+//    botones "Quiero visitarla" (al WhatsApp central de Valera, con el nombre del
+//    asesor) y WhatsApp (a ESE asesor) (?a=<id>).
 // Funciona igual en web y en el celular (un Modal, no Alert: en web Alert no
 // muestra botones).
 import { useEffect, useState } from 'react'
@@ -45,7 +46,7 @@ export default function MenuCopiarFicha({ codigo, onClose, darkMode = false }: {
           </TouchableOpacity>
           <TouchableOpacity style={[st.op, st.opMain, { borderColor: '#1a6470' }]} onPress={() => copiar('datos')} disabled={!miId} accessibilityRole="button">
             <Text style={[st.opTit, { color: txt }]}>{copiado === 'datos' ? '✓ Copiado' : '👤 Con mis datos'}</Text>
-            <Text style={[st.opSub, { color: sub }]}>Abajo sale tu nombre y los botones “Quiero visitarla” y WhatsApp, que te escriben a ti.</Text>
+            <Text style={[st.opSub, { color: sub }]}>Abajo sale tu nombre, el botón “Quiero visitarla” (llega al WhatsApp de Valera y dice que eres su asesor) y WhatsApp, que te escribe a ti.</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={onClose} style={st.cancelar} accessibilityRole="button">
             <Text style={{ color: sub, fontWeight: '700' }}>Cancelar</Text>

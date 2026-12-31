@@ -15,6 +15,7 @@ import {
   IdiomaFicha, tf, tipoLabel, formatPrecioLang, traducirFicha,
 } from '../../lib/ficha-i18n'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { VALERA_WA } from '../../lib/cita'
 
 type Propiedad = {
   id: string
@@ -391,13 +392,16 @@ export default function FichaPublica() {
       {asesor && (() => {
         const en = idioma === 'en'
         const nom = asesor.nombre ? asesor.nombre.split(/\s+/)[0] : ''
+        // La visita va al WhatsApp CENTRAL de Valera y dice quién es su asesor
+        // (los links viejos ?t= solo traen el teléfono). "WhatsApp" sí le escribe a él.
+        const quien = asesor.nombre?.trim() || asesor.telefono
         const msgVisita = en
-          ? `Hi${nom ? ' ' + nom : ''}, I'd like to visit this property: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}`
-          : `Hola${nom ? ' ' + nom : ''}, me gustaría visitar esta casa: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}`
+          ? `Hi, I'd like to visit this property: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}\nMy agent is ${quien}.`
+          : `Hola, me gustaría visitar esta casa: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}\nMi asesor es ${quien}.`
         const msgInfo = en
           ? `Hi${nom ? ' ' + nom : ''}, I have a question about ${propiedad.codigo}: ${linkPublico}`
           : `Hola${nom ? ' ' + nom : ''}, tengo una pregunta sobre la ${propiedad.codigo}: ${linkPublico}`
-        const wa = (m: string) => abrirChatWhatsApp(`https://wa.me/52${asesor.telefono}?text=${encodeURIComponent(m)}`)
+        const wa = (m: string, num = `52${asesor.telefono}`) => abrirChatWhatsApp(`https://wa.me/${num}?text=${encodeURIComponent(m)}`)
         return (
           <View style={s.asesorBar}>
             <View style={s.asesorInfo}>
@@ -408,7 +412,7 @@ export default function FichaPublica() {
               </View>
             </View>
             <View style={s.asesorBtns}>
-              <TouchableOpacity style={[s.asesorBtn, s.asesorBtnMain]} onPress={() => wa(msgVisita)} activeOpacity={0.85} accessibilityRole="button">
+              <TouchableOpacity style={[s.asesorBtn, s.asesorBtnMain]} onPress={() => wa(msgVisita, VALERA_WA)} activeOpacity={0.85} accessibilityRole="button">
                 <Text style={s.asesorBtnMainTxt}>{en ? '📅 I want to visit it' : '📅 Quiero visitarla'}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={s.asesorBtn} onPress={() => wa(msgInfo)} activeOpacity={0.85} accessibilityRole="button">
