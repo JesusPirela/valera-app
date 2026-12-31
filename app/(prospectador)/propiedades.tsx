@@ -59,7 +59,7 @@ import { getDesbloqueadas } from '../../lib/publicarUnlock'
 import { fetchPublicacionesUsuario, explicarBloqueo, type PublicacionesData } from '../../lib/publicaciones'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propiedad'
-import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MenuCopiarFicha from '../../components/MenuCopiarFicha'
 
 type Propiedad = {

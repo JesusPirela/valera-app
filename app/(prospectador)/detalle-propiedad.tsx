@@ -51,7 +51,7 @@ import { olvidarPropiedad } from '../../lib/queryClient'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 
-import { crearAccionesFicha, cargarDetallePropiedad, type Propiedad, type SubidoPor } from '../../lib/ficha-acciones'
+import { crearAccionesFicha, cargarDetallePropiedad, type Propiedad, type SubidoPor } from '../../lib/ficha-acciones'
 import MenuCopiarFicha from '../../components/MenuCopiarFicha'
 
 type SimilarProp = {
