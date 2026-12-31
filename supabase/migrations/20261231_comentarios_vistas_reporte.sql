@@ -84,6 +84,10 @@ returns text language plpgsql security definer set search_path = public as $$
 declare v_tok text;
 begin
   if auth.uid() is null then raise exception 'No autenticado'; end if;
+  -- Solo asesores en adelante.
+  if not exists (select 1 from profiles where id = auth.uid() and role in ('asesor', 'supervisor', 'gerente', 'admin') and coalesce(activo, true)) then
+    raise exception 'Solo asesores en adelante pueden generar el reporte';
+  end if;
   select token into v_tok from reporte_propietario where propiedad_id = p_propiedad_id;
   if v_tok is null then
     v_tok := replace(gen_random_uuid()::text, '-', '');

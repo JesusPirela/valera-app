@@ -1571,7 +1571,7 @@ export default function DetallePropiedad() {
           </View>
         ) : null}
 
-        {!esAliado(rol) ? (
+        {esStaffSupervision(rol) ? (
           <View style={styles.seccion}>
             <View style={styles.seccionHeader}>
               <Text style={styles.seccionTitulo}>Reporte para el dueño</Text>
