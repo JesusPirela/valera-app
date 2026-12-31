@@ -61,6 +61,8 @@ import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propiedad'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MenuCopiarFicha from '../../components/MenuCopiarFicha'
+import BotonVoz from '../../components/BotonVoz'
+import { entenderFrase, terminosBusqueda } from '../../lib/busqueda-frase'
 
 type Propiedad = {
   id: string
@@ -584,6 +586,9 @@ export default function ProspectadorPropiedades() {
   const statusBarHeight = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 28) : 44
 
   const [busqueda, setBusqueda] = useState('')
+  const buscadorRef = useRef<TextInput>(null)
+  // Línea bajo el buscador: lo que escuchó el micrófono, o por qué no pudo.
+  const [avisoVoz, setAvisoVoz] = useState<string | null>(null)
   const [mostrarFiltros, setMostrarFiltros] = useState(false)
   const [toggling, setToggling] = useState<Set<string>>(new Set())
   const flatListRef = useRef<FlatList>(null)
@@ -1212,13 +1217,16 @@ export default function ProspectadorPropiedades() {
   // Así que cuando se busca algo, se le piden al servidor solo los IDS cuya
   // descripción coincide, y se cruzan con la lista que ya está en memoria. La
   // respuesta son unos cuantos kilobytes.
-  const [idsPorDescripcion, setIdsPorDescripcion] = useState<Set<string>>(new Set())
+  //
+  // Van por término: "zibata, alberca" son dos consultas (ver terminosBusqueda).
+  const [idsPorDescripcion, setIdsPorDescripcion] = useState<Map<string, Set<string>>>(new Map())
   useEffect(() => {
-    const q = normalizar(busqueda.trim())
     // Con menos de 3 letras saldría media base; no vale la pena la consulta.
-    if (q.length < 3) { setIdsPorDescripcion(new Set()); return }
+    const terminos = [...new Set(terminosBusqueda(busqueda).flat())].filter(q => q.length >= 3).slice(0, 6)
+    if (!terminos.length) { setIdsPorDescripcion(new Map()); return }
     let vivo = true
     const t = setTimeout(async () => {
+      const pares = await Promise.all(terminos.map(async (q) => {
       const { data } = await supabase
         .from('propiedades')
         .select('id')
@@ -1227,7 +1235,9 @@ export default function ProspectadorPropiedades() {
         // y se perdian 257 propiedades sin aviso. Son solo ids (36 bytes),
         // asi que caben de sobra.
         .limit(3000)
-      if (vivo) setIdsPorDescripcion(new Set((data ?? []).map((x: any) => x.id)))
+      return [q, new Set<string>((data ?? []).map((x: any) => x.id))] as const
+      }))
+      if (vivo) setIdsPorDescripcion(new Map(pares))
     }, 350)
     return () => { vivo = false; clearTimeout(t) }
   }, [busqueda])
@@ -1290,10 +1300,11 @@ export default function ProspectadorPropiedades() {
     // encuentra precios y un código sigue encontrando su propiedad, aunque
     // los dígitos también sirvan de prefijo de precio.
     const matchPrecio = parsearPrecioBusqueda(busqueda)
-    const q = normalizar(busqueda.trim())
-    const qDigits = q.replace(/\D/g, '')
-    propiedadesFiltradas = propiedadesFiltradas.filter((p) => {
-      if (matchPrecio && matchPrecio(p.precio)) return true
+    // Cada término (separado por ", ") tiene que cumplirse; dentro de uno, " o "
+    // es cualquiera de los dos. Una búsqueda normal es un solo término.
+    const terminos = terminosBusqueda(busqueda)
+    const coincide = (p: Propiedad, q: string) => {
+      const qDigits = q.replace(/\D/g, '')
       const cod = normalizar(p.codigo)
       // Código tolerante a ceros: "4", "004" y "vr-004" encuentran VR-004
       const codMatch = cod.includes(q) || (qDigits !== '' && cod.replace(/\D/g, '').includes(qDigits))
@@ -1305,8 +1316,11 @@ export default function ProspectadorPropiedades() {
         // Y lo que solo está en la descripción: "alberca", "roof garden",
         // "una planta", "inversión", "amueblada". Los ids los trajo el
         // servidor aparte.
-        idsPorDescripcion.has(p.id)
-    })
+        !!idsPorDescripcion.get(q)?.has(p.id)
+    }
+    propiedadesFiltradas = propiedadesFiltradas.filter(p =>
+      (matchPrecio != null && matchPrecio(p.precio)) ||
+      (terminos.length > 0 && terminos.every(ops => ops.some(q => coincide(p, q)))))
   }
   if (filtroPublicadas === 'publicadas') propiedadesFiltradas = propiedadesFiltradas.filter(p => (publicaciones[p.id] ?? 0) > 0)
   // Solo filtrar cuando el query de publicaciones ya cargó correctamente.
@@ -1566,11 +1580,22 @@ export default function ProspectadorPropiedades() {
     precioMin, precioMax, nueva: filtroNueva, exclusiva: filtroExclusiva, destacada: filtroDestacada,
   }), [busqueda, filtroOperacion, filtroTipo, filtroRecamaras, precioMin, precioMax, filtroNueva, filtroExclusiva, filtroDestacada])
 
+  // Quien escribe (o dicta con el teclado) la frase completa: se le ofrece
+  // convertirla en filtros, sin cambiarle nada hasta que la toque.
+  const frase = useMemo(() => {
+    if (!/\S\s+\S/.test(busqueda.trim()) || parsearPrecioBusqueda(busqueda)) return null
+    const f = entenderFrase(busqueda)
+    if (!f.filtros || /^VR-/.test(f.busqueda)) return null
+    return etiquetaBusqueda({ ...f, busqueda: f.busqueda || undefined }) + (f.amueblada === true ? ' · Amueblada' : f.amueblada === false ? ' · Sin amueblar' : '')
+  }, [busqueda])
+
   // Auto-guardar la búsqueda cuando el usuario deja de teclear/ajustar (1.6 s).
+  // Una frase sin convertir en filtros no se guarda: así como está no encuentra nada.
   useEffect(() => {
+    if (frase) return
     const t = setTimeout(() => { guardarBusqueda(filtrosSnapshot).then(setRecientes) }, 1600)
     return () => clearTimeout(t)
-  }, [filtrosSnapshot])
+  }, [filtrosSnapshot, frase])
 
   // Retomar una búsqueda guardada: reaplica todos sus filtros.
   function aplicarBusqueda(b: BusquedaGuardada) {
@@ -1583,6 +1608,22 @@ export default function ProspectadorPropiedades() {
     setFiltroNueva((b.nueva ?? null) as FiltroNueva)
     setFiltroExclusiva(!!b.exclusiva)
     setFiltroDestacada(!!b.destacada)
+  }
+  // Una frase (dicha o escrita) → filtros. Lo que no es filtro queda en el buscador.
+  function aplicarFrase(texto: string, dicha: boolean) {
+    const f = entenderFrase(texto)
+    if (!f.filtros && !f.busqueda) {
+      setAvisoVoz(`Escuché "${texto}", pero no encontré qué buscar. Prueba: "casa en Zibatá, 3 recámaras, hasta 3 millones".`)
+      return
+    }
+    const pesos = (v: string) => (v ? Number(v).toLocaleString('en-US') : '')
+    aplicarBusqueda({ id: '', ts: 0, busqueda: f.busqueda, operacion: f.operacion, tipo: f.tipo, recamaras: f.recamaras, precioMin: pesos(f.precioMin), precioMax: pesos(f.precioMax) })
+    setFiltroAmueblada(f.amueblada)
+    if (f.estado) setFiltroEstado(f.estado)
+    setAvisoVoz([
+      dicha ? `🎤 "${texto}"` : null,
+      f.sinFiltro.length ? `Todavía no se puede filtrar por ${f.sinFiltro.join(' ni ')}.` : null,
+    ].filter(Boolean).join('  ·  ') || null)
   }
   async function quitarReciente(id: string) {
     setRecientes(await borrarBusqueda(id))
@@ -2061,18 +2102,36 @@ export default function ProspectadorPropiedades() {
             <View style={[styles.searchWrapper, { backgroundColor: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.95)' }]}>
               <Text style={styles.searchIcon}>🔍</Text>
               <TextInput
+                ref={buscadorRef}
+                returnKeyType="search"
+                onSubmitEditing={() => { if (frase) aplicarFrase(busqueda, false) }}
                 style={[styles.searchInput, { color: darkMode ? '#fff' : '#1a1a2e' }]}
                 placeholder="Buscar o precio (ej. 2,5)"
                 placeholderTextColor={darkMode ? 'rgba(255,255,255,0.6)' : '#666'}
                 value={busqueda}
-                onChangeText={setBusqueda}
+                onChangeText={t => { setBusqueda(t); setAvisoVoz(null) }}
                 autoCapitalize="none"
                 autoCorrect={false}
                 clearButtonMode="while-editing"
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
               />
+              <BotonVoz
+                color={darkMode ? '#fff' : '#1a6470'}
+                onTexto={t => aplicarFrase(t, true)}
+                onAviso={setAvisoVoz}
+                onSinGrabadora={() => {
+                  buscadorRef.current?.focus()
+                  setAvisoVoz('Toca el micrófono de tu teclado y di, por ejemplo: "casa en Zibatá, 3 recámaras, hasta 3 millones".')
+                }}
+              />
             </View>
+            {frase ? (
+              <TouchableOpacity style={[styles.recienteChip, { alignSelf: 'flex-start', marginTop: 8, maxWidth: '100%' }]} onPress={() => aplicarFrase(busqueda, false)} activeOpacity={0.8} accessibilityRole="button">
+                <Text style={[styles.recienteChipTxt, { flexShrink: 1 }]} numberOfLines={1}>✨ Buscar: {frase}</Text>
+              </TouchableOpacity>
+            ) : null}
+            {avisoVoz ? <Text style={styles.avisoVoz} accessibilityLiveRegion="polite">{avisoVoz}</Text> : null}
 
             {/* Búsquedas recientes (historial): toca para retomar */}
             {recientes.length > 0 && (
@@ -2339,6 +2398,7 @@ const styles = StyleSheet.create({
     paddingLeft: 12, paddingRight: 9, paddingVertical: 7,
   },
   recienteChipTxt: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  avisoVoz: { color: '#fff', fontSize: 12.5, lineHeight: 17, marginTop: 7 },
   searchInput: {
     flex: 1,
     height: '100%',

@@ -1,0 +1,217 @@
+// Entiende una búsqueda dicha como se habla: "casa en Zibatá de 3 recámaras,
+// hasta 3 millones y con alberca" → filtros + lo que queda para buscar en texto.
+//
+// Sin IA: reglas fijas. La usa el micrófono del buscador de Propiedades y
+// también quien escribe la frase completa. Lo que no reconoce NO se inventa:
+// se queda como texto a buscar, y lo que la app no sabe filtrar (baños, metros)
+// se regresa en `sinFiltro` para decírselo a la persona.
+//
+// Cómo queda el texto (lo entiende el buscador, ver terminosBusqueda):
+//   ", " = que cumpla las dos cosas     "zibata, alberca"
+//   " o " = cualquiera de las dos       "zibata o zakia"
+
+import { normalizar } from './texto'
+import { detectarEstadoMexico } from './estados-mexico'
+
+export type FraseEntendida = {
+  busqueda: string
+  operacion: 'venta' | 'renta' | null
+  tipo: 'casa' | 'departamento' | 'local' | 'terreno' | null
+  recamaras: number | null
+  precioMin: string
+  precioMax: string
+  amueblada: boolean | null
+  /** 'todas' si nombró un lugar fuera de Querétaro; null = no dijo. */
+  estado: 'queretaro' | 'todas' | null
+  sinFiltro: string[]
+  /** Cuántos filtros reconoció (sin contar el texto que queda). */
+  filtros: number
+}
+
+const NUM: Record<string, number> = {
+  un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+  once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19,
+  veinte: 20, veinticinco: 25, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90,
+  cien: 100, ciento: 100, doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500, seiscientos: 600,
+  setecientos: 700, ochocientos: 800, novecientos: 900,
+}
+const PAL = Object.keys(NUM).sort((a, b) => b.length - a.length).join('|')
+// Un número en cifras o en palabras ("ochocientos cincuenta", "treinta y cinco").
+const N = `(?:\\d+(?:\\.\\d+)?|(?:${PAL})(?:\\s+(?:y\\s+)?(?:${PAL}))*)`
+const UNI = '(?:millones|millon|mdp|mdd|melones|melon|mil|k|m)'
+// Un monto: "3 millones", "3.5 mdp", "millon y medio", "2 millones 800 mil", "$2500000"
+const MONTO = `(?:medio\\s+millon|(?:${N}\\s+y\\s+medio\\s+millones)|(?:${N}\\s*)?${UNI}(?![a-z])(?:\\s+y\\s+medio|(?:\\s+(?:con\\s+)?${N}(?:\\s*mil\\b)?(?!\\s*(?:rec|cuart|habit|dorm|ban|m2|metro|plant|piso|estac|coche)))?)|\\d{4,}(?:\\.\\d+)?)`
+
+function aNum(t: string): number {
+  if (/^\d/.test(t)) return parseFloat(t)
+  return t.split(/\s+/).reduce((s, w) => s + (NUM[w] ?? 0), 0)
+}
+
+/** El monto en pesos. "2 millones 800" y "2 millones 800 mil" son lo mismo. */
+export function montoDe(texto: string): number | null {
+  const t = texto.trim()
+  if (/^medio\s+millon/.test(t)) return 500_000
+  let m = t.match(new RegExp(`^(${N})\\s+y\\s+medio\\s+millones$`))
+  if (m) return (aNum(m[1]) + 0.5) * 1e6
+  m = t.match(new RegExp(`^(${N})?\\s*(${UNI})(?:\\s+(y\\s+medio)|\\s+(?:con\\s+)?(${N})\\s*(mil)?)?$`))
+  if (m) {
+    const mil = m[2] === 'mil' || m[2] === 'k'
+    const base = (m[1] ? aNum(m[1]) : 1) * (mil ? 1000 : 1e6)
+    if (m[3]) return base + (mil ? 500 : 500_000)
+    if (!m[4]) return Math.round(base)
+    const r = aNum(m[4])
+    return Math.round(base + (mil ? r : r < 1000 ? r * 1000 : r))
+  }
+  return /^\d{4,}(\.\d+)?$/.test(t) ? Math.round(parseFloat(t)) : null
+}
+
+const MAX = '(?:hasta|(?:como\\s+)?maximo|no\\s+mas\\s+de|menos\\s+de|menor(?:es)?\\s+(?:a|de|que)|(?:por\\s+)?debajo\\s+de|tope(?:\\s+de)?|que\\s+no\\s+pasen?\\s+de|abajo\\s+de)'
+const MIN = '(?:desde|minimo|(?:al|por\\s+lo)\\s+menos|mas\\s+de|mayor(?:es)?\\s+(?:a|de|que)|arriba\\s+de|(?:por\\s+)?encima\\s+de|a\\s+partir\\s+de|partiendo\\s+de)'
+const CERCA = '(?:(?:como\\s+)?(?:de\\s+)?(?:unos|alrededor\\s+de|aproximadamente|mas\\s+o\\s+menos|cerca\\s+de|como)(?:\\s+de)?)'
+
+// Palabras que solo acompañan: se quitan de las orillas de lo que queda.
+const RELLENO = new Set(('a al algo alguna alguno algun algunas algunos aqui ahi busco buscame busca buscar buscando ando anda andan estoy esta mira miren oiga necesito ocupo quiero quisiera quiere quieren '
+  + 'dame damelas muestrame muestra ensename enseñame encuentra encuentrame hay tienes tienen tengo ver hola oye valeria por favor porfa gracias pues este eh em mmm bueno '
+  + 'me te le les lo la las el los un una unos unas de del en con sin que y e o para por su sus mi mis se es sea sean este esta esten tenga tengan tiene cuente cuenten incluya '
+  + 'propiedad propiedades inmueble inmuebles opcion opciones cliente clienta persona familia pareja senor senora presupuesto precio costo valor cueste cuesten valga pesos mxn '
+  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles').split(' '))
+// Estas sí significan algo aunque empiecen con relleno.
+const COMPLETAS = /^(una planta|un piso|un nivel|una sola planta|un solo piso|un solo nivel|la vista|la pradera|la vida|la loma|la joya|la espiga|el refugio|el mirador|el pueblito|el campanario|el marques|el roble|los olvera|los heroes|las trojes|la piedad)\b/
+
+function orillas(t: string): string {
+  let w = t.split(/\s+/).filter(Boolean)
+  while (w.length && RELLENO.has(w[0]) && !COMPLETAS.test(w.join(' '))) w = w.slice(1)
+  while (w.length && RELLENO.has(w[w.length - 1])) w = w.slice(0, -1)
+  return w.join(' ')
+}
+
+export function entenderFrase(texto: string): FraseEntendida {
+  const r: FraseEntendida = {
+    busqueda: '', operacion: null, tipo: null, recamaras: null, precioMin: '', precioMax: '',
+    amueblada: null, estado: null, sinFiltro: [], filtros: 0,
+  }
+  // Un código manda sobre todo lo demás.
+  const cod = normalizar(texto).match(/\bv\s*\.?\s*r\s*[-.]?\s*(\d{1,5})\b/)
+  if (cod) return { ...r, busqueda: `VR-${cod[1]}`, filtros: 1 }
+
+  let t = ' ' + normalizar(texto)
+    .replace(/(\d)[,.](?=\d{3}(?!\d))/g, '$1').replace(/(\d)[,.](?=\d{3}(?!\d))/g, '$1') // 2,500,000
+    .replace(/(\d),(\d)/g, '$1.$2')   // "2,5 millones"
+    .replace(/(\d)\s*\.\s+/g, '$1 | ') // punto final tras un número
+    .replace(/[$¡!¿?"“”()]/g, ' ')
+    .replace(/\s*[;:,]\s*|\.(?!\d)\s*/g, ' | ')
+    .replace(/\s+/g, ' ') + ' '
+
+  // Quita lo reconocido y deja una marca, para no pegar lo de antes con lo de después.
+  const toma = (re: string, f: (m: RegExpMatchArray) => boolean | void) => {
+    const m = t.match(new RegExp(re))
+    if (!m || f(m) === false) return false
+    t = (t.slice(0, m.index) + ' | ' + t.slice(m.index! + m[0].length)).replace(/\s+/g, ' ')
+    return true
+  }
+
+  // ── Recámaras ──
+  const REC = '(?:recamaras?|rec\\b|cuartos?(?!\\s+de)|habitacion(?:es)?|dormitorios?|alcobas?)'
+  const poner = (n: number) => { if (n >= 1 && n <= 10) r.recamaras = r.recamaras == null ? n : Math.min(r.recamaras, n); else return false }
+  toma(`\\b(?:de\\s+|con\\s+|entre\\s+)*(${N})\\s+(?:a|o|y|u)\\s+(${N})\\s+${REC}`, m => poner(Math.min(aNum(m[1]), aNum(m[2]))))
+    || toma(`\\b(?:de\\s+|con\\s+)*mas\\s+de\\s+(${N})\\s+${REC}`, m => poner(aNum(m[1]) + 1))
+    || toma(`\\b(?:de\\s+|con\\s+|que\\s+tengan?\\s+|minimo\\s+|al\\s+menos\\s+|por\\s+lo\\s+menos\\s+|desde\\s+)*(${N})\\s*(?:o\\s+mas\\s+|\\+\\s*)?${REC}(?:\\s+(?:o\\s+mas|minimo|para\\s+arriba|en\\s+adelante))?`, m => poner(aNum(m[1])))
+
+  // ── Lo que la app no filtra: se avisa ──
+  if (toma(`\\b(?:de\\s+|con\\s+|y\\s+|minimo\\s+|al\\s+menos\\s+|mas\\s+de\\s+)*(?:${N}\\s+y\\s+medio\\s+|${N}\\s+)(?:banos?)(?:\\s+(?:y\\s+medio|completos?))*`, () => {})) r.sinFiltro.push('baños')
+  if (toma(`\\b(?:de\\s+|con\\s+|y\\s+|minimo\\s+|al\\s+menos\\s+|mas\\s+de\\s+|hasta\\s+)*${N}\\s*(?:m2|mts?2?|metros?)\\b(?:\\s+cuadrados?)?(?:\\s+de\\s+(?:construccion|terreno))?`, () => {})) r.sinFiltro.push('metros')
+  if (toma(`\\b(?:de\\s+|con\\s+|y\\s+|para\\s+)*${N}\\s+(?:cajon(?:es)?(?:\\s+de\\s+estacionamiento)?|estacionamientos?|coches?|carros?|autos?|cocheras?)`, () => {})) r.sinFiltro.push('estacionamientos')
+
+  // ── Amueblada (va antes que renta: "sin amueblar") ──
+  toma('\\b(?:que\\s+)?(?:no\\s+(?:este\\s+)?amueblad[oa]s?|sin\\s+(?:amueblar|muebles?))\\b', () => { r.amueblada = false })
+    || toma('\\b(?:que\\s+este\\s+)?(?:semi)?(?:amueblad[oa]s?|con\\s+muebles)\\b', () => { r.amueblada = true })
+
+  // ── Operación ──
+  const renta = toma('\\b(?:(?:en|de|para|a|quiere|busca)\\s+)*(?:rentar(?:la|lo)?|rentas?|rentad[oa]s?|alquiler|alquilar|arrendar)\\b', () => {})
+  const venta = toma('\\b(?:(?:en|de|para|a|la|quiere|busca)\\s+)*(?:comprar(?:la|lo)?|compra|ventas?)\\b', () => {})
+  r.operacion = renta && !venta ? 'renta' : venta && !renta ? 'venta' : null
+  if (r.amueblada != null) r.operacion = 'renta'
+
+  // ── Tipo ──
+  const tipos = new Set<NonNullable<FraseEntendida['tipo']>>()
+  while (toma('\\b(?:(?:o|y)\\s+)?(?:una?s?\\s+|las?\\s+|los\\s+|el\\s+)?casas?(?!\\s+(?:club|de\\s+campo))(?:\\s+habitacion)?(?:\\s+solas?)?\\b', () => { tipos.add('casa') }));
+  while (toma('\\b(?:(?:o|y)\\s+)?(?:un[oa]?s?\\s+|los\\s+|el\\s+)?(?:departamentos?|deptos?|depas?|apartamentos?|flats?|lofts?)\\b', () => { tipos.add('departamento') }));
+  while (toma('\\b(?:(?:o|y)\\s+)?(?:un[oa]?s?\\s+|los\\s+|el\\s+)?(?:terrenos?|lotes?)\\b', () => { tipos.add('terreno') }));
+  while (toma('\\b(?:(?:o|y)\\s+)?(?:un[oa]?s?\\s+|los\\s+|el\\s+)?(?:local(?:es)?(?:\\s+comercial(?:es)?)?)\\b', () => { tipos.add('local') }));
+  if (tipos.size === 1) r.tipo = [...tipos][0]
+
+  // ── Precio ──
+  // Sin unidad ("entre 2 y 3 millones", "hasta 3"): en venta son millones y en
+  // renta miles, que es como se habla.
+  const suelto = (x: string) => montoDe(x) ?? (() => {
+    const n = aNum(x)
+    if (!(n > 0)) return null
+    if (n >= 1000) return n
+    return r.operacion === 'renta' || n >= 100 ? n * 1000 : n <= 60 ? n * 1e6 : null
+  })()
+  const unidad = (x: string) => /millon|mdp|melon|\dm|\sm\b/.test(x) ? 1e6 : /mil|k/.test(x) ? 1000 : 0
+  const FIN = '(?:\\s*(?:de\\s+)?pesos|\\s*mxn)?(?:\\s+(?:al\\s+mes|mensuales|por\\s+mes))?'
+  const NOREC = '(?!\\s*(?:rec|cuart|habit|dorm|ban|m2|metro|plant|piso|nivel|estac|coche|min|km|ano))'
+  const pon = (min: number | null, max: number | null) => {
+    if (min != null) r.precioMin = String(Math.round(min))
+    if (max != null) r.precioMax = String(Math.round(max))
+  }
+  toma(`\\b(?:entre|de|desde)\\s+(${MONTO}|${N})\\s+(?:y|a|hasta|o)\\s+(?:los\\s+)?(${MONTO}|${N}\\b${NOREC})${FIN}`, m => {
+    let a = montoDe(m[1]); const b = suelto(m[2])
+    if (b == null) return false
+    // "entre 2 y 3 millones": el primero toma la unidad del segundo.
+    if (a == null) { const n = aNum(m[1]); a = n >= 1000 ? n : n * (unidad(' ' + m[2]) || (r.operacion === 'renta' ? 1000 : 1e6)) }
+    pon(Math.min(a, b), Math.max(a, b))
+  }) || (() => {
+    const NUMP = `(?:los\\s+|un\\s+presupuesto\\s+de\\s+)?(${MONTO}|${N}\\b${NOREC})`
+    const max = toma(`\\b(?:(?:de|con|a|y|por|presupuesto|precio|un|es)\\s+)*${MAX}\\s+${NUMP}${FIN}`, m => { const n = suelto(m[1]); if (n == null) return false; pon(null, n) })
+      || toma(`(${MONTO})${FIN}\\s+(?:como\\s+)?(?:maximo|de\\s+tope|para\\s+abajo|o\\s+menos)\\b`, m => pon(null, montoDe(m[1])))
+    const min = toma(`\\b(?:(?:de|con|a|y|por|precio)\\s+)*${MIN}\\s+${NUMP}${FIN}`, m => { const n = suelto(m[1]); if (n == null) return false; pon(n, null) })
+      || toma(`(${MONTO})${FIN}\\s+(?:como\\s+minimo|minimo|para\\s+arriba|en\\s+adelante|o\\s+mas)\\b`, m => pon(montoDe(m[1]), null))
+    if (max || min) return true
+    // "como de 3 millones": un poco abajo y un poco arriba.
+    if (toma(`\\b${CERCA}\\s+(${MONTO})${FIN}`, m => { const n = montoDe(m[1])!; pon(n * 0.85, n * 1.15) })) return true
+    // Un monto solo es su presupuesto.
+    return toma(`(?:\\b(?:(?:de|con|por|en|a|un|su|mi|presupuesto|precio|tiene|tengo|trae|es)\\s+)+)?(?<![a-z0-9])(${MONTO})(?![a-z0-9])${FIN}`, m => pon(null, montoDe(m[1])))
+  })()
+
+  // ── Lo que queda: lugares y características ──
+  t = t.replace(/\b(?:que\s+(?:tengan?|cuenten?\s+con|incluyan?|sean?|esten?)|(?:que\s+)?cuenten?\s+con|con)\b/g, ' # ')
+    .replace(/\b(?:cerca\s+de(?:l)?|por\s+(?:la\s+zona\s+de|el\s+rumbo\s+de|el\s+lado\s+de)|en\s+la\s+zona\s+de|por\s+la|ubicad[oa]s?\s+en|en|por)\b/g, ' @ ')
+    .replace(/\s(?:o|y)\s+@\s/g, ' o ')
+    .replace(/\bpara\b/g, ' # ')
+  const partes: string[] = []
+  let previoLugar = false
+  for (const trozo of t.split(/(?=[|@#])/)) {
+    const lugar = trozo.startsWith('@')
+    const limpio = trozo.replace(/[|@#]/g, ' ').trim()
+    if (!limpio) continue
+    // "Zibatá o Zakia" y "Zibatá y Zakia" = cualquiera de los lugares;
+    // "alberca y jardín" = las dos cosas.
+    const opciones = limpio.split(/\s+(?:o|u)\s+(?:en\s+)?/).map(orillas).filter(Boolean)
+    if (!opciones.length) continue
+    const sub = opciones.map(o => o.split(/\s+(?:y|e)\s+(?:en\s+)?/).map(orillas).filter(x => x && !/^\d+$/.test(x)))
+    // "en Zibatá, Zakia o El Refugio": la lista sigue siendo de lugares.
+    if (previoLugar && trozo.startsWith('|') && opciones.length > 1) partes.push([partes.pop(), ...sub.flat()].join(' o '))
+    else if (lugar) partes.push(sub.flat().join(' o '))
+    else if (opciones.length > 1) partes.push(sub.flat().join(' o '))
+    else partes.push(...sub[0])
+    previoLugar = lugar
+  }
+  const finales: string[] = []
+  for (const p of partes.filter(Boolean)) {
+    const est = detectarEstadoMexico(p)
+    if (/^(?:(?:ciudad|estado) de |santiago de )?queretaro$/.test(p)) { r.estado = 'queretaro'; continue }
+    if (est && normalizar(est) !== 'queretaro' && !/\b(?:tec|tecnologico|universidad|avenida|av|calle|plaza|carretera)\b/.test(p)) r.estado = 'todas'
+    if (!finales.includes(p)) finales.push(p)
+  }
+  r.busqueda = finales.join(', ')
+  r.filtros = [r.operacion, r.tipo, r.recamaras, r.precioMin || r.precioMax || null, r.amueblada, r.estado].filter(x => x != null).length
+  return r
+}
+
+/** "zibata o zakia, alberca" → [["zibata","zakia"],["alberca"]] (y de o). */
+export function terminosBusqueda(texto: string): string[][] {
+  return normalizar(texto.trim()).split(/,\s+/)
+    .map(g => g.split(/\s+o\s+/).map(x => x.trim()).filter(Boolean)).filter(g => g.length)
+}

@@ -344,6 +344,7 @@ export const ARTICULOS: Articulo[] = [
     pantalla: 'Propiedades',
     pasos: [
       'En Propiedades usa el buscador ("Buscar o precio"): escribe colonia, código (VR-…) o un precio, por ejemplo "2,5" para 2.5 millones.',
+      'O dilo: toca el micrófono 🎤 del buscador, di por ejemplo "casa en Zibatá, 3 recámaras, hasta 3 millones" y tócalo otra vez. Se ponen solos la zona, el tipo, las recámaras y el precio. En la app del celular se abre el teclado: usa su micrófono y luego toca "✨ Buscar".',
       'Usa los filtros rápidos: Venta, Renta, Nuevas, Destacadas, Exclusivas, Sin publicar, y 📍 Querétaro u ✈️ Otros estados.',
       'Toca una tarjeta para ver la ficha completa: fotos, descripción, ubicación ("🗺️ Abrir en Maps") y si ya la publicaste.',
     ],
@@ -351,7 +352,7 @@ export const ARTICULOS: Articulo[] = [
     errores: [
       'Si una casa dice "EN PAUSA" está saturada: no se puede publicar por ahora, pero sí mandársela a un cliente.',
     ],
-    claves: ['buscar propiedad', 'buscar casa', 'catalogo', 'filtro', 'filtros', 'buscador', 'encontrar', 'destacadas', 'exclusivas', 'nuevas', 'codigo', 'precio', 'zona', 'colonia', 'en pausa'],
+    claves: ['buscar propiedad', 'buscar casa', 'microfono', 'por voz', 'con la voz', 'dictar', 'audio', 'catalogo', 'filtro', 'filtros', 'buscador', 'encontrar', 'destacadas', 'exclusivas', 'nuevas', 'codigo', 'precio', 'zona', 'colonia', 'en pausa'],
   },
   {
     id: 'enviar-propiedad-cliente',
