@@ -134,6 +134,22 @@ export const ZONAS: Zona[] = [
 export const normal = (s: string) =>
   (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 
+// Cómo SUENA (para nombres mal escritos o mal transcritos de una nota de voz:
+// "Sibatá" = Zibatá, "Jurikilla" = Juriquilla, "Simatario" = Cimatario).
+export const fon = (s: string) => normal(s).replace(/h/g, '').replace(/qu|k/g, 'k').replace(/c(?=[ei])/g, 's').replace(/z/g, 's').replace(/v/g, 'b').replace(/ll/g, 'y')
+
+// Escribe bien los nombres de colonias/zonas que vienen mal ("Sibatá" → "Zibatá").
+// Solo nombres de una palabra de 5+ letras, para no cambiar palabras normales.
+const NOMBRES_UNA_PALABRA = (): string[] => [...new Set(ZONAS.flatMap(z => [...Object.keys(z.colonias), ...Object.keys(z.secundarias ?? {})]))].filter(n => !/\s/.test(n) && n.length >= 5)
+export function corregirZonas(texto: string): string {
+  if (!texto) return texto
+  const nombres = NOMBRES_UNA_PALABRA()
+  return texto.replace(/[A-Za-zÁÉÍÓÚáéíóúÑñÜü]{5,}/g, w => {
+    const n = nombres.find(x => fon(x) === fon(w) && normal(x) !== normal(w))
+    return n ?? w
+  })
+}
+
 export type ZonaBuscada = {
   principales: string[]   // textos a buscar primero
   secundarios: string[]   // si con las principales hay pocas
@@ -145,7 +161,7 @@ export type ZonaBuscada = {
 // "Juriquilla" → Juriquilla primero, y el resto de la zona norte de respaldo.
 // "El Pueblito y el Mirador" → las dos colonias, y sus zonas de respaldo.
 export function resolverZona(texto: string): ZonaBuscada {
-  const t = normal(texto).replace(/\bzona zona\b/g, 'zona')
+  const t = normal(corregirZonas(texto)).replace(/\bzona zona\b/g, 'zona')
   // "centro sur" / "capital sur" no son "la zona sur" completa por sí solas.
   const sinCompuestos = t.replace(/\b(centro|capital|paseos del|ciudad maderas|claustros? del) sur\b/g, ' ')
   const principales = new Set<string>(), secundarios = new Set<string>()

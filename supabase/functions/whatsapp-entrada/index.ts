@@ -71,6 +71,8 @@ async function transcribirAudio(params: Record<string, string>): Promise<string 
     const fd = new FormData()
     fd.append('file', new File([audio], `nota.${ext}`, { type: tipo }))
     fd.append('model', 'whisper-large-v3-turbo')
+    // Nombres de aquí, para que los escriba bien (sin esto salía "Sibatá" en vez de Zibatá).
+    fd.append('prompt', 'Casas en Querétaro: Zibatá, Juriquilla, Jurica, El Refugio, Zakia, Zarú, Milenio III, El Mirador, Santaluz, Centro Sur, Capital Sur, Cimatario, El Marqués, Corregidora, El Pueblito, Sonterra, Ciudad Maderas, Infonavit, Cofinavit, Fovissste.')
     fd.append('language', 'es')
     fd.append('response_format', 'json')
     const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${groq}` }, body: fd, signal: AbortSignal.timeout(8000) })

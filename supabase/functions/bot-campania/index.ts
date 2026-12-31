@@ -26,7 +26,7 @@ import { buscarAvanzado, soloCentroSur, esDeElMarquesSur, verPropiedad, revisarR
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
-import { resolverZona, ubicar, normal, zonaPedida } from './zonas.ts'
+import { resolverZona, ubicar, normal, zonaPedida, corregirZonas } from './zonas.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -1024,6 +1024,21 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
         let probs: { tipo: string; detalle: string; grave: boolean }[] = []
         try { probs = (JSON.parse(r.texto.slice(r.texto.indexOf('{'), r.texto.lastIndexOf('}') + 1)).problemas ?? []).filter((p: any) => p?.tipo && p?.detalle) } catch { return }
         if (fuera.length) probs.unshift({ tipo: 'invento', detalle: `Le mandó casas fuera de Querétaro (${fuera.join(', ')}).`, grave: true })
+        // "No hay opciones": se comprueba buscando de nuevo con su perfil (zona bien
+        // escrita). Si sí hay casas que no se le mandaron, es un error grave.
+        const dijoQueNo = ms.slice(desde).some(m => m.rol === 'bot' && !m.rev && !m.seg && /no (tenemos|hay|encontr\w*|cuento con)\b[^.]{0,40}\b(casas?|opciones|propiedades)/i.test(String(m.texto ?? '')))
+        const pf0 = cv.perfil ?? {}
+        if (dijoQueNo && pf0.zona && !/captaci/i.test(String(cv.campanias?.nombre ?? ''))) {
+          const yaMandadas = new Set(ms.flatMap(m => m.props ?? []))
+          const hay = (await buscarAvanzado(db, {
+            zonas: [corregirZonas(String(pf0.zona))], presupuesto_max: pf0.presupuesto ? Math.round(pf0.presupuesto * 1.05) : undefined,
+            recamaras_min: pf0.recamaras ?? undefined, tipo: pf0.tipo ?? undefined, limite: 4,
+          })).filter(p => !yaMandadas.has(p.codigo))
+          if (hay.length) probs.unshift({ tipo: 'respuesta_mala', detalle: `Dijo que no había opciones en ${corregirZonas(String(pf0.zona))}, pero sí hay: ${hay.slice(0, 3).map(p => `${p.codigo} (${dinero(p.precio)})`).join(', ')}.`, grave: true })
+        }
+        // Zona mal escrita en lo que se le dijo al cliente ("Sibatá").
+        const malEscrita = ms.slice(desde).filter(m => m.rol === 'bot' && !m.rev && !m.seg).map(m => String(m.texto ?? '')).find(t => corregirZonas(t) !== t)
+        if (malEscrita) probs.push({ tipo: 'tono', detalle: `Escribió mal una zona: "${malEscrita.slice(0, 80)}…"`, grave: false })
         // Si ya la lleva un asesor, él se entera del error grave para aclararlo con el cliente.
         const gravesConv = probs.filter(p => p.grave)
         if (gravesConv.length && cv.asignado_a && (cv.bot_pausado || cv.estado === 'asignado')) await db.from('notificaciones').insert({
@@ -1756,7 +1771,8 @@ serve(async (req) => {
     const previos: Msg[] = conv ? ((conv.mensajes ?? []) as Msg[]).filter(m => !(m.espera && sidEntrada && m.sid === sidEntrada))
       : Array.isArray(body.historial) ? body.historial : []
     const historial: Msg[] = previos.slice(-30)
-    const mensaje = String(body.mensaje ?? '').trim()
+    // Zonas mal escritas o mal transcritas de una nota de voz ("Sibatá" → Zibatá).
+    const mensaje = corregirZonas(String(body.mensaje ?? '').trim())
     let perfil: Perfil = conv ? (conv.perfil ?? {}) : body.perfil && typeof body.perfil === 'object' ? body.perfil : {}
     if (telefono.length !== 10) return json({ error: 'Teléfono inválido (10 dígitos).' }, 400)
 
@@ -2148,6 +2164,9 @@ serve(async (req) => {
       if (cod && !/valerarealestate\.com\/ficha/.test(texto)) texto = `${texto}\n\n📄 Aquí está la ficha completa: https://valeraapp.valerarealestate.com/ficha/${cod}`
     }
 
+    // Nombres de zonas bien escritos en lo que contesta y en su perfil.
+    texto = corregirZonas(texto)
+    if (perfil.zona) perfil.zona = corregirZonas(String(perfil.zona))
     // Guardar y ver si ya está LISTO para un asesor.
     let estado: string | null = null, motivo: string | null = null, asignadoA: string | null = null
     if (conv) {
