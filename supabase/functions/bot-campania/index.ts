@@ -801,7 +801,8 @@ async function mandarContactoAsesor(db: any, convId: string, asesorId: string | 
     if (!env.ok) { console.warn('[bot-campania] contacto asesor', env.error); return }
     const { data: cv } = await db.from('bot_conversaciones').select('mensajes').eq('id', convId).maybeSingle()
     await db.from('bot_conversaciones').update({
-      mensajes: [...((cv?.mensajes ?? []) as Msg[]), { rol: 'bot', texto, at: new Date().toISOString(), desde: datosLinea(linea).from }],
+      // Texto fijo: no se califica (si no, dispara otra revisión de toda la plática).
+      mensajes: [...((cv?.mensajes ?? []) as Msg[]), { rol: 'bot', texto, at: new Date().toISOString(), desde: datosLinea(linea).from, rev: 'ok' }],
     }).eq('id', convId)
   } catch (e) { console.warn('[bot-campania] contacto asesor', e) }
 }
@@ -874,7 +875,7 @@ async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string, 
 // ejecutar:false = solo dice qué haría (no manda nada ni mueve a nadie).
 const HORAS_MUERTA = 20
 const AVISAR_SUPERVISION = ['6735dd82-3c79-4fd3-86cd-870c45fbda94']   // Alexis (admin)
-const SISTEMA_SUPERVISOR = `Eres el supervisor de calidad de un bot de WhatsApp de una inmobiliaria en Querétaro (Valera Real Estate) que platica con personas que dejaron sus datos en un anuncio de casas en venta. Revisa SOLO los mensajes del bot marcados [NUEVO] y detecta errores reales:
+const SISTEMA_SUPERVISOR = `Eres el supervisor de calidad de un bot de WhatsApp de una inmobiliaria en Querétaro (Valera Real Estate) que platica con personas que dejaron sus datos en un anuncio de casas en venta. Revisa SOLO los mensajes del bot marcados [NUEVO] y detecta errores reales (los mensajes del bot SIN [NUEVO] ya se revisaron antes: úsalos solo como contexto y NO vuelvas a reportar sus errores; si ningún [NUEVO] tiene error, responde sin problemas):
 - respuesta_mala: no contestó lo que el cliente preguntó, contestó otra cosa o se contradijo.
 - en_el_aire: dejó al cliente sin siguiente paso claro cuando el cliente sí quería avanzar (pidió algo y no se le dio).
 - invento: afirmó datos que no podía saber (que acepta Infonavit, amenidades, ubicación exacta, promociones, que la cita ya está confirmada).
