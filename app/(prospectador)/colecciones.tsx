@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput, Modal,
-  ActivityIndicator, StyleSheet, Platform, Linking, Alert,
+  ActivityIndicator, StyleSheet, Platform, Linking, Alert, KeyboardAvoidingView,
 } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
@@ -12,6 +12,7 @@ import { useColors } from '../../lib/ThemeContext'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import { coleccionEnUnToque } from '../../lib/coleccion-rapida'
 import { avisar } from '../../lib/db'
+import { usePideTelefono } from '../../components/PideTelefono'
 
 const BASE_LINK = 'https://valeraapp.valerarealestate.com/coleccion/'
 
@@ -46,6 +47,8 @@ export default function Colecciones() {
   const [clientes, setClientes] = useState<ClienteMin[]>([])
   const [busca, setBusca] = useState('')
   const [creando, setCreando] = useState(false)
+  const tel = usePideTelefono()
+  function cerrarModal() { tel.cancelar(); setModal(false) }
 
   const cargar = useCallback(async () => {
     try {
@@ -164,16 +167,16 @@ export default function Colecciones() {
       </ScrollView>
 
       {/* Modal crear */}
-      <Modal visible={modal} transparent animationType="slide" onRequestClose={() => setModal(false)}>
-        <View style={st.ov}>
+      <Modal visible={modal} transparent animationType="slide" onRequestClose={cerrarModal}>
+        <KeyboardAvoidingView style={st.ov} behavior={Platform.OS === 'ios' && tel.pidiendo ? 'padding' : undefined}>
           <View style={[st.box, { backgroundColor: c.card }]}>
             <View style={st.boxHead}>
               <Text style={[st.boxTitulo, { color: c.text }]}>Nueva colección</Text>
-              <TouchableOpacity onPress={() => setModal(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <TouchableOpacity onPress={cerrarModal} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 <Ionicons name="close" size={22} color={c.textSub} />
               </TouchableOpacity>
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled">
+            {tel.pidiendo ? tel.tarjeta : <ScrollView keyboardShouldPersistTaps="handled">
               <Text style={[st.label, { color: c.textSub }]}>Título</Text>
               <TextInput style={[st.input, { color: c.text, borderColor: c.border, backgroundColor: c.bg }]}
                 value={titulo} onChangeText={setTitulo} placeholder="Ej: Casas en Zibatá para Juan" placeholderTextColor={c.textMute} />
@@ -202,7 +205,7 @@ export default function Colecciones() {
               )}
 
               {cliente && (
-                <TouchableOpacity style={[st.btnToque, creando && { opacity: 0.6 }]} onPress={unToque} disabled={creando}>
+                <TouchableOpacity style={[st.btnToque, creando && { opacity: 0.6 }]} onPress={() => tel.antesDe(unToque)} disabled={creando}>
                   <Text style={st.btnToqueTxt}>✨ Que la app elija por mí</Text>
                   <Text style={st.btnToqueSub}>Hasta 5 según su ficha. Luego quitas o agregas las que quieras.</Text>
                 </TouchableOpacity>
@@ -212,12 +215,12 @@ export default function Colecciones() {
               <TextInput style={[st.input, { color: c.text, borderColor: c.border, backgroundColor: c.bg, minHeight: 64, textAlignVertical: 'top' }]}
                 value={mensaje} onChangeText={setMensaje} multiline placeholder="Ej: Hola, te dejo estas opciones que encajan con lo que buscas ✨" placeholderTextColor={c.textMute} />
 
-              <TouchableOpacity style={[st.btnCrear, creando && { opacity: 0.6 }]} onPress={crear} disabled={creando}>
+              <TouchableOpacity style={[st.btnCrear, creando && { opacity: 0.6 }]} onPress={() => tel.antesDe(crear)} disabled={creando}>
                 {creando ? <ActivityIndicator color="#fff" /> : <Text style={st.btnCrearTxt}>Crear y elegir propiedades →</Text>}
               </TouchableOpacity>
-            </ScrollView>
+            </ScrollView>}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   )

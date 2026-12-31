@@ -168,6 +168,7 @@ export const ARTICULOS: Articulo[] = [
     ],
     despues: 'En la colección ves cuántas veces la abrieron ("👁 La abrió"), cuáles marcó como favoritas ("❤️ Favorita del cliente"), cuáles quiere visitar ("📅 Quiere visitarla", también te llega aviso), cuáles descartó y por qué ("👎", precio, zona o tamaño) y quién se registró en el formulario. Además te llega el aviso "👀 … abrió tu colección" cuando la abre, con las propiedades que vio.',
     errores: [
+      'Si no tienes tu teléfono en tu perfil, la app te lo pide al crear la colección: es el WhatsApp al que te escribe tu cliente. Lo cambias en Perfil → Teléfono.',
       'Si el cliente no tiene presupuesto en su ficha, "✨ Colección en un toque" no puede elegir: ponlo o arma la colección tú.',
       'Si borras la colección, el link deja de funcionar para el cliente.',
     ],

@@ -11,6 +11,7 @@ import { useColors, useTheme } from '../lib/ThemeContext'
 import { parsePresupuesto, parseZonas, formatPrecioCorto } from '../lib/match-propiedades'
 import { avisar } from '../lib/db'
 import { ThumbImage } from './ThumbImage'
+import { usePideTelefono } from './PideTelefono'
 import { abrirChatWhatsApp } from '../lib/whatsapp'
 import { coleccionEnUnToque, crearColeccionCon, pedirSugerencias, terminosDeZona, type Sugerencia } from '../lib/coleccion-rapida'
 
@@ -90,6 +91,7 @@ export default function PropiedadesSugeridas({
   const [min, setMin] = useState('')
   const [max, setMax] = useState('')
   const [zonasTxt, setZonasTxt] = useState('')
+  const tel = usePideTelefono()
 
   useEffect(() => {
     if (rangoFicha) { setMin(String(rangoFicha.min)); setMax(String(rangoFicha.max)) }
@@ -202,6 +204,7 @@ export default function PropiedadesSugeridas({
 
   return (
     <View style={[st.caja, { backgroundColor: c.card, borderColor: c.border }]}>
+      {tel.enModal}
       {/* El título, el contador y la flecha van juntos en el primer renglón:
           con la flecha pegada a la esquina derecha y media pantalla de por
           medio, dejaba de leerse como parte del mismo control. El subtítulo va
@@ -228,7 +231,7 @@ export default function PropiedadesSugeridas({
         </Text>
       </TouchableOpacity>
 
-      <TouchableOpacity style={[st.btnToque, armando && { opacity: 0.6 }]} onPress={unToque} disabled={armando} activeOpacity={0.85}>
+      <TouchableOpacity style={[st.btnToque, armando && { opacity: 0.6 }]} onPress={() => tel.antesDe(unToque)} disabled={armando} activeOpacity={0.85}>
         {armando
           ? <ActivityIndicator color="#fff" size="small" />
           : <Text style={st.btnColeccionTxt}>✨ Colección en un toque</Text>}
@@ -317,7 +320,7 @@ export default function PropiedadesSugeridas({
               })}
 
               {seleccion.size > 0 && (
-                <TouchableOpacity style={st.btnColeccion} onPress={armarColeccion} disabled={creando}>
+                <TouchableOpacity style={st.btnColeccion} onPress={() => tel.antesDe(armarColeccion)} disabled={creando}>
                   {creando
                     ? <ActivityIndicator color="#fff" size="small" />
                     : <>
