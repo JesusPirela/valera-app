@@ -1,5 +1,5 @@
 import { Platform } from 'react-native'
-import Constants from 'expo-constants'
+import { versionInstalada } from './version-app'
 import { supabase, setReporteFallos } from './supabase'
 import { setReporteGuardados } from './db'
 
@@ -10,7 +10,7 @@ import { setReporteGuardados } from './db'
 // SDK nativo), pero sí todos los errores de JavaScript, promesas sin manejar y
 // fallos que reportemos a mano — que es donde estaba casi todo lo que se rompió.
 
-const VERSION = Constants.expoConfig?.version ?? null
+const VERSION = versionInstalada()
 const PLATAFORMA = Platform.OS
 
 // Anti-spam: no reportar el mismo mensaje más de una vez cada 30 s.

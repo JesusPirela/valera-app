@@ -347,7 +347,7 @@ export const ARTICULOS: Articulo[] = [
       'O dilo: toca el micrófono 🎤 del buscador, di por ejemplo "casa en Zibatá, 3 recámaras, hasta 3 millones" y tócalo otra vez. Se ponen solos la zona, el tipo, las recámaras y el precio. Luego puedes seguir: "con presupuesto máximo de 2 millones" o "mejor en Juriquilla" se suma a lo que ya buscabas; para borrar todo di "nueva búsqueda".',
       'También puedes pedir baños, estacionamientos y metros ("con 2 baños y 2 cajones", "de más de 150 metros"), ordenar ("las más baratas primero"), ver "solo las nuevas", "las exclusivas" o "las que no he publicado", y quitar algo ("quita el precio", "quita Zakia"). Baños, estacionamientos y metros también están en Filtros.',
       'Si no hay nada, la app te dice qué cambiar y cuántas opciones saldrían (por ejemplo "Subir a $2.3M" o "Buscar en El Refugio, a 2 km"): toca una y se aplica.',
-      'Si buscas una zona, salen las que están ahí. Las que solo la mencionan en su descripción ("cerca de…") quedan aparte: toca "Ver también" debajo del buscador. En la app del celular se abre el teclado: usa su micrófono y luego toca "✨ Buscar".',
+      'Si buscas una zona, salen las que están ahí. Las que solo la mencionan en su descripción ("cerca de…") quedan aparte: toca "Ver también" debajo del buscador. Si en el celular el micrófono abre el teclado en vez de grabar, actualiza la app en la tienda; mientras, usa el micrófono del teclado y toca "✨ Buscar".',
       'Usa los filtros rápidos: Venta, Renta, Nuevas, Destacadas, Exclusivas, Sin publicar, y 📍 Querétaro u ✈️ Otros estados.',
       'Toca una tarjeta para ver la ficha completa: fotos, descripción, ubicación ("🗺️ Abrir en Maps") y si ya la publicaste.',
     ],

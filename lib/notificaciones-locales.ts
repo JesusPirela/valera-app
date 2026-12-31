@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications'
 import { Platform } from 'react-native'
-import Constants from 'expo-constants'
+import { versionInstalada } from './version-app'
 import { supabase } from './supabase'
 
 import { getUsuarioActual } from './sesion'
@@ -65,7 +65,7 @@ export const CATEGORIA_ALARMA = 'alarma'
 const VERSION_CON_SONIDO = [1, 0, 7]
 
 function binarioTraeElSonido(): boolean {
-  const v = (Constants.expoConfig?.version ?? '0.0.0').split('.').map(Number)
+  const v = (versionInstalada() ?? '0.0.0').split('.').map(Number)
   for (let i = 0; i < 3; i++) {
     const a = v[i] ?? 0, b = VERSION_CON_SONIDO[i]
     if (a !== b) return a > b

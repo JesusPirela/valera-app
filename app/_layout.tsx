@@ -17,6 +17,7 @@ import * as Updates from 'expo-updates'
 import { useFonts } from 'expo-font'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
+import { versionInstalada } from '../lib/version-app'
 import * as Notifications from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context'
@@ -49,7 +50,7 @@ async function registrarVersionApp(userId: string) {
   // tiene, y en iOS un sonido ausente deja la notificación MUDA.
   if (Platform.OS === 'web') return
   try {
-    const version = Constants.expoConfig?.version ?? null
+    const version = versionInstalada()
     // Marca y modelo del aparato. React Native ya los expone; solo faltaba
     // conservarlos.
     //
@@ -232,7 +233,7 @@ export default function RootLayout() {
   // Verifica si la versión instalada cumple el mínimo requerido en Supabase
   useEffect(() => {
     if (Platform.OS === 'web' || __DEV__) return
-    const currentVersion = Constants.expoConfig?.version ?? '1.0.0'
+    const currentVersion = versionInstalada() ?? '1.0.0'
     const key = Platform.OS === 'android' ? 'min_version_android' : 'min_version_ios'
     supabase
       .from('app_config')
