@@ -812,8 +812,23 @@ async function mandarContactoAsesor(db: any, convId: string, asesorId: string | 
 // la campaña, y si no, el dueño de la campaña. El bot se calla, al asesor le
 // llega el popup + WhatsApp, y al cliente el contacto de su asesor.
 const SEL_CONV_CRM = 'id, nombre, telefono, perfil, cita, estado, cliente_id, lead_id, asignado_a, bot_pausado, pausado_por, simulacion, mensajes, created_at, campanias(nombre, bot_pool_id, bot_asesor_auto, asignado_a)'
+// Pláticas de PRUEBA: si el teléfono es de alguien que usa la app (admin,
+// asesor…), nunca se manda solo a un CRM ni se le asigna asesor. Solo a mano.
+let telsUsuarios: { t: number; s: Set<string> } | null = null
 // deno-lint-ignore no-explicit-any
-async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string, silencioso = false): Promise<{ r: 'ok' | 'ya' | 'error'; destino?: string; error?: string }> {
+async function esTelDeUsuario(db: any, tel: unknown): Promise<boolean> {
+  const t = tel10(String(tel ?? ''))
+  if (t.length !== 10) return false
+  if (!telsUsuarios || Date.now() - telsUsuarios.t > 10 * 60_000) {
+    const { data } = await db.from('profiles').select('telefono').not('telefono', 'is', null)
+    telsUsuarios = { t: Date.now(), s: new Set(((data ?? []) as { telefono: string }[]).map(r => tel10(r.telefono)).filter(x => x.length === 10)) }
+  }
+  return telsUsuarios.s.has(t)
+}
+
+// deno-lint-ignore no-explicit-any
+async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string, silencioso = false, manual = false): Promise<{ r: 'ok' | 'ya' | 'error'; destino?: string; error?: string }> {
+  if (!manual && await esTelDeUsuario(db, cv.telefono)) return { r: 'ya' }
   const destino: string | null = cv.asignado_a ?? cv.campanias?.bot_asesor_auto
     ?? (cv.campanias?.bot_pool_id ? await siguienteDePool(db, cv.campanias.bot_pool_id) : null) ?? cv.campanias?.asignado_a ?? null
   if (!destino) return { r: 'error', error: 'la campaña no tiene asesor' }
@@ -1378,7 +1393,7 @@ serve(async (req) => {
       // deno-lint-ignore no-explicit-any
       for (const cv of (cvs ?? []) as any[]) {
         if (!staff && cv.asignado_a !== quien.id) { res.errores.push(`${cv.nombre ?? 'Cliente'}: no es tuyo`); continue }
-        const r = await pasarConvAlCrm(db, cv, 'te lo pasaron del bot')
+        const r = await pasarConvAlCrm(db, cv, 'te lo pasaron del bot', undefined, false, true)
         if (r.r === 'error') { res.errores.push(`${cv.nombre ?? 'Cliente'}: ${r.error}`); continue }
         if (r.r === 'ya') { res.ya++; continue }
         res.ok++
@@ -2425,7 +2440,7 @@ serve(async (req) => {
       }
       // Asesor automático de la campaña (o, si tiene pool, el que le toca por
       // turno): se le manda en cuanto está perfilado, con aviso por WhatsApp.
-      else if (estado === 'listo' && (conv.campanias?.bot_asesor_auto || conv.campanias?.bot_pool_id)) {
+      else if (estado === 'listo' && (conv.campanias?.bot_asesor_auto || conv.campanias?.bot_pool_id) && !(await esTelDeUsuario(db, telefono))) {
         let destino: string | null = conv.campanias.bot_asesor_auto ?? null
         if (!destino && conv.campanias.bot_pool_id) {
           destino = await siguienteDePool(db, conv.campanias.bot_pool_id)
