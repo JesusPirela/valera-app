@@ -17,6 +17,7 @@ function getHoyMX(): string {
 }
 
 const SYSTEM_PROMPT = `Eres Valeria, la asistente interna de la plataforma Valera para administradores de inmobiliarias en México.
+COLECCIONES: si te piden juntar propiedades "en una colección", usa crear_coleccion con los códigos (si no los tienes, primero buscar_propiedades) y comparte el link que regresa. Nunca inventes links de colección.
 LINKS DE PROPIEDADES: usa SOLO el campo "link" que devuelve buscar_propiedades (https://valeraapp.valerarealestate.com/ficha/CODIGO). NUNCA inventes otro formato de link (no existe valerarealestate.com/propiedad/...). Si piden "todas", llama la herramienta con limite 40 y lista todas las que regrese; si la herramienta dice que hay más, avísalo.
 
 Tienes acceso a datos en tiempo real del equipo. SIEMPRE usa las herramientas disponibles antes de responder preguntas sobre datos — nunca inventes cifras.
@@ -263,6 +264,19 @@ const HERRAMIENTAS = [
       properties: {
         bloque: { type: 'string', description: 'Nombre o parte del nombre del bloque para filtrar (opcional). Si se omite genera mensajes para todo el equipo.' },
       },
+    },
+  },
+  {
+    name: 'crear_coleccion',
+    description: 'Arma una colección (link para compartir al cliente con varias propiedades) a nombre de quien te pregunta. Úsala cuando pida "ponlas en una colección", "arma una colección", etc. Pasa los códigos VR- en el orden en que deben aparecer.',
+    parameters: {
+      type: 'object',
+      properties: {
+        codigos: { type: 'array', items: { type: 'string' }, description: 'Códigos VR- de las propiedades (máximo 40)' },
+        titulo: { type: 'string', description: 'Título corto, p. ej. "Casas en Zibatá de 2.5M a 3M"' },
+        cliente_nombre: { type: 'string', description: 'Nombre del cliente si lo dijo (opcional)' },
+      },
+      required: ['codigos'],
     },
   },
   {
@@ -955,6 +969,30 @@ async function ejecutarHerramienta(
       }
     }
 
+    if (nombre === 'crear_coleccion') {
+      const agente = args._yo as string | null
+      if (!agente) return { error: 'No sé quién eres: no puedo crear la colección a tu nombre.' }
+      const cods = [...new Set((Array.isArray(args.codigos) ? args.codigos : []).map((c: unknown) => String(c).trim().toUpperCase()).filter((c: string) => /^VR-\d+$/.test(c)))].slice(0, 40) as string[]
+      if (!cods.length) return { error: 'Faltan los códigos de las propiedades.' }
+      const { data: props } = await supabase.from('propiedades').select('id, codigo').in('codigo', cods)
+      const porCod = new Map(((props ?? []) as any[]).map(p => [String(p.codigo).toUpperCase(), p.id]))
+      const ids = cods.map(c => porCod.get(c)).filter(Boolean) as string[]
+      if (!ids.length) return { error: 'No encontré esas propiedades.' }
+      const token = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+      const { data: col, error: e1 } = await supabase.from('colecciones').insert({
+        token, agente_id: agente,
+        titulo: String(args.titulo ?? '').trim().slice(0, 120) || 'Propiedades seleccionadas',
+        cliente_nombre: String(args.cliente_nombre ?? '').trim().slice(0, 80) || null,
+      } as any).select('id').single()
+      if (e1 || !col) return { error: e1?.message ?? 'No se pudo crear la colección' }
+      const { error: e2 } = await supabase.from('coleccion_items').insert(ids.map((propiedad_id, orden) => ({ coleccion_id: (col as any).id, propiedad_id, orden })) as any)
+      if (e2) { await supabase.from('colecciones').delete().eq('id', (col as any).id); return { error: e2.message } }
+      return {
+        ok: true, propiedades: ids.length, no_encontradas: cods.filter(c => !porCod.has(c)),
+        link: `https://valeraapp.valerarealestate.com/coleccion/${token}`,
+        nota: 'Comparte el link tal cual. La colección también aparece en Colecciones de la app.',
+      }
+    }
     if (nombre === 'buscar_propiedades') {
       const limite = Math.min(args.limite ?? 10, 40)
       let query = supabase
