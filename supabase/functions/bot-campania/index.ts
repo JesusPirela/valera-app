@@ -1061,7 +1061,10 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
       await Promise.all(lote.slice(i, i + 4).map(async (cv: any) => {
         const ms = (cv.mensajes ?? []) as Msg[]
         const desde = Math.max(0, ms.length - 16)
-        const trozo = ms.slice(desde).map(m => `${m.rol === 'cliente' ? 'CLIENTE' : m.rol === 'asesor' ? 'ASESOR' : `BOT${!m.rev && !m.seg && m.rol === 'bot' ? ' [NUEVO]' : ''}`}: ${String(m.texto ?? '').slice(0, 700)}${m.props?.length ? ` (mandó fotos de ${m.props.length} casas)` : ''}`).join('\n')
+        // Las plantillas (saludo, recordatorios, retomar) son textos fijos aprobados
+        // por Meta: no son respuestas del bot y no se califican.
+        const esPlantilla = (m: Msg) => !!m.seg || !!m.reeng || SALUDO_RE.test(String(m.texto ?? ''))
+        const trozo = (cv.bot_pausado ? 'NOTA: el bot está EN PAUSA (la plática la atiende un asesor); que el bot no conteste o no mande casas después de la pausa NO es error del bot.\n' : '') + ms.slice(desde).map(m => `${m.rol === 'cliente' ? 'CLIENTE' : m.rol === 'asesor' ? 'ASESOR' : esPlantilla(m) ? 'BOT (plantilla fija, no la califiques)' : `BOT${!m.rev ? ' [NUEVO]' : ''}`}: ${String(m.texto ?? '').slice(0, 700)}${m.props?.length ? ` (mandó fotos de ${m.props.length} casas)` : ''}`).join('\n')
         const perfil = JSON.stringify(cv.perfil ?? {}).slice(0, 600)
         // Los datos reales de las casas que se le mandaron (sin esto el revisor
         // no puede saber si el bot dijo bien precio, recámaras o zona).
@@ -1076,18 +1079,22 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
         if (fuera.length) probs.unshift({ tipo: 'invento', detalle: `Le mandó casas fuera de Querétaro (${fuera.join(', ')}).`, grave: true })
         // "No hay opciones": se comprueba buscando de nuevo con su perfil (zona bien
         // escrita). Si sí hay casas que no se le mandaron, es un error grave.
-        const dijoQueNo = ms.slice(desde).some(m => m.rol === 'bot' && !m.rev && !m.seg && /no (tenemos|hay|encontr\w*|cuento con)\b[^.]{0,40}\b(casas?|opciones|propiedades)/i.test(String(m.texto ?? '')))
+        // (Si en el mismo mensaje ofrece otras —"en Candiles no, pero sí tenemos en
+        // Schoenstatt"— no es un "no hay".)
+        const dijoQueNo = ms.slice(desde).some(m => m.rol === 'bot' && !m.rev && !esPlantilla(m) && /no (tenemos|hay|encontr\w*|cuento con)\b[^.]{0,40}\b(casas?|opciones|propiedades)/i.test(String(m.texto ?? ''))
+          && !/s[ií] tenemos|te (las )?(comparto|mando)|¿te las|aqu[ií] (tienes|te)/i.test(String(m.texto ?? '')))
         const pf0 = cv.perfil ?? {}
         if (dijoQueNo && pf0.zona && !/captaci/i.test(String(cv.campanias?.nombre ?? ''))) {
           const yaMandadas = new Set(ms.flatMap(m => m.props ?? []))
           const hay = (await buscarAvanzado(db, {
-            zonas: [corregirZonas(String(pf0.zona))], presupuesto_max: pf0.presupuesto ? Math.round(pf0.presupuesto * 1.05) : undefined,
+            // (buscarAvanzado ya deja pasar hasta 5 % arriba; antes se sumaba otro 5 %.)
+            zonas: [corregirZonas(String(pf0.zona))], presupuesto_max: pf0.presupuesto ?? undefined, excluir_zonas: pf0.zona_no ?? undefined,
             recamaras_min: pf0.recamaras ?? undefined, banos_min: pf0.banos ?? undefined, tipo: pf0.tipo ?? undefined, limite: 4,
           })).filter(p => !yaMandadas.has(p.codigo))
           if (hay.length) probs.unshift({ tipo: 'respuesta_mala', detalle: `Dijo que no había opciones en ${corregirZonas(String(pf0.zona))}, pero sí hay: ${hay.slice(0, 3).map(p => `${p.codigo} (${dinero(p.precio)})`).join(', ')}.`, grave: true })
         }
         // Zona mal escrita en lo que se le dijo al cliente ("Sibatá").
-        const malEscrita = ms.slice(desde).filter(m => m.rol === 'bot' && !m.rev && !m.seg).map(m => String(m.texto ?? '')).find(t => corregirZonas(t) !== t)
+        const malEscrita = ms.slice(desde).filter(m => m.rol === 'bot' && !m.rev && !esPlantilla(m)).map(m => String(m.texto ?? '')).find(t => corregirZonas(t) !== t)
         if (malEscrita) probs.push({ tipo: 'tono', detalle: `Escribió mal una zona: "${malEscrita.slice(0, 80)}…"`, grave: false })
         // Si ya la lleva un asesor, él se entera del error grave para aclararlo con el cliente.
         const gravesConv = probs.filter(p => p.grave)
@@ -2085,7 +2092,11 @@ serve(async (req) => {
         }
         if (!input.tipo && perfil.tipo) input = { ...input, tipo: perfil.tipo }
         if (!input.cerca_de && perfil.cerca_de && !input.parecida_a) input = { ...input, cerca_de: perfil.cerca_de }
-        if (!input.recamaras_min && perfil.recamaras) input = { ...input, recamaras_min: perfil.recamaras }
+        // La IA no afloja por su cuenta lo que pidió el cliente (a quien pidió 3
+        // recámaras y hasta $1.9 M le llegaban de 2 recámaras y $2.78 M): solo si
+        // el cliente lo cambia en este mensaje.
+        if (perfil.recamaras && Number(input.recamaras_min ?? 0) < perfil.recamaras && !/rec[aá]mara|cuarto|habitaci/i.test(mensaje)) input = { ...input, recamaras_min: perfil.recamaras }
+        if (perfil.presupuesto && Number(input.presupuesto_max ?? 0) > perfil.presupuesto && !montos(mensaje).length) input = { ...input, presupuesto_max: perfil.presupuesto }
         if (!input.banos_min && perfil.banos) input = { ...input, banos_min: perfil.banos }
         if (!input.presupuesto_max && perfil.presupuesto) input = { ...input, presupuesto_max: perfil.presupuesto, presupuesto_min: perfil.presupuesto_min ?? undefined }
         if (perfil.zona_no?.length) input = { ...input, excluir_zonas: [...new Set([...((input.excluir_zonas as string[]) ?? []), ...perfil.zona_no])] }
@@ -2116,7 +2127,19 @@ serve(async (req) => {
       return await pedirJson(ordenGratis, sysPrompt, userPrompt + nota, 700, 9000, uso, claudeElegido)
     }
     let revision: { problema: string; original: string } | null = null
-    let r = primeraAuto ? { data: { mensaje: textoAuto, mostrar: nuevas.map(p => p.codigo), accion: 'seguir' }, modelo: 'automatico' } : await generar('')
+    let r0 = primeraAuto ? { data: { mensaje: textoAuto, mostrar: nuevas.map(p => p.codigo), accion: 'seguir' }, modelo: 'automatico' } : await generar('')
+    // Va a decir "no hay" sin haber buscado (pasó con Hilda: sí había en su zona):
+    // se busca con su perfil y, si hay, se le pide mandarlas.
+    if (!primeraAuto && !esCaptacion && perfil.zona && !buscoEnEstaVuelta && r0?.data?.mensaje
+      && /no (tenemos|hay|encontr\w*|cuento con)\b[^.]{0,60}\b(casas?|opciones|propiedades|nada)/i.test(String(r0.data.mensaje))) {
+      const res = await ejecutar('buscar_propiedades', {})
+      if (Array.isArray(res) && res.length) {
+        // deno-lint-ignore no-explicit-any
+        const r1 = await generar(`\n\nSÍ HAY opciones con lo que busca (acabas de buscar): ${res.slice(0, 3).map((p: any) => `${p.codigo} ${p.titulo} $${Number(p.precio).toLocaleString('es-MX')}${p.recamaras ? ` ${p.recamaras} rec` : ''}`).join(' | ')}. NO digas que no hay: compártelas (pon sus códigos en "mostrar"), en 1-2 líneas y termina con una pregunta.`)
+        if (r1?.data?.mensaje) r0 = r1
+      }
+    }
+    let r = r0
     // SUPERVISOR: no se manda una respuesta con códigos inventados, precios que
     // no coinciden o promesas que la ficha no respalda. Se pide corregir una vez;
     // si sigue mal, el dato se lo confirma el asesor.
@@ -2146,13 +2169,13 @@ serve(async (req) => {
     // Fotos solo si el mensaje de verdad comparte opciones (menciona códigos o
     // dice "te comparto/te mando…"): la IA a veces manda casas sin decir nada.
     // (ya no lleva códigos: cuenta si dice precio/"millones" o "te comparto…")
-    const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van)|\$\s?\d|millones|\bmil\b)/i.test(texto)
+    const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro|paso)\b|aqu[ií] (te )?(tienes|dejo|van|comparto|mando)|te van las|\$\s?\d|millones|\bmil\b|👇\s*$)/i.test(texto)
     // Pidió la ficha/detalles de una casa: no se le mandan fotos de OTRAS (pasó con Sandra).
     const pideFicha = /ficha|detalle|m[aá]s informaci[oó]n de (esa|esta)|cu[aá]ntos? (metros|ba[ñn]os|rec[aá]maras|estacionamientos)|de (esa|esta) casa/i.test(mensaje)
     // Máximo 3 fotos por mensaje (más se vuelve una avalancha en WhatsApp), en el orden que eligió la IA.
     const mostrar = compartiendo && !(pideFicha && !buscoEnEstaVuelta) ? codigos.map(cod => props.find(p => p.codigo === cod)).filter((p): p is Prop => !!p && !enviadas.has(p.codigo)).slice(0, 3) : []
     // Dice "te comparto / te enviamos opciones" pero no mandó ninguna: se mandan.
-    if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van) (las |unas |algunas )?(opciones|casas|fotos))/i.test(String(r?.data?.mensaje ?? '')))
+    if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro|paso)\b|aqu[ií] (te )?(tienes|dejo|van|comparto|mando) (las |unas |algunas |estas )?(opciones|casas|fotos)|te van las (opciones|casas)|👇\s*$)/i.test(String(r?.data?.mensaje ?? '')))
       mostrar.push(...props.filter(p => !enviadas.has(p.codigo)).slice(0, 3))
     // La primera foto es la que mejor encaja: primero las de la zona que pidió
     // (antes salía primero una de otra zona aunque el texto hablara de la suya).
@@ -2161,6 +2184,9 @@ serve(async (req) => {
       const enZona = (p: Prop) => ks.some(k => normal(`${p.titulo} ${p.zona ?? ''} ${p.ubicacion ?? ''}`).includes(k)) ? 0 : 1
       mostrar.sort((a, b) => enZona(a) - enZona(b))
     }
+    // Alguna se pasa de su tope: no se le dice "dentro de tu presupuesto".
+    if (perfil.presupuesto && mostrar.some(p => p.precio > perfil.presupuesto!) && texto)
+      texto = texto.replace(/(que )?(est[aá]n |quedan |van )?(dentro de|en) tu (presupuesto|rango)/gi, 'muy cerca de tu presupuesto').replace(/encajan? (con|en) tu presupuesto/gi, 'quedan muy cerca de tu presupuesto')
 
     // Cita: solo si la fecha es una del calendario y la hora está en horario.
     let cita: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null = null
