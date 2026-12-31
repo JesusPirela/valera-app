@@ -1073,12 +1073,12 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
         // Las plantillas (saludo, recordatorios, retomar) son textos fijos aprobados
         // por Meta: no son respuestas del bot y no se califican.
         const esPlantilla = (m: Msg) => !!m.seg || !!m.reeng || SALUDO_RE.test(String(m.texto ?? ''))
-        const trozo = (cv.bot_pausado ? 'NOTA: el bot está EN PAUSA (la plática la atiende un asesor); que el bot no conteste o no mande casas después de la pausa NO es error del bot.\n' : '') + ms.slice(desde).map(m => `${m.rol === 'cliente' ? 'CLIENTE' : m.rol === 'asesor' ? 'ASESOR' : esPlantilla(m) ? 'BOT (plantilla fija, no la califiques)' : `BOT${!m.rev ? ' [NUEVO]' : ''}`}: ${String(m.texto ?? '').slice(0, 700)}${m.props?.length ? ` (mandó fotos de ${m.props.length} casas)` : ''}`).join('\n')
+        const trozo = (cv.bot_pausado ? 'NOTA: el bot está EN PAUSA (la plática la atiende un asesor); que el bot no conteste o no mande casas después de la pausa NO es error del bot.\n' : '') + ms.slice(desde).map(m => `${m.rol === 'cliente' ? 'CLIENTE' : m.rol === 'asesor' ? 'ASESOR' : esPlantilla(m) ? 'BOT (plantilla fija, no la califiques)' : `BOT${!m.rev ? ' [NUEVO]' : ''}`}: ${String(m.texto ?? '').slice(0, 700)}${m.props?.length ? ` (mandó fotos de ${m.props.length} casas, en este orden: ${m.props.map((c, i) => `${i + 1}) ${c}`).join(', ')})` : ''}`).join('\n')
         const perfil = JSON.stringify(cv.perfil ?? {}).slice(0, 600)
         // Los datos reales de las casas que se le mandaron (sin esto el revisor
         // no puede saber si el bot dijo bien precio, recámaras o zona).
         const cods = [...new Set(ms.slice(desde).flatMap(m => m.props ?? []))].slice(0, 15)
-        const casas = (await datosDe(db, cods)).map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} recámaras` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''} · zona: ${p.zona ?? '¿?'}${p.extras ? `\n    Características: ${String(p.extras).slice(0, 300)}` : ''}`).join('\n')
+        const casas = (await datosDe(db, cods)).sort((a, b) => cods.indexOf(a.codigo) - cods.indexOf(b.codigo)).map(p => `- ${p.codigo}: ${p.titulo} · ${dinero(p.precio)}${p.recamaras ? ` · ${p.recamaras} recámaras` : ''}${p.banos ? ` · ${p.banos} baños` : ''}${p.m2 ? ` · ${p.m2} m²` : ''} · zona: ${p.zona ?? '¿?'}${p.extras ? `\n    Características: ${String(p.extras).slice(0, 300)}` : ''}`).join('\n')
         const { data: edos } = cods.length ? await db.from('propiedades').select('codigo, estado_mx').in('codigo', cods) : { data: [] }
         const fuera = ((edos ?? []) as { codigo: string; estado_mx: string | null }[]).filter(p => p.estado_mx && !esQro(p.estado_mx)).map(p => p.codigo)
         const r = await llamarClaude(modeloClaude(), SISTEMA_SUPERVISOR, `Perfil que lleva el bot: ${perfil}\n\nCASAS QUE SE LE MANDARON (datos reales del inventario):\n${casas || '(ninguna)'}\n\nPlática:\n${trozo}`, 700, 30_000)
@@ -2211,8 +2211,13 @@ serve(async (req) => {
       const enZona = (p: Prop) => ks.some(k => normal(`${p.titulo} ${p.zona ?? ''} ${p.ubicacion ?? ''}`).includes(k)) ? 0 : 1
       mostrar.sort((a, b) => enZona(a) - enZona(b))
     }
-    // Alguna se pasa de su tope: no se le dice "dentro de tu presupuesto".
-    if (perfil.presupuesto && mostrar.some(p => p.precio > perfil.presupuesto!) && texto)
+    // Alguna se pasa de su tope: no se le dice "dentro de tu presupuesto". Cuenta
+    // también lo que ya se le mandó antes (p. ej. las casas del anuncio), porque el
+    // texto puede referirse a ellas aunque en este mensaje no vayan fotos.
+    const diceDentro = /(dentro de|en) tu (presupuesto|rango)|encajan? (con|en) tu presupuesto/i.test(texto ?? '')
+    const pasadas = perfil.presupuesto && diceDentro && !mostrar.length && enviadas.size
+      ? (await datosDe(db, [...enviadas].slice(-12))).some(p => p.precio > perfil.presupuesto!) : false
+    if (perfil.presupuesto && texto && (mostrar.some(p => p.precio > perfil.presupuesto!) || pasadas))
       texto = texto.replace(/(que )?(est[aá]n |quedan |van )?(dentro de|en) tu (presupuesto|rango)/gi, 'muy cerca de tu presupuesto').replace(/encajan? (con|en) tu presupuesto/gi, 'quedan muy cerca de tu presupuesto')
 
     // Cita: solo si la fecha es una del calendario y la hora está en horario.
