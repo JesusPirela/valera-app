@@ -3,6 +3,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const REDIRECT = 'https://ystxicgrryyzhrxinsbq.supabase.co/functions/v1/ml-oauth-callback'
 
+const esc = (t: unknown) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c])
+
 function pagina(msg: string): Response {
   return new Response(
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -20,7 +22,7 @@ serve(async (req) => {
     const url = new URL(req.url)
     const code = url.searchParams.get('code')
     const errorParam = url.searchParams.get('error')
-    if (errorParam) return pagina(`Autorización cancelada o con error: ${errorParam}. Puedes cerrar esta pestaña.`)
+    if (errorParam) return pagina(`Autorización cancelada o con error: ${esc(errorParam)}. Puedes cerrar esta pestaña.`)
     if (!code) return pagina('Falta el parámetro <b>code</b>. Abre el link de autorización de nuevo.')
 
     const CLIENT_ID = Deno.env.get('ML_CLIENT_ID')!
@@ -35,7 +37,7 @@ serve(async (req) => {
       body: body.toString(),
     })
     const j = await r.json()
-    if (!r.ok || !j.access_token) return pagina(`No se pudo obtener el token: ${JSON.stringify(j).slice(0, 300)}`)
+    if (!r.ok || !j.access_token) return pagina(`No se pudo obtener el token (${esc(j?.error ?? r.status)}). Intenta de nuevo.`)
 
     let nickname: string | null = null
     try {
@@ -51,8 +53,9 @@ serve(async (req) => {
       updated_at: new Date().toISOString(),
     })
 
-    return pagina(`✅ Cuenta de Mercado Libre conectada${nickname ? ` (<b>${nickname}</b>)` : ''}. Ya puedes cerrar esta pestaña y volver a la app.`)
+    return pagina(`✅ Cuenta de Mercado Libre conectada${nickname ? ` (<b>${esc(nickname)}</b>)` : ''}. Ya puedes cerrar esta pestaña y volver a la app.`)
   } catch (e) {
-    return pagina(`Error inesperado: ${String((e as any)?.message ?? e)}`)
+    console.error('[ml-oauth-callback]', e)
+    return pagina('Error inesperado. Intenta de nuevo.')
   }
 })

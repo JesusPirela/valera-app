@@ -30,7 +30,11 @@ export async function prepararFuenteImagen(uri: string): Promise<string> {
       const base = process.env.EXPO_PUBLIC_SUPABASE_URL
       if (!base) throw new Error('No se pudo descargar la imagen')
       const proxied = `${base}/functions/v1/proxy-imagen?url=${encodeURIComponent(uri)}`
-      const res2 = await fetch(proxied)
+      const { supabase } = await import('./supabase')
+      const { data: { session } } = await supabase.auth.getSession()
+      const res2 = await fetch(proxied, {
+        headers: { Authorization: `Bearer ${session?.access_token ?? ''}`, apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '' },
+      })
       if (!res2.ok) throw new Error('No se pudo descargar la imagen')
       return await aDataUri(await res2.blob())
     }

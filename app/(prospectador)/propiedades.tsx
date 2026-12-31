@@ -61,6 +61,7 @@ import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propiedad'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MenuCopiarFicha from '../../components/MenuCopiarFicha'
+import { matchZonasInteres } from '../../lib/zonas-interes'
 import BotonVoz from '../../components/BotonVoz'
 import { cumpleMedidas, sugerirBusqueda, type Sugerencia } from '../../lib/sugerencias-busqueda'
 import { combinarFrase, etiquetaExtras, lugaresDe, terminosBusqueda, type FiltrosFrase } from '../../lib/busqueda-frase'
@@ -625,6 +626,10 @@ export default function ProspectadorPropiedades() {
   // operación a renta (si no, filtraría ventas que nunca tienen el dato y la
   // lista saldría vacía sin explicación).
   const [filtroAmueblada, setFiltroAmueblada] = useState<boolean | null>(null)
+  // Zonas de Querétaro (Zibatá, Juriquilla…) sacadas de la dirección/título; varias a la vez.
+  const [filtroZonas, setFiltroZonas] = useState<string[]>([])
+  // Desarrollos: null = todas, 'solo' = solo desarrollos, 'sin' = sin desarrollos, o el nombre de uno.
+  const [filtroDesarrollo, setFiltroDesarrollo] = useState<string | null>(null)
   // Baños, estacionamientos y metros (mínimos; los metros también con máximo).
   const [medidas, setMedidas] = useState<Medidas>(SIN_MEDIDAS)
   const hayMetros = medidas.m2Min != null || medidas.m2Max != null || medidas.terrenoMin != null || medidas.terrenoMax != null
@@ -1283,6 +1288,8 @@ export default function ProspectadorPropiedades() {
     filtroTipo,
     filtroRecamaras != null ? 'recamaras' : null,
     filtroAmueblada != null ? 'amueblada' : null,
+    filtroZonas.length ? 'zonas' : null,
+    filtroDesarrollo ? 'desarrollo' : null,
     medidas.banos != null ? 'banos' : null,
     medidas.estac != null ? 'estac' : null,
     hayMetros ? 'metros' : null,
@@ -1321,6 +1328,22 @@ export default function ProspectadorPropiedades() {
   const lugares = useMemo(() => lugaresDe(propiedades.map(p => p.direccion)), [propiedades])
 
   // Desarrollos y constructoras ("balkan"): también son nombres que se buscan.
+  // Zona(s) de cada propiedad y conteos para los chips del filtro.
+  const zonasPorProp = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const p of propiedades) m.set(p.id, matchZonasInteres(`${p.direccion ?? ''} ${p.titulo ?? ''}`))
+    return m
+  }, [propiedades])
+  const conteoZonas = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const zs of zonasPorProp.values()) for (const z of zs) c.set(z, (c.get(z) ?? 0) + 1)
+    return [...c.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es'))
+  }, [zonasPorProp])
+  const listaDesarrollos = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const p of propiedades) { const n = (p.nombre_constructora ?? '').trim(); if (p.es_constructora && n) c.set(n, (c.get(n) ?? 0) + 1) }
+    return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'))
+  }, [propiedades])
   const desarrollos = useMemo(() => ' ' + [...new Set(propiedades.map(p => normalizar(p.nombre_constructora)))].join(' | ').replace(/[^a-z0-9ñ|]+/g, ' ') + ' ', [propiedades])
 
   const todasFiltradas = useMemo(() => {
@@ -1389,6 +1412,10 @@ export default function ProspectadorPropiedades() {
   if (filtroAmueblada != null) propiedadesFiltradas = propiedadesFiltradas.filter((p) => p.amueblada === filtroAmueblada)
   if (precioMinNum != null) propiedadesFiltradas = propiedadesFiltradas.filter(p => p.precio != null && p.precio >= precioMinNum)
   if (precioMaxNum != null) propiedadesFiltradas = propiedadesFiltradas.filter(p => p.precio != null && p.precio <= precioMaxNum)
+  if (filtroZonas.length) propiedadesFiltradas = propiedadesFiltradas.filter(p => (zonasPorProp.get(p.id) ?? []).some(z => filtroZonas.includes(z)))
+  if (filtroDesarrollo === 'solo') propiedadesFiltradas = propiedadesFiltradas.filter(p => !!p.es_constructora)
+  else if (filtroDesarrollo === 'sin') propiedadesFiltradas = propiedadesFiltradas.filter(p => !p.es_constructora)
+  else if (filtroDesarrollo) propiedadesFiltradas = propiedadesFiltradas.filter(p => !!p.es_constructora && (p.nombre_constructora ?? '').trim() === filtroDesarrollo)
   if (filtroFechaPreset) {
     // Rangos exclusivos por fecha de creación de la propiedad en el catálogo
     // 7d = últimos 7 días, 30d = hace 7-30 días, 90d = hace 30-90 días, 180d = hace 90-180 días
@@ -1604,6 +1631,8 @@ export default function ProspectadorPropiedades() {
     setFiltroTipo(null)
     setFiltroRecamaras(null)
     setFiltroAmueblada(null)
+    setFiltroZonas([])
+    setFiltroDesarrollo(null)
     setMedidas(SIN_MEDIDAS)
     setFiltroExclusiva(false)
     setFiltroDestacada(false)
@@ -2067,6 +2096,28 @@ export default function ProspectadorPropiedades() {
               return <FiltroChip key={n} label={`${n}+ m²`} active={activo} onPress={() => setMedidas(m => ({ ...SIN_MEDIDAS, banos: m.banos, estac: m.estac, m2Min: activo ? null : n }))} color={primaryColor} />
             })}
           </ScrollView>
+          <Text style={styles.filtroLabel}>Zona</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            <FiltroChip label="Todas" active={filtroZonas.length === 0} onPress={() => setFiltroZonas([])} color={primaryColor} />
+            {conteoZonas.map(([z, n]) => (
+              <FiltroChip key={z} label={`${z} (${n})`} active={filtroZonas.includes(z)}
+                onPress={() => setFiltroZonas(prev => prev.includes(z) ? prev.filter(x => x !== z) : [...prev, z])} color={primaryColor} />
+            ))}
+          </ScrollView>
+          <Text style={styles.filtroLabel}>Desarrollos</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            <FiltroChip label="Todas" active={filtroDesarrollo === null} onPress={() => setFiltroDesarrollo(null)} color={primaryColor} />
+            <FiltroChip label="🏗️ Solo desarrollos" active={filtroDesarrollo === 'solo'} onPress={() => setFiltroDesarrollo(filtroDesarrollo === 'solo' ? null : 'solo')} color={primaryColor} />
+            <FiltroChip label="Sin desarrollos" active={filtroDesarrollo === 'sin'} onPress={() => setFiltroDesarrollo(filtroDesarrollo === 'sin' ? null : 'sin')} color={primaryColor} />
+          </ScrollView>
+          {filtroDesarrollo && filtroDesarrollo !== 'sin' && listaDesarrollos.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+              {listaDesarrollos.map(([d, n]) => (
+                <FiltroChip key={d} label={`${d} (${n})`} active={filtroDesarrollo === d}
+                  onPress={() => setFiltroDesarrollo(filtroDesarrollo === d ? 'solo' : d)} color={primaryColor} />
+              ))}
+            </ScrollView>
+          )}
           <Text style={styles.filtroLabel}>Amueblada (solo renta)</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
             <FiltroChip label="Todas" active={filtroAmueblada === null} onPress={() => setFiltroAmueblada(null)} color={primaryColor} />

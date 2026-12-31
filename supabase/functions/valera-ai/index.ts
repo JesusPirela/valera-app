@@ -17,6 +17,7 @@ function getHoyMX(): string {
 }
 
 const SYSTEM_PROMPT = `Eres Valeria, la asistente interna de la plataforma Valera para administradores de inmobiliarias en México.
+LINKS DE PROPIEDADES: usa SOLO el campo "link" que devuelve buscar_propiedades (https://valeraapp.valerarealestate.com/ficha/CODIGO). NUNCA inventes otro formato de link (no existe valerarealestate.com/propiedad/...). Si piden "todas", llama la herramienta con limite 40 y lista todas las que regrese; si la herramienta dice que hay más, avísalo.
 
 Tienes acceso a datos en tiempo real del equipo. SIEMPRE usa las herramientas disponibles antes de responder preguntas sobre datos — nunca inventes cifras.
 
@@ -277,7 +278,7 @@ const HERRAMIENTAS = [
         precio_max: { type: 'number', description: 'Precio máximo en pesos (opcional)' },
         recamaras_min: { type: 'integer', description: 'Mínimo de recámaras (opcional)' },
         descripcion: { type: 'string', description: 'Palabras clave a buscar en título, dirección o descripción (opcional)' },
-        limite: { type: 'integer', description: 'Máximo de resultados. Default 6' },
+        limite: { type: 'integer', description: 'Máximo de resultados (default 10, máximo 40). Si piden "todas", usa 40.' },
       },
     },
   },
@@ -955,7 +956,7 @@ async function ejecutarHerramienta(
     }
 
     if (nombre === 'buscar_propiedades') {
-      const limite = Math.min(args.limite ?? 8, 12)
+      const limite = Math.min(args.limite ?? 10, 40)
       let query = supabase
         .from('propiedades')
         .select('codigo, titulo, tipo, operacion, zona, precio, recamaras, banos, m2, estado, direccion, descripcion_corta, propiedad_imagenes(url, orden)')
@@ -964,7 +965,11 @@ async function ejecutarHerramienta(
 
       if (args.tipo) query = query.eq('tipo', args.tipo)
       if (args.operacion) query = query.eq('operacion', args.operacion)
-      if (args.zona) query = query.ilike('zona', `%${args.zona}%`)
+      if (args.zona) {
+        // Sin importar acentos (Zibata = Zibatá): cada vocal se vuelve comodín.
+        const z = String(args.zona).replace(/[,()%]/g, ' ').trim().replace(/[aeiouáéíóúü]/gi, '_')
+        query = query.or(`zona.ilike.%${z}%,direccion.ilike.%${z}%,titulo.ilike.%${z}%`)
+      }
       if (args.precio_min != null) query = query.gte('precio', args.precio_min)
       if (args.precio_max != null) query = query.lte('precio', args.precio_max)
       if (args.recamaras_min != null) query = query.gte('recamaras', args.recamaras_min)
@@ -986,7 +991,7 @@ async function ejecutarHerramienta(
         const imgs: any[] = p.propiedad_imagenes ?? []
         imgs.sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0))
         const { propiedad_imagenes, ...rest } = p
-        return { ...rest, portada: imgs[0]?.url ?? null }
+        return { ...rest, portada: imgs[0]?.url ?? null, link: `https://valeraapp.valerarealestate.com/ficha/${encodeURIComponent(p.codigo)}` }
       })
 
       return {

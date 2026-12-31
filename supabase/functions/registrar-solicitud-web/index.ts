@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { ipDe, dentroDelLimite, texto, telefonoValido, emailValido } from '../_shared/limites.ts'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const CORS = {
@@ -119,6 +120,11 @@ serve(async (req) => {
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
+    // Límite por IP: 20 acciones cada 10 min (subidas y consultas de código incluidas)
+    // y 5 registros cada 10 min.
+    const ip = ipDe(req)
+    if (!(await dentroDelLimite(db, `web:ip:${ip}`, 20, 600))) return err('Demasiados intentos. Espera unos minutos e intenta de nuevo.', 429)
+
     // ── Acción especial: preparar URL firmada de subida (solo reclutamiento) ──
     // Va ANTES de exigir nombre/teléfono: la landing sube el documento en
     // cuanto el usuario lo selecciona, antes de que termine de llenar el resto
@@ -133,18 +139,21 @@ serve(async (req) => {
       return await consultarSeguimiento(db, body)
     }
 
-    const nombre = String(body.nombre ?? '').trim()
-    const telefono = String(body.telefono ?? '').trim()
+    const nombre = texto(body.nombre, 80)
+    const telefono = texto(body.telefono, 20)
     if (!nombre || !telefono) return err('Nombre y teléfono son obligatorios.')
+    if (!telefonoValido(telefono)) return err('El teléfono debe tener 10 dígitos.')
+    if (!(await dentroDelLimite(db, `web:reg:${ip}`, 5, 600))) return err('Demasiados intentos. Espera unos minutos e intenta de nuevo.', 429)
 
-    const mensaje = body.mensaje != null ? String(body.mensaje).trim() || null : null
+    const mensaje = texto(body.mensaje, 1500) || null
 
     let notifTitulo: string
     let notifMensaje: string
     let codigoSeguimiento: string | null = null
 
     if (origen === 'reclutamiento') {
-      const email = body.email != null ? String(body.email).trim() || null : null
+      const email = texto(body.email, 120) || null
+      if (email && !emailValido(email)) return err('El correo no es válido.')
 
       const documentosIn = Array.isArray(body.documentos) ? body.documentos : []
       if (documentosIn.length > MAX_DOCUMENTOS) return err(`Máximo ${MAX_DOCUMENTOS} documentos.`)
@@ -155,7 +164,7 @@ serve(async (req) => {
         documentos.push({
           tipo: String((d as Record<string, unknown>)?.tipo ?? 'identificacion'),
           ruta,
-          nombre: String((d as Record<string, unknown>)?.nombre ?? '').trim() || 'Documento',
+          nombre: texto((d as Record<string, unknown>)?.nombre, 120) || 'Documento',
         })
       }
 
@@ -171,14 +180,14 @@ serve(async (req) => {
 
       const fila: Record<string, unknown> = { tipo: origen, nombre, telefono, mensaje }
       if (esInteres) {
-        const propiedadCodigo = body.propiedad_codigo != null ? String(body.propiedad_codigo).trim() || null : null
-        const propiedadTitulo = body.propiedad_titulo != null ? String(body.propiedad_titulo).trim() || null : null
+        const propiedadCodigo = texto(body.propiedad_codigo, 20) || null
+        const propiedadTitulo = texto(body.propiedad_titulo, 160) || null
         if (!propiedadCodigo && !propiedadTitulo) return err('Falta el código o título de la propiedad.')
         fila.propiedad_codigo = propiedadCodigo
         fila.propiedad_titulo = propiedadTitulo
       } else {
-        fila.presupuesto = body.presupuesto != null ? String(body.presupuesto).trim() || null : null
-        fila.zona = body.zona != null ? String(body.zona).trim() || null : null
+        fila.presupuesto = texto(body.presupuesto, 40) || null
+        fila.zona = texto(body.zona, 120) || null
       }
 
       const { error: eIns } = await db.from('solicitudes_sitio_web').insert(fila)
@@ -206,6 +215,7 @@ serve(async (req) => {
 
     return ok(codigoSeguimiento ? { codigo_seguimiento: codigoSeguimiento } : {})
   } catch (e) {
-    return err(`Error: ${String((e as Error)?.message ?? e)}`, 500)
+    console.error('[registrar-solicitud-web]', e)
+    return err('No se pudo registrar. Intenta de nuevo.', 500)
   }
 })

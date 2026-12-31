@@ -17,6 +17,7 @@
 // dominios de Google Maps. Sin esa lista sería un proxy abierto con el que
 // cualquiera podría pedir cualquier página desde nuestro servidor.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -45,6 +46,7 @@ const TIENE_COORDS = /!3d-?\d+\.?\d*!4d-?\d+\.?\d*|@-?\d+\.?\d*,-?\d+\.?\d*|[?&]
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  if (!(await quienLlama(req))) return noAutorizado(CORS)
   try {
     const { url } = await req.json()
     if (typeof url !== 'string' || !permitido(url)) {

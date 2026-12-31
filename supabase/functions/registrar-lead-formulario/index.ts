@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { ipDe, dentroDelLimite, texto, telefonoValido, emailValido } from '../_shared/limites.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const CORS = {
@@ -24,23 +25,30 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   try {
     const { token, respuestas, favoritos } = await req.json().catch(() => ({}))
-    if (!token || !respuestas) return err('Faltan datos.')
+    if (!token || !respuestas || typeof respuestas !== 'object') return err('Faltan datos.')
+    if (!/^[0-9a-f-]{36}$/i.test(String(token))) return err('Este formulario ya no está disponible.', 404)
 
     // Propiedades que el cliente marcó como favoritas (solo colecciones).
-    const favLista: { codigo?: string; titulo?: string }[] = Array.isArray(favoritos) ? favoritos : []
+    const favLista: { codigo?: string; titulo?: string }[] = (Array.isArray(favoritos) ? favoritos : []).slice(0, 30)
+      .map((f: any) => ({ codigo: texto(f?.codigo, 20), titulo: texto(f?.titulo, 120) }))
     const favTexto = favLista.length
       ? `❤️ Le gustaron: ${favLista.map(f => f.codigo || f.titulo).filter(Boolean).join(', ')}`
       : ''
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
+    // Límite: 5 registros por IP cada 10 min y 40 por formulario cada hora.
+    if (!(await dentroDelLimite(db, `lead:ip:${ipDe(req)}`, 5, 600)) || !(await dentroDelLimite(db, `lead:form:${token}`, 40, 3600)))
+      return err('Demasiados intentos. Espera unos minutos e intenta de nuevo.', 429)
+
     // ── Formulario ────────────────────────────────────────────────
     const { data: form } = await db.from('formularios_captura').select('*').eq('id', token).maybeSingle()
     if (!form || !form.activo) return err('Este formulario ya no está disponible.', 404)
 
-    const nombre = String(respuestas.nombre ?? '').trim()
-    const telefono = String(respuestas.telefono ?? '').trim()
+    const nombre = texto(respuestas.nombre, 80)
+    const telefono = texto(respuestas.telefono, 20)
     if (!nombre || !telefono) return err('Nombre y teléfono son obligatorios.')
+    if (!telefonoValido(telefono)) return err('El teléfono debe tener 10 dígitos.')
 
     // ── Armar el cliente (solo campos permitidos + configurados) ──
     const cli: Record<string, any> = { nombre, telefono, responsable_id: form.owner_id, estado: 'por_perfilar' }
@@ -52,7 +60,8 @@ serve(async (req) => {
       const v = respuestas[k]
       if (v == null || String(v).trim() === '') continue
       if (k === 'tipo_operacion' && !['venta', 'renta'].includes(String(v))) continue
-      cli[k] = String(v).trim()
+      if (k === 'email' && !emailValido(texto(v, 120))) continue
+      cli[k] = texto(v, k === 'notas' ? 1000 : 200)
     }
     // Anexar las propiedades favoritas a las notas para que el asesor las vea.
     if (favTexto) cli.notas = [cli.notas, favTexto].filter(Boolean).join('\n')
@@ -98,7 +107,8 @@ serve(async (req) => {
 
     return new Response(JSON.stringify({ ok: true, duplicado: esDuplicado }), { headers: CORS })
   } catch (e) {
-    return err(`Error: ${String((e as any)?.message ?? e)}`, 500)
+    console.error('[registrar-lead-formulario]', e)
+    return err('No se pudo registrar. Intenta de nuevo.', 500)
   }
 })
 

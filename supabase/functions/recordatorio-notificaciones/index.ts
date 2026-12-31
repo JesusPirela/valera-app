@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 
 // deno-lint-ignore no-explicit-any
 async function enviarPushExpo(supabase: any, mensajes: { to: string; title: string; body: string }[]) {
@@ -33,7 +34,9 @@ async function enviarPushExpo(supabase: any, mensajes: { to: string; title: stri
   }
 }
 
-serve(async (_req) => {
+serve(async (req) => {
+  // Solo el cron (llave de servicio): nadie de fuera puede disparar recordatorios.
+  if (!(await quienLlama(req))?.servidor) return noAutorizado({})
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!

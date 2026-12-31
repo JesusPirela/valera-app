@@ -1,5 +1,11 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { quienLlama, noAutorizado } from '../_shared/auth.ts'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
 
 // Edge Function llamada por pg_cron cada minuto.
 // Consulta todas las notificaciones con push_enviado=FALSE (últimas 24h),
@@ -122,7 +128,10 @@ async function enviarBatch(
   }
 }
 
-serve(async (_req) => {
+serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  // Solo el cron/otras funciones (llave de servicio) o un usuario con sesión.
+  if (!(await quienLlama(req))) return noAutorizado(CORS)
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, serviceKey)
 

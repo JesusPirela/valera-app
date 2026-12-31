@@ -220,7 +220,7 @@ export default function MiniMapa({ zonas, onZonaPress, onPropiedadPress }: Props
     const Ctrl = L.Control.extend({
       onAdd() {
         const btn = L.DomUtil.create('button', '')
-        btn.innerHTML = `&#8592; Volver a ${label}`
+        btn.textContent = `← Volver a ${label}`
         btn.style.cssText = [
           'background:#1976D2',
           'color:#fff',
