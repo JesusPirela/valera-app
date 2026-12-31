@@ -74,7 +74,7 @@ const RELLENO = new Set(('a al algo alguna alguno algun algunas algunos aqui ahi
   + 'dame damelas muestrame muestra ensename enseñame encuentra encuentrame hay tienes tienen tengo ver hola oye valeria por favor porfa gracias pues este eh em mmm bueno '
   + 'me te le les lo la las el los un una unos unas de del en con sin que y e o para por su sus mi mis se es sea sean este esta esten tenga tengan tiene cuente cuenten incluya '
   + 'propiedad propiedades inmueble inmuebles opcion opciones cliente clienta persona familia pareja senor senora presupuesto precio costo valor cueste cuesten valga pesos mxn '
-  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles').split(' '))
+  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles haya hayan habra existe existen exista existan tengas manejan manejen ensename').split(' '))
 // Estas sí significan algo aunque empiecen con relleno.
 const COMPLETAS = /^(una planta|un piso|un nivel|una sola planta|un solo piso|un solo nivel|la vista|la pradera|la vida|la loma|la joya|la espiga|el refugio|el mirador|el pueblito|el campanario|el marques|el roble|los olvera|los heroes|las trojes|la piedad)\b/
 
