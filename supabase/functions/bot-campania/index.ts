@@ -35,7 +35,7 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string; desde?: string; sid?: string; espera?: boolean; seg?: number; rev?: string; reeng?: boolean }
+type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string; desde?: string; sid?: string; espera?: boolean; seg?: number; rev?: string; reeng?: boolean; sinInv?: boolean }
 // El texto que Facebook escribe solo cuando el cliente le pica "Enviar mensaje"
 // en el anuncio ("¡Hola! Completé el formulario…") NO es que haya contestado:
 // sigue "esperando respuesta" y le tocan los recordatorios.
@@ -467,6 +467,9 @@ const limpiarCampania = (c: string) =>
   c.replace(/^PRUEBA · /, '').replace(/\s*\(demo\)$/, '').replace(/^CAMPA[ÑN]A\s+/i, '')
    .toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase())
 
+// ¿Ya se le mandaron casas en esta plática? (entonces ya no se está perfilando).
+function buscoAntes(h: Msg[]): boolean { return h.some(m => m.rol === 'bot' && (m.props?.length ?? 0) > 0) }
+
 function faltante(p: Perfil): string | null {
   if (!p.zona) return '¿En qué zona de Querétaro te gustaría?'
   if (p.operacion === 'venta' && !p.pago) return '¿Lo comprarías de contado o con crédito (bancario o Infonavit)?'
@@ -668,6 +671,12 @@ async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?:
 // cuenta en la misma plática (mensajes del bot con "seg").
 // Primer mensaje a PROPIETARIOS (campaña de captación).
 const PLANTILLA_CAPTACION = 'HX191e9107e389b4ac5fb0da4997e2eeba'
+// Primer contacto SIN prometer casas (valera_campania_perfilar): para cuando con
+// lo que puso en el formulario no hay ninguna que encaje. Se usa cuando Meta la
+// apruebe (PERFILAR_APROBADA); mientras, sale el saludo normal y el bot perfila igual.
+const PLANTILLA_PERFILAR = 'HX31de8762da62062bb332881483954689'
+const PERFILAR_APROBADA = false
+const textoPerfilar = (n: string, z: string) => `Hola ${n} 👋 Te escribimos de Valera Real Estate porque dejaste tus datos en nuestro anuncio de casas en ${z}. Para mandarte opciones que de verdad te sirvan, ¿te puedo hacer un par de preguntas rápidas?\n\n[Sí, claro] [Ahora no]`
 const SEG_PLANTILLAS = ['HX3b1e163ceb206baede6a941ba52b9470', 'HXe17cfd9752413cb6255c7b8807dcb7f2', 'HXe17cfd9752413cb6255c7b8807dcb7f2', 'HX3b1e163ceb206baede6a941ba52b9470', 'HX30c14fda87942ebe24d69ad3dbcbea79']
 const SEG_TEXTOS = [
   (n: string, z: string) => `Hola ${n}, ¿pudiste ver nuestro mensaje? Sobre la información que pediste de casas en ${z}: te podemos mandar fotos y precios por aquí. ¿Te las compartimos?\n\n[Sí, mándalas] [Ahora no]`,
@@ -1944,12 +1953,23 @@ serve(async (req) => {
         const zonaTxt = zonaR ?? 'Querétaro'
         const nom = nombreCliente ?? 'hola'
         const lineaI = lineaActiva()
-        const pc = primerContacto(lineaI, nom, zonaTxt.length > 60 ? zonaCorta : zonaTxt)
+        // Antes de decirle "tenemos opciones": ¿de verdad hay alguna con lo que puso
+        // en el formulario? (la casa del anuncio cuenta si entra en su presupuesto).
+        const zonaPlantilla = zonaTxt.length > 60 ? zonaCorta : zonaTxt
+        let sinInv = false
+        if (p0.zona) {
+          const delAnuncioI = propiedadesAnuncio(conv.campanias?.nombre ?? campania)
+          const anuncioOk = delAnuncioI.length ? (await propsDelAnuncio(db, delAnuncioI)).filter(p => !p0.presupuesto || p.precio <= p0.presupuesto * 1.05).length : 0
+          sinInv = !anuncioOk && !(await buscar(db, p0)).length
+        }
+        const pc = sinInv && PERFILAR_APROBADA
+          ? { plantilla: PLANTILLA_PERFILAR, variables: { '1': nom, '2': zonaPlantilla }, texto: textoPerfilar(nom, zonaPlantilla) }
+          : primerContacto(lineaI, nom, zonaPlantilla)
         const env = await enviarWA(telefono, { plantilla: pc.plantilla, variables: pc.variables, linea: lineaI })
         if (!env.ok) return json({ error: `No se pudo mandar el WhatsApp: ${env.error}` }, 502)
         const texto0 = pc.texto
         await db.from('bot_conversaciones').update({
-          mensajes: [{ rol: 'bot', texto: texto0, sid: env.sid, at: new Date().toISOString(), desde: datosLinea(lineaI).from }], perfil: p0, simulacion: false,
+          mensajes: [{ rol: 'bot', texto: texto0, sid: env.sid, at: new Date().toISOString(), desde: datosLinea(lineaI).from, ...(sinInv ? { sinInv: true } : {}) }], perfil: p0, simulacion: false,
           estado: 'conversando', updated_at: new Date().toISOString(),
         }).eq('id', conv.id)
         await db.from('leads_campania').update({ whatsapp_enviado: true, whatsapp_sid: env.sid, whatsapp_enviado_at: new Date().toISOString() }).eq('id', conv.lead_id)
@@ -2038,7 +2058,14 @@ serve(async (req) => {
     const zonaCorta = perfil.zona ? String(perfil.zona).replace(/^zona\s+zona\s+/i, 'zona ').replace(/\s*\(.*\)\s*$/, '').toLowerCase() : null
     const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate.${zonaCorta ? ` En ${zonaCorta} nos especializamos y tenemos muy buenas opciones.` : ''} ${esDelAnuncio ? `Te comparto la casa del anuncio${encontradas.length ? ' y otras que encajan con lo que buscas' : ''}` : `Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones`} 👇\n\n¿Cuál te gustaría ir a ver?`
     const sysPrompt = esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null })
-    const userPrompt = `${notaCapital}CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.${masBarato ? `\n\nEL CLIENTE BUSCA PAGAR MENOS: compara contra $${masBarato.toLocaleString('es-MX')}. Si le mandas opciones, SOLO por debajo de ese precio, de la más barata a la más cara; no menciones ninguna de ese precio o más. Las nuevas del INVENTARIO y de tus búsquedas ya vienen por debajo. Si en su zona no hay más baratas, díselo.` : ''}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
+    // Se le escribió cuando no había casas que encajaran con su formulario: se
+    // perfila (una pregunta a la vez) en vez de mandarlo al asesor de golpe.
+    const turnosBot = historial.filter(m => m.rol === 'bot' && !m.seg && !m.reeng && !SALUDO_RE.test(String(m.texto ?? ''))).length
+    const perfilando = !esCaptacion && historial.some(m => m.sinInv) && turnosBot < 4 && !buscoAntes(historial)
+    const notaPerfilar = perfilando
+      ? `PERFILAR: cuando se le escribió NO había casas que encajaran exacto con lo que puso en el formulario (${[perfil.zona, perfil.presupuesto ? `hasta ${dinero(perfil.presupuesto)}` : null, perfil.recamaras ? `${perfil.recamaras} recámaras` : null].filter(Boolean).join(', ')}). No le prometas opciones ni le digas de golpe "no hay nada". Si pidió que se las mandes, dile con honestidad que con eso exacto ahorita no tienes, pero que quieres encontrarle algo, y hazle UNA pregunta. Perfílalo con UNA pregunta por mensaje, en este orden según lo que falte: si le sirven colonias cercanas (nómbrale 1-2 donde sí hay, usando buscar_propiedades), si su presupuesto tiene algo de margen, cuántas recámaras como mínimo, si paga con crédito o de contado, para cuándo. En cuanto con lo que diga haya casas (búscalas con buscar_propiedades), mándaselas. Si después de 3-4 preguntas sigue sin haber, dile que su asesor le busca personalmente (accion "pasar_asesor").\n\n`
+      : ''
+    const userPrompt = `${notaCapital}${notaPerfilar}CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.${masBarato ? `\n\nEL CLIENTE BUSCA PAGAR MENOS: compara contra $${masBarato.toLocaleString('es-MX')}. Si le mandas opciones, SOLO por debajo de ese precio, de la más barata a la más cara; no menciones ninguna de ese precio o más. Las nuevas del INVENTARIO y de tus búsquedas ya vienen por debajo. Si en su zona no hay más baratas, díselo.` : ''}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
     const ordenGratis = elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
       : [/gpt-oss-120b/, /gemini-flash-latest/, /llama-3\.3-70b/, /flash-lite/, /gpt-oss-20b/]
     // Lo que el bot "conoce" en esta vuelta (para el supervisor): el inventario
@@ -2230,7 +2257,7 @@ serve(async (req) => {
     // SIN OPCIONES: ya está perfilado y no hay ninguna casa que encaje (ni
     // nuevas ni enviadas antes). No se le deja colgado con "¿otra zona?": se le
     // dice que lo contacta su asesor y se le pasa (WhatsApp + popup al asesor).
-    if (!esCaptacion && !props.length && !faltante(perfil) && accion !== 'no_interesa' && accion !== 'cita') {
+    if (!esCaptacion && !props.length && !faltante(perfil) && accion !== 'no_interesa' && accion !== 'cita' && !(perfilando && accion !== 'pasar_asesor')) {
       const quien = asesor === 'uno de nuestros asesores' ? 'uno de mis compañeros asesores' : `mi compañero ${asesor}`
       const zonaTxt = perfil.zona ? ` en ${String(perfil.zona).replace(/\s*\(.*\)\s*$/, '').toLowerCase()}` : ''
       texto = `Por ahora no tenemos una opción que encaje exacto con lo que buscas${zonaTxt}. Te va a contactar ${quien} para buscarte más opciones y ayudarte personalmente 😊`
