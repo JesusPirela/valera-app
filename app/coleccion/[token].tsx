@@ -141,6 +141,16 @@ export default function ColeccionPublica() {
     abrirChatWhatsApp(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`)
   }
 
+  // "Quiero visitarla" de UNA casa: WhatsApp al asesor con esa casa y su ficha.
+  function quieroVisitar(it: Item) {
+    const tel = (col?.agente?.telefono ?? '').replace(/\D/g, '')
+    if (!tel) return
+    const num = tel.length === 10 ? `52${tel}` : tel
+    const nom = col?.agente?.nombre ? ' ' + String(col.agente.nombre).split(/\s+/)[0] : ''
+    const msg = `Hola${nom}, me gustaría visitar esta casa: ${it.titulo} (${it.codigo}) https://valeraapp.valerarealestate.com/ficha/${it.codigo}`
+    abrirChatWhatsApp(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`)
+  }
+
   if (loading) {
     return <View style={s.center}><ActivityIndicator size="large" color={TEAL} /></View>
   }
@@ -227,6 +237,11 @@ export default function ColeccionPublica() {
                   {it.m2 != null ? <Text style={s.spec}>📐 {it.m2} m²</Text> : null}
                 </View>
                 {it.motivo ? <Text style={s.motivo}>💡 {it.motivo}</Text> : null}
+                {!col.es_invitacion && col.agente?.telefono ? (
+                  <TouchableOpacity style={s.visitarBtn} onPress={(e) => { e.stopPropagation?.(); quieroVisitar(it) }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={`Quiero visitar ${it.titulo}`}>
+                    <Text style={s.visitarTxt}>📅 Quiero visitarla</Text>
+                  </TouchableOpacity>
+                ) : null}
                 <View style={s.pie}>
                   <Text style={s.verFicha}>Ver ficha completa →</Text>
                   {puntos.some(p => p.id === it.propiedad_id) ? (
@@ -289,6 +304,8 @@ export default function ColeccionPublica() {
 }
 
 const s = StyleSheet.create({
+  visitarBtn: { marginTop: 10, minHeight: 42, borderRadius: 10, backgroundColor: TEAL, alignItems: 'center', justifyContent: 'center' },
+  visitarTxt: { color: '#fff', fontWeight: '800', fontSize: 14 },
   page: { flex: 1, backgroundColor: '#f4f6f7' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: '#f4f6f7' },
   wrap: { paddingTop: 24 },

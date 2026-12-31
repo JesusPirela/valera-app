@@ -59,7 +59,8 @@ import { getDesbloqueadas } from '../../lib/publicarUnlock'
 import { fetchPublicacionesUsuario, explicarBloqueo, type PublicacionesData } from '../../lib/publicaciones'
 import { actualizarWidgetMiDia } from '../../lib/widgetUpdate'
 import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propiedad'
-import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import { abrirChatWhatsApp } from '../../lib/whatsapp'
+import MenuCopiarFicha from '../../components/MenuCopiarFicha'
 
 type Propiedad = {
   id: string
@@ -1169,49 +1170,8 @@ export default function ProspectadorPropiedades() {
     }
   }
 
-  async function compartirLink(codigo: string) {
-    const tel = queryData?.telefono ?? ''
-    // En móvil no existe window.location; usamos el dominio real de la app web
-    // (valerarealestate.com es el sitio de marketing y NO sirve /ficha → 404).
-    const base = Platform.OS === 'web' && typeof window !== 'undefined'
-      ? window.location.origin
-      : 'https://valeraapp.valerarealestate.com'
-    const url = tel ? `${base}/ficha/${codigo}?t=${encodeURIComponent(tel)}` : `${base}/ficha/${codigo}`
-
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(url)
-      if (typeof document !== 'undefined') {
-        const el = document.createElement('div')
-        el.textContent = '✓ Ficha copiada — pégala en WhatsApp o donde quieras'
-        Object.assign(el.style, {
-          position: 'fixed', bottom: '32px', left: '50%', transform: 'translateX(-50%)',
-          background: '#1a6470', color: '#fff', padding: '10px 20px', borderRadius: '20px',
-          fontSize: '14px', zIndex: '9999', fontFamily: 'sans-serif', fontWeight: '600',
-          pointerEvents: 'none',
-        })
-        document.body.appendChild(el)
-        setTimeout(() => el.remove(), 2500)
-      }
-      return
-    }
-
-    // App (Android/iOS): copiar al portapapeles y ofrecer compartir directo
-    try { await Clipboard.setStringAsync(url) } catch { /* continuar aunque falle el copiado */ }
-
-    // Notificación visual de copiado (toast nativo en Android)
-    if (Platform.OS === 'android') {
-      ToastAndroid.show('✓ Link de la ficha copiado', ToastAndroid.LONG)
-    }
-
-    Alert.alert(
-      '✓ Ficha copiada',
-      'El link de la ficha ya está copiado.\n\nPégalo en WhatsApp o donde quieras compartirlo, o usa "Compartir ahora".',
-      [
-        { text: 'Compartir ahora', onPress: () => { Share.share({ message: url }).catch(() => {}) } },
-        { text: 'Listo', style: 'cancel' },
-      ],
-    )
-  }
+  // "Copiar ficha": menú con link solo o con mis datos (components/MenuCopiarFicha).
+  function compartirLink(codigo: string) { setMenuFicha(codigo) }
 
 
   function enviarAyuda() {
@@ -1631,6 +1591,7 @@ export default function ProspectadorPropiedades() {
   // Callbacks estables: evitan que PropiedadCard (memo) se re-renderice al
   // teclear/filtrar. Los refs apuntan siempre a la última versión de la lógica.
   const publicarRef = useRef(publicarPropiedad); publicarRef.current = publicarPropiedad
+  const [menuFicha, setMenuFicha] = useState<string | null>(null)
   const compartirRef = useRef(compartirLink); compartirRef.current = compartirLink
   const onOpenCard = useCallback((id: string) => router.push(`/(prospectador)/detalle-propiedad?id=${id}`), [])
   const onShareCard = useCallback((codigo: string) => compartirRef.current(codigo), [])
@@ -2052,6 +2013,7 @@ export default function ProspectadorPropiedades() {
   return (
     <View style={{ flex: 1, backgroundColor: primaryColor }}>
       <OfflineBanner />
+      <MenuCopiarFicha codigo={menuFicha} onClose={() => setMenuFicha(null)} darkMode={darkMode} />
       {!isWeb && <StatusBar backgroundColor={primaryColor} barStyle="light-content" />}
       <View style={[styles.container, { backgroundColor: c.bg }]}>
 

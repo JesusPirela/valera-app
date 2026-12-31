@@ -42,7 +42,10 @@ type Propiedad = {
 const TEAL = '#1a6470'
 
 export default function FichaPublica() {
-  const { codigo, lang } = useLocalSearchParams<{ codigo: string; lang?: string }>()
+  // ?a=<id del asesor>: link "con mis datos" → tarjeta del asesor y botón "Quiero visitarla".
+  // ?t=<teléfono>: links viejos de "Copiar ficha" (solo el número).
+  const { codigo, lang, a, t } = useLocalSearchParams<{ codigo: string; lang?: string; a?: string; t?: string }>()
+  const [asesor, setAsesor] = useState<{ nombre: string | null; telefono: string } | null>(null)
   const [propiedad, setPropiedad] = useState<Propiedad | null>(null)
   const [loading, setLoading]   = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -61,6 +64,16 @@ export default function FichaPublica() {
   const [copiado, setCopiado] = useState(false)
 
   useEffect(() => { if (codigo) cargar() }, [codigo])
+
+  useEffect(() => {
+    if (a) {
+      supabase.functions.invoke(`bot-campania?asesor_publico=${encodeURIComponent(String(a))}`, { method: 'GET' })
+        .then(({ data }) => { if (data?.asesor?.telefono) setAsesor(data.asesor) })
+        .catch(() => {})
+    } else if (t && String(t).replace(/\D/g, '').length >= 10) {
+      setAsesor({ nombre: null, telefono: String(t).replace(/\D/g, '').slice(-10) })
+    }
+  }, [a, t])
 
   // Al pasar a inglés: usar la traducción ya guardada en la propiedad; si no
   // existe todavía, pedirla a la Edge Function (que la genera y la cachea).
@@ -374,6 +387,38 @@ export default function FichaPublica() {
         </View>
       </ScrollView>
 
+      {/* Asesor (link "con mis datos"): fijo abajo, siempre a la mano */}
+      {asesor && (() => {
+        const en = idioma === 'en'
+        const nom = asesor.nombre ? asesor.nombre.split(/\s+/)[0] : ''
+        const msgVisita = en
+          ? `Hi${nom ? ' ' + nom : ''}, I'd like to visit this property: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}`
+          : `Hola${nom ? ' ' + nom : ''}, me gustaría visitar esta casa: ${propiedad.titulo} (${propiedad.codigo}) ${linkPublico}`
+        const msgInfo = en
+          ? `Hi${nom ? ' ' + nom : ''}, I have a question about ${propiedad.codigo}: ${linkPublico}`
+          : `Hola${nom ? ' ' + nom : ''}, tengo una pregunta sobre la ${propiedad.codigo}: ${linkPublico}`
+        const wa = (m: string) => abrirChatWhatsApp(`https://wa.me/52${asesor.telefono}?text=${encodeURIComponent(m)}`)
+        return (
+          <View style={s.asesorBar}>
+            <View style={s.asesorInfo}>
+              <View style={s.asesorAvatar}><Text style={s.asesorAvatarTxt}>{(asesor.nombre ?? 'V').trim().charAt(0).toUpperCase()}</Text></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.asesorEtq}>{en ? 'Your agent' : 'Tu asesor'}</Text>
+                <Text style={s.asesorNom} numberOfLines={1}>{asesor.nombre ?? 'Valera Real Estate'}</Text>
+              </View>
+            </View>
+            <View style={s.asesorBtns}>
+              <TouchableOpacity style={[s.asesorBtn, s.asesorBtnMain]} onPress={() => wa(msgVisita)} activeOpacity={0.85} accessibilityRole="button">
+                <Text style={s.asesorBtnMainTxt}>{en ? '📅 I want to visit it' : '📅 Quiero visitarla'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.asesorBtn} onPress={() => wa(msgInfo)} activeOpacity={0.85} accessibilityRole="button">
+                <Text style={s.asesorBtnTxt}>💬 WhatsApp</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )
+      })()}
+
       {/* Footer */}
       <View style={s.footer}>
         <Text style={s.footerTxt}>Valera Real Estate · {propiedad.codigo}</Text>
@@ -493,6 +538,20 @@ const s = StyleSheet.create({
   },
   mapOverlayBtnTxt: { color: '#fff', fontSize: 13, fontWeight: '800' },
 
+  asesorBar: {
+    backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingHorizontal: 14, paddingVertical: 10, gap: 10,
+    ...Platform.select({ web: { boxShadow: '0 -2px 10px rgba(0,0,0,0.08)' } as any, default: { elevation: 8 } }),
+  },
+  asesorInfo: { flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 600, alignSelf: 'center', width: '100%' as any },
+  asesorAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: TEAL, alignItems: 'center', justifyContent: 'center' },
+  asesorAvatarTxt: { color: '#fff', fontWeight: '900', fontSize: 16 },
+  asesorEtq: { fontSize: 11, color: '#64748b', fontWeight: '700' },
+  asesorNom: { fontSize: 15, color: '#1e293b', fontWeight: '800' },
+  asesorBtns: { flexDirection: 'row', gap: 8, maxWidth: 600, alignSelf: 'center', width: '100%' as any },
+  asesorBtn: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#25d366' },
+  asesorBtnTxt: { fontSize: 14, fontWeight: '800', color: '#15803d' },
+  asesorBtnMain: { backgroundColor: TEAL, borderColor: TEAL, flex: 1.4 },
+  asesorBtnMainTxt: { fontSize: 14, fontWeight: '800', color: '#fff' },
   footer: { backgroundColor: TEAL, paddingVertical: 12, alignItems: 'center' },
   footerTxt: { color: 'rgba(255,255,255,0.7)', fontSize: 11 },
 

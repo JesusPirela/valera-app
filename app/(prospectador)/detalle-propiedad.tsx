@@ -51,7 +51,8 @@ import { olvidarPropiedad } from '../../lib/queryClient'
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 
-import { crearAccionesFicha, cargarDetallePropiedad, type Propiedad, type SubidoPor } from '../../lib/ficha-acciones'
+import { crearAccionesFicha, cargarDetallePropiedad, type Propiedad, type SubidoPor } from '../../lib/ficha-acciones'
+import MenuCopiarFicha from '../../components/MenuCopiarFicha'
 
 type SimilarProp = {
   id: string; codigo: string; titulo: string; precio: number | null
@@ -731,6 +732,8 @@ export default function DetallePropiedad() {
   }
 
   // Compartir el link de la propiedad (share nativo o copiar en web).
+  const [menuFicha, setMenuFicha] = useState<string | null>(null)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async function compartirLinkFicha() {
     if (!propiedad) return
     const link = `https://valeraapp.valerarealestate.com/ficha/${propiedad.codigo}`
@@ -1225,6 +1228,7 @@ export default function DetallePropiedad() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }} refreshControl={refreshControl}>
       <OfflineBanner />
+      <MenuCopiarFicha codigo={menuFicha} onClose={() => setMenuFicha(null)} />
       {/* Galería de imágenes */}
       {imagenes.length > 0 ? (
         <View>
@@ -1286,7 +1290,7 @@ export default function DetallePropiedad() {
               </View>
             )}
             {/* Compartir link — ícono circular flotante */}
-            <TouchableOpacity style={styles.shareCirc} onPress={compartirLinkFicha} activeOpacity={0.8}>
+            <TouchableOpacity style={styles.shareCirc} onPress={() => propiedad && setMenuFicha(propiedad.codigo)} activeOpacity={0.8}>
               <Text style={styles.shareCircTxt}>🔗</Text>
             </TouchableOpacity>
           </View>

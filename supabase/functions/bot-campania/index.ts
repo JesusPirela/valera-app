@@ -1158,6 +1158,17 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
+    // Tarjeta PÚBLICA del asesor para la ficha/colección compartida "con mis datos"
+    // (?asesor_publico=<id>): solo su nombre y su WhatsApp, que es lo que el cliente necesita.
+    const asesorPub = new URL(req.url).searchParams.get('asesor_publico')
+    if (asesorPub) {
+      if (!/^[0-9a-f-]{36}$/i.test(asesorPub)) return json({ asesor: null })
+      const dbp = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+      const { data: pf } = await dbp.from('profiles').select('nombre, telefono, activo').eq('id', asesorPub).maybeSingle()
+      const tel = String(pf?.telefono ?? '').replace(/\D/g, '').slice(-10)
+      if (!pf || pf.activo === false || tel.length !== 10) return json({ asesor: null })
+      return json({ asesor: { nombre: nombreParaCliente(pf.nombre), telefono: tel } })
+    }
     // service_role = el servidor (pruebas / otras funciones). El gateway ya
     // verificó la firma del JWT, así que basta con leer su rol.
     const rolToken = (() => { try { return JSON.parse(atob((req.headers.get('Authorization') ?? '').split('.')[1] ?? '')).role } catch { return null } })()
