@@ -68,6 +68,22 @@ type Perfil = {
   tipo?: string | null          // casa, departamento, terreno…
   cuando?: string | null        // para cuándo lo necesita
 }
+// Pie de cada foto (formato de marketing): lo importante en negritas, un gancho
+// de la casa y el link. Sin repetir la zona dos veces ni "Venta de casa en…".
+function ganchoDe(pr: Prop): string | null {
+  const t = String(pr.extras ?? '').replace(/Su descripci[oó]n dice:.*$/i, '').replace(/^Tiene:\s*/i, '')
+  const partes = t.split(/[,.;·|•\n]/).map(x => x.trim())
+    .filter(x => x.length >= 6 && x.length <= 55 && !/rec[aá]mara|ba[ñn]o|\bm2\b|m²|\bkm\b|estacionamiento|\$|precio|venta|renta/i.test(x))
+  return partes[0] ? partes[0].charAt(0).toUpperCase() + partes[0].slice(1) : null
+}
+function pieFoto(pr: Prop): string {
+  const lugar = String(pr.ubicacion || pr.zona || '').replace(/\s*\(.*\)\s*$/, '').trim()
+  const specs = [pr.recamaras ? `${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : null, pr.banos ? `${pr.banos} baños` : null, pr.m2 ? `${pr.m2} m²` : null].filter(Boolean).join(' · ')
+  const g = ganchoDe(pr)
+  return [`*${lugar ? `${lugar} · ` : ''}${dinero(pr.precio)}*`, specs || null, g ? `✨ ${g}` : null,
+    `👉 Ver fotos y ubicación: https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`, pr.codigo].filter(Boolean).join('\n')
+}
+
 type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null; extras?: string | null; ubicacion?: string | null }
 
 const tel10 = (t: string) => (t ?? '').replace(/\D/g, '').slice(-10)
@@ -514,6 +530,7 @@ ESTILO WHATSAPP:
 - Escribe "recámaras" y "baños" completos, nunca "rec".
 - Mensajes cortos (1 a 3 renglones), cálidos, en español de México. SIEMPRE de TÚ (nunca "usted", "le escribe", "le comparto"). Máximo 1 emoji.
 - Manda MÁXIMO 3 propiedades por mensaje ("mostrar" con 3 códigos como mucho): las que mejor encajen.
+- CUANDO MANDAS FOTOS: cada foto ya lleva su precio, recámaras, baños, m², un detalle de la casa y su link. Tu texto va ANTES de las fotos y es de 1 o 2 renglones, por ejemplo "Te encontré 3 casas en Sonterra dentro de tu presupuesto 👇". NO describas cada casa (nada de precios, recámaras ni m² en el texto): eso ya va en cada foto. Si alguna es de otra zona o se pasa de su presupuesto, dilo en una frase corta ("también te mando una cerca, en Tres Cantos, al poniente"). Termina con UNA pregunta corta ("¿Cuál te gustaría ir a ver?"): se le manda después de las fotos.
 - Contesta primero lo que el cliente preguntó.
 - ARMA EL PERFIL ANTES DE MANDAR MÁS OPCIONES: la primera tanda de opciones va de una vez; después, antes de mandarle OTRAS opciones, averigua lo que falte (una cosa por mensaje, natural): forma de pago o crédito (contado, Infonavit, bancario, Cofinavit, Fovissste), cuántas recámaras mínimo, y si busca casa o departamento. En algún momento pídele su correo "para mandarte las fichas". No vuelvas a preguntar lo que ya está en LO QUE YA SABEMOS. El PRESUPUESTO NO se pregunta ni se le pide exacto: si da un rango, busca con el tope de ese rango; si no lo ha dicho, manda opciones variadas y él lo dirá al ver los precios.
 - ZONA: respeta la ÚLTIMA zona que pidió el cliente ("LO QUE YA SABEMOS" → zona). Si dijo "solo Centro Sur" o "Centro Sur", busca y manda SOLO de ahí; no le mandes de Milenio, El Mirador u otra zona salvo que él la pida. Si en su zona no hay, dilo y pásalo al asesor.
@@ -1511,7 +1528,7 @@ serve(async (req) => {
             const fotos: { sid: string; codigo: string }[] = []
             for (const pr of opciones) {
               // Sin foto que WhatsApp acepte (webp): van sus datos y su liga de todos modos.
-              const pie = `🏡 ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} recámaras` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.zona ? `\n📍 ${pr.zona}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}\nRef. ${pr.codigo}`
+              const pie = pieFoto(pr)
               const e2 = await enviarWA(String(cv.telefono), { texto: pie, media: pr.foto ?? undefined, linea })
               if (e2.ok && e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
             }
@@ -1998,7 +2015,7 @@ serve(async (req) => {
     // UNA invitación (no un interrogatorio): la forma de pago se pregunta después.
     const esDelAnuncio = anuncioProps.length > 0
     const zonaCorta = perfil.zona ? String(perfil.zona).replace(/^zona\s+zona\s+/i, 'zona ').replace(/\s*\(.*\)\s*$/, '').toLowerCase() : null
-    const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate.${zonaCorta ? ` En ${zonaCorta} nos especializamos y tenemos muy buenas opciones.` : ''} ${esDelAnuncio ? `Te comparto la casa del anuncio${encontradas.length ? ' y otras que encajan con lo que buscas' : ''}` : `Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones`} 👇\n\nSi alguna te late, me dices y te la agendo para que la conozcas 🏡`
+    const textoAuto = `¡Hola${nomPrimero ? ` ${nomPrimero}` : ''}! 😊 Gracias por escribirnos, te escribe el equipo de Valera Real Estate.${zonaCorta ? ` En ${zonaCorta} nos especializamos y tenemos muy buenas opciones.` : ''} ${esDelAnuncio ? `Te comparto la casa del anuncio${encontradas.length ? ' y otras que encajan con lo que buscas' : ''}` : `Con lo que nos compartiste${resumenBusca ? ` (${resumenBusca})` : ''} te comparto estas opciones`} 👇\n\n¿Cuál te gustaría ir a ver?`
     const sysPrompt = esCaptacion ? promptPropietario({ asesor, campania, nombreCliente, respuestas, citaActual }) : promptRespuesta({ anuncio: conv?.leads_campania?.ad ?? conv?.leads_campania?.ad_set ?? (typeof body.anuncio === 'string' ? body.anuncio : null), enviadas, asesor, campania, perfil, props, nombreCliente, respuestas, citaActual, escribioPrimero: historial.length === 0 ? (typeof body.anuncio === 'string' && body.anuncio ? `llegó desde el anuncio: ${body.anuncio.slice(0, 120)}` : 'le escribió directo al WhatsApp') : null })
     const userPrompt = `${notaCapital}CONVERSACIÓN HASTA AHORA:\n${conversacion}\n\nRECORDATORIO (manda sobre lo que se haya dicho antes en la conversación): se puede visitar CUALQUIER día, incluidos domingos y fechas de enero o después, de 7:00 am a 9:00 pm. Si antes se le dijo al cliente otra cosa sobre fechas u horarios, fue un error: corrígelo y agenda lo que pida si está en ese horario. No propongas horarios tú.${masBarato ? `\n\nEL CLIENTE BUSCA PAGAR MENOS: compara contra $${masBarato.toLocaleString('es-MX')}. Si le mandas opciones, SOLO por debajo de ese precio, de la más barata a la más cara; no menciones ninguna de ese precio o más. Las nuevas del INVENTARIO y de tus búsquedas ya vienen por debajo. Si en su zona no hay más baratas, díselo.` : ''}\n\nEscribe el siguiente mensaje del equipo de Valera (JSON).`
     const ordenGratis = elegido ? [new RegExp(elegido.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), /gemini-flash-latest/, /gpt-oss-120b/]
@@ -2121,6 +2138,13 @@ serve(async (req) => {
     // Dice "te comparto / te enviamos opciones" pero no mandó ninguna: se mandan.
     if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro)\b|aqu[ií] (tienes|te dejo|van) (las |unas |algunas )?(opciones|casas|fotos))/i.test(String(r?.data?.mensaje ?? '')))
       mostrar.push(...props.filter(p => !enviadas.has(p.codigo)).slice(0, 3))
+    // La primera foto es la que mejor encaja: primero las de la zona que pidió
+    // (antes salía primero una de otra zona aunque el texto hablara de la suya).
+    if (mostrar.length > 1 && perfil.zona) {
+      const ks = resolverZona(String(perfil.zona)).principales.map(normal)
+      const enZona = (p: Prop) => ks.some(k => normal(`${p.titulo} ${p.zona ?? ''} ${p.ubicacion ?? ''}`).includes(k)) ? 0 : 1
+      mostrar.sort((a, b) => enZona(a) - enZona(b))
+    }
 
     // Cita: solo si la fecha es una del calendario y la hora está en horario.
     let cita: { fecha: string; hora: string; texto: string; propiedades?: string[] } | null = null
@@ -2259,7 +2283,7 @@ serve(async (req) => {
           // Sin foto que WhatsApp acepte (webp): van sus datos y su liga de todos modos.
           // El código va al final y chiquito: al cliente le importa la casa y el
           // precio; la referencia sirve si reenvía la foto o le pregunta al asesor.
-          const pie = `🏡 ${pr.titulo}\n💰 ${dinero(pr.precio)}${pr.recamaras ? ` · ${pr.recamaras} ${pr.recamaras === 1 ? 'recámara' : 'recámaras'}` : ''}${pr.banos ? ` · ${pr.banos} baños` : ''}${pr.m2 ? ` · ${pr.m2} m²` : ''}${pr.ubicacion ? `\n📍 ${pr.ubicacion}` : ''}\n🔗 https://valeraapp.valerarealestate.com/ficha/${pr.codigo}\nRef. ${pr.codigo}`
+          const pie = pieFoto(pr)
           const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto ?? undefined, linea: lineaR })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
