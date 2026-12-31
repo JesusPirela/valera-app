@@ -63,7 +63,9 @@ const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
 // el mismo mapa de la app, dic 2026). Los servicios gratuitos de mapas bloquean
 // las peticiones desde los servidores de Supabase, así que se buscan aquí
 // primero. Para agregar uno: su forma de decirlo (sin acentos) y lat/lng.
-const LUGARES: { nombre: string; dice: RegExp; lat: number; lng: number }[] = [
+// soloDistancia: nombres que también son calles en otros lados ("5 de Febrero"): no se
+// busca en las descripciones, solo cuenta la distancia en el mapa.
+const LUGARES: { nombre: string; dice: RegExp; lat: number; lng: number; radio?: number; soloDistancia?: boolean }[] = [
   { nombre: 'Estadio Corregidora', dice: /estadio/, lat: 20.57764, lng: -100.36632 },
   { nombre: 'Centro Histórico', dice: /centro historico|plaza de armas|jardin zenea|el centro de queretaro/, lat: 20.59304, lng: -100.3916 },
   { nombre: 'Antea', dice: /antea/, lat: 20.67448, lng: -100.43622 },
@@ -75,7 +77,11 @@ const LUGARES: { nombre: string; dice: RegExp; lat: number; lng: number }[] = [
   { nombre: 'Tec de Monterrey', dice: /\btec\b|tecnologico de monterrey/, lat: 20.61319, lng: -100.40591 },
   { nombre: 'Universidad Anáhuac', dice: /anahuac/, lat: 20.68098, lng: -100.31381 },
   { nombre: 'UNAM Juriquilla', dice: /unam/, lat: 20.70555, lng: -100.4443 },
-  { nombre: 'Aeropuerto', dice: /aeropuerto/, lat: 20.62173, lng: -100.19651 },
+  // El aeropuerto está a ~20 km del centro: las casas más cercanas (Sendas, Ciudad Maderas, Real Solare) quedan a 6-10 km.
+  { nombre: 'Aeropuerto', dice: /aeropuerto/, lat: 20.62173, lng: -100.19651, radio: 10 },
+  { nombre: 'Av. 5 de Febrero', dice: /5 de febrero|cinco de febrero/, lat: 20.63306, lng: -100.4269, radio: 4, soloDistancia: true },
+  { nombre: 'Ciudad del Sol', dice: /ciudad del sol/, lat: 20.63894, lng: -100.49365, radio: 3 },
+  { nombre: 'Santa Rosa Jáuregui', dice: /santa rosa jauregui/, lat: 20.74178, lng: -100.4472, radio: 4 },
   { nombre: 'Central de Autobuses', dice: /central de autobuses|camionera/, lat: 20.57768, lng: -100.35928 },
   { nombre: 'Querétaro 2000', dice: /queretaro 2000/, lat: 20.62041, lng: -100.39708 },
   { nombre: 'Alameda', dice: /alameda/, lat: 20.58792, lng: -100.3879 },
@@ -177,6 +183,9 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   if (f.cerca_de) {
     const lug = await ubicarLugar(f.cerca_de)
     if (lug) { centro = { lat: lug.lat, lng: lug.lng }; refCentro = f.cerca_de }
+    // Cada lugar con su radio (el aeropuerto está lejos de todo: 10 km).
+    const radioLugar = LUGARES.find(l => l.dice.test(normal(f.cerca_de!)))?.radio
+    if (radioLugar && !f.radio_km) f = { ...f, radio_km: radioLugar }
   }
   // Cómo se nombra el lugar en las descripciones ("estadio corregidora",
   // "estadio"): muchas fichas no tienen coordenadas exactas (comparten el punto
@@ -185,7 +194,7 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   if (f.cerca_de) {
     const conocido = LUGARES.find(l => l.dice.test(normal(f.cerca_de!)))
     const limpio = normal(f.cerca_de).replace(/^(cerca|por|junto|a lado|al lado)( de| del| a| al)?\s+/, '').replace(/^(el|la|los|las)\s+/, '').trim()
-    for (const k of [conocido ? normal(conocido.nombre) : '', limpio]) if (k.length >= 3 && !clavesLugar.includes(k)) clavesLugar.push(k)
+    if (!conocido?.soloDistancia) for (const k of [conocido ? normal(conocido.nombre) : '', limpio]) if (k.length >= 3 && !clavesLugar.includes(k)) clavesLugar.push(k)
     // "Estadio Corregidora" también se escribe solo "el estadio".
     if (conocido && /^estadio/.test(normal(conocido.nombre))) clavesLugar.push('estadio')
   }

@@ -37,30 +37,34 @@ export const ZONAS: Zona[] = [
     colonias: {
       'Juriquilla': ['juriquilla'], 'Jurica': ['jurica'], 'Sonterra': ['sonterra'],
       'Cumbres del Lago': ['cumbres del lago', 'lomas del lago'], 'Villas del Mesón': ['villas del meson'],
-      'El Salitre': ['el salitre'], 'Grand Preserve': ['grand preserve'],
+      'El Salitre': ['el salitre'], 'Grand Preserve': ['grand preserve'], 'Real del Lago': ['real del lago'],
+      'Valle de Juriquilla': ['valle de juriquilla'], 'Privalia Ambienta': ['privalia'],
     },
     // Zibatá y El Refugio (noreste) también se ofrecen como norte, de respaldo.
     secundarias: {
       'Zibatá': ['zibata'], 'El Refugio': ['refugio'],
       'La Vista Residencial': ['la vista residencial', 'residencial la vista', 'vista residencial'],
       'Ciudad Meseta': ['ciudad meseta'], 'Tres Cantos': ['tres cantos'], 'Puertas de San Miguel': ['puertas de san miguel'],
-      'Misión Montejo': ['mision montejo'], 'Privalia Ambienta': ['privalia'],
+      'Misión Montejo': ['mision montejo'], 'Santa Rosa Jáuregui': ['santa rosa jauregui'],
     },
   },
   {
-    clave: 'poniente', nombre: 'zona poniente (Sonterra, Ciudad Meseta)', corto: 'zona poniente',
-    macro: /\bponiente\b/,
+    // Ciudad del Sol: norponiente, junto a la planta Toyota y el Libramiento
+    // Norponiente, a ~15 min de la Av. 5 de Febrero (OpenStreetMap, dic 2026).
+    clave: 'poniente', nombre: 'zona poniente (Ciudad del Sol, Sonterra, Ciudad Meseta)', corto: 'zona poniente',
+    macro: /\bponiente\b|\bnor ?poniente\b/,
     colonias: {
-      'Sonterra': ['sonterra'], 'Ciudad Meseta': ['ciudad meseta'], 'Tres Cantos': ['tres cantos'],
+      'Ciudad del Sol': ['ciudad del sol'], 'Sonterra': ['sonterra'], 'Ciudad Meseta': ['ciudad meseta'], 'Tres Cantos': ['tres cantos'],
       'Puertas de San Miguel': ['puertas de san miguel'], 'Misión Montejo': ['mision montejo'],
     },
-    secundarias: { 'La Vista Residencial': ['la vista residencial', 'residencial la vista', 'vista residencial'], 'Ciudad del Sol': ['ciudad del sol'] },
+    secundarias: { 'La Vista Residencial': ['la vista residencial', 'residencial la vista', 'vista residencial'], 'Santa María Magdalena': ['santa maria magdalena'] },
   },
   {
     clave: 'refugio', nombre: 'zona Refugio (Zibatá, Zakia)', corto: 'zona Refugio',
     macro: /\bzona (del )?refugio\b|\bnoreste\b/,
     colonias: {
       'Zibatá': ['zibata'], 'Zakia': ['zakia'], 'El Refugio': ['refugio'], 'Zarú': ['zaru'], 'Ziré': ['zire'],
+      'Vidara': ['vidara'], 'Misión San Jerónimo': ['mision san jeronimo'],
     },
     secundarias: { 'El Mayorazgo': ['mayorazgo'], 'Paseo Querétaro': ['paseo queretaro'], 'La Pradera': ['la pradera'] },
   },
@@ -86,17 +90,19 @@ export const ZONAS: Zona[] = [
     colonias: {
       // ' el mirador' con espacio: 'lomas del mirador' (Corregidora) no debe contar.
       'Milenio III': ['milenio'], 'El Mirador': ['fraccionamiento el mirador', 'fracc el mirador', ' el mirador'], 'Centro Sur': ['centro sur'],
-      'Cimatario': ['cimatario'], 'Loma Dorada': ['loma dorada'],
+      'Cimatario': ['cimatario'], 'Loma Dorada': ['loma dorada'], 'Claustros del Sur': ['claustros del sur', 'claustro del sur'],
     },
-    // Santaluz es parte de Fraccionamiento El Mirador.
+    // Santaluz es parte de Fraccionamiento El Mirador (que en las fichas es municipio de El Marqués).
     alias: { 'El Mirador': ['mirador', 'santaluz', 'santa luz'] },
     // Capital Sur y Zen Life (El Marqués) quedan a ~3 km de El Mirador; las
     // otras, al poniente de Centro Sur. Solo si en las de arriba hay pocas.
     secundarias: {
       'Capital Sur': ['capital sur'], 'Zen Life': ['zen life'],
       'Lomas de Querétaro': ['lomas de queretaro'], 'Jardines de la Hacienda': ['jardines de la hacienda'],
-      'Galindas': ['galindas'], 'Claustros del Sur': ['claustros del sur', 'claustro del sur'],
-      'Villas del Sol': ['villas del sol'], 'El Marqués Queretano': ['marques queretano'], 'Constituyentes Oriente': ['constituyentes oriente'],
+      'Galindas': ['galindas'],
+      'Villas del Sol': ['villas del sol'],
+      // Corregidora: mucha gente la cuenta como "el sur" (El Pueblito, Candiles, Schoenstatt).
+      'El Pueblito': ['pueblito'], 'Candiles': ['candiles'], 'Pedregal de Schoenstatt': ['schoenstatt'], 'Los Olvera': ['los olvera'], 'El Marqués Queretano': ['marques queretano'], 'Constituyentes Oriente': ['constituyentes oriente'],
     },
   },
   {
@@ -110,6 +116,18 @@ export const ZONAS: Zona[] = [
     secundarias: { 'Cúspide Residencial': ['cuspide residencial'] },
   },
   {
+    // Rumbo al aeropuerto (El Marqués, oriente): las colonias a menos de ~10 km del
+    // AIQ en el inventario. "Cerca del aeropuerto" también se busca por distancia.
+    clave: 'aeropuerto', nombre: 'rumbo al aeropuerto (Ciudad Maderas, Real Solare, Sendas)', corto: 'rumbo al aeropuerto',
+    macro: /\baeropuerto\b/,
+    colonias: {
+      'Ciudad Maderas': ['ciudad maderas'], 'Real Solare': ['real solare'], 'Sendas Residencial': ['sendas residencial'],
+      'Rincones del Marqués': ['rincones del marques'], 'Ciudad Marqués': ['ciudad marques'], 'Cúspide Residencial': ['cuspide residencial'],
+      'Paseos del Marqués': ['paseos del marques'], 'La Pradera': ['la pradera'],
+    },
+    secundarias: { 'Capital Sur': ['capital sur'], 'Zen Life': ['zen life'] },
+  },
+  {
     clave: 'corregidora', nombre: 'Corregidora (El Pueblito)', corto: 'Corregidora',
     macro: /\bcorregidora\b/,
     colonias: {
@@ -121,13 +139,36 @@ export const ZONAS: Zona[] = [
   },
   {
     clave: 'centro', nombre: 'el Centro de Querétaro', corto: 'Centro',
-    macro: /\bcentro historico\b|\bel centro\b(?! sur)|\bcentro de (la ciudad|queretaro)\b/,
+    macro: /\bcentro historico\b|\bel centro\b(?! sur)|\bzona centro\b|\bcentro de (la ciudad|queretaro)\b/,
     // La colonia Centro viene como 'Centro, Delegación Centro Histórico…'; la
     // pura delegación (sin 'Centro,' antes) sale en fichas de Jurica y no cuenta.
     colonias: {
       'Centro': ['centro, delegacion centro historico', 'centro,  delegacion centro historico', 'centro historico, delegacion', 'centro historico,  delegacion', 'centro, quer', 'centro,  quer'],
+      // Barrios y colonias que la gente llama "el centro".
+      'Carretas': ['carretas'], 'Barrio de La Cruz': ['barrio de la cruz', 'la cruz, quer'], 'San Francisquito': ['san francisquito'],
+      'Hércules': ['hercules'], 'El Tepetate': ['tepetate'], 'Las Campanas': ['las campanas'], 'Niños Héroes': ['ninos heroes'],
+      'Jardines de Querétaro': ['jardines de queretaro'], 'Los Álamos': ['alamos'],
     },
-    secundarias: { 'Carretas': ['carretas'] },
+    // Pegadas al centro, de respaldo.
+    secundarias: {
+      'Cimatario': ['cimatario'], 'Loma Dorada': ['loma dorada'], 'Lomas de Querétaro': ['lomas de queretaro'], 'Arboledas': ['arboledas'],
+      'Balcones Coloniales': ['balcones coloniales'], 'Villas Palmira': ['villas palmira'], 'Calesa': ['calesa'], 'San Pedrito Peñuelas': ['san pedrito penuelas'],
+    },
+  },
+  {
+    // El MUNICIPIO de El Marqués completo (según las fichas: Zibatá, Zakia, El
+    // Mirador, Capital Sur, Ciudad Maderas, Real Solare, Zen Life…). "Lomas del
+    // Marqués" y "Altos del Marqués" son de Querétaro: no activan esta zona.
+    clave: 'marques', nombre: 'El Marqués (Zibatá, Zakia, El Mirador, Capital Sur, Ciudad Maderas)', corto: 'El Marqués',
+    macro: /(?<!(lomas|altos|rincones|paseos|balcones|villas) del )\bel marques\b(?! queretano)/,
+    colonias: {
+      'Zibatá': ['zibata'], 'Zakia': ['zakia'], 'Zarú': ['zaru'], 'Ziré': ['zire'],
+      'El Mirador': ['fraccionamiento el mirador', 'fracc el mirador', ' el mirador'], 'Capital Sur': ['capital sur'],
+      'Ciudad Maderas': ['ciudad maderas'], 'Real Solare': ['real solare'], 'Zen Life': ['zen life'],
+      'Sendas Residencial': ['sendas residencial'], 'Ciudad Marqués': ['ciudad marques'], 'Rincones del Marqués': ['rincones del marques'],
+      'El Mayorazgo': ['mayorazgo'], 'Cúspide Residencial': ['cuspide residencial'],
+    },
+    alias: { 'El Mirador': ['santaluz', 'santa luz'] },
   },
 ]
 
