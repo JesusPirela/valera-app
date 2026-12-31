@@ -37,7 +37,7 @@ import { conReintentoData, generarIdemKey, conTimeout } from '../../lib/redInten
 import { enqueuePublicacion } from '../../lib/offline-queue'
 import {
   leerHistorial, guardarBusqueda, borrarBusqueda,
-  etiquetaBusqueda, type BusquedaGuardada,
+  esBusquedaSignificativa, etiquetaBusqueda, type BusquedaGuardada,
 } from '../../lib/busqueda-historial'
 
 // Versión recortada: el logo.png original es 1024x1024 con un margen enorme
@@ -62,7 +62,8 @@ import { esCerrada, etiquetaEstado, colorEstado } from '../../lib/estado-propied
 import { abrirChatWhatsApp } from '../../lib/whatsapp'
 import MenuCopiarFicha from '../../components/MenuCopiarFicha'
 import BotonVoz from '../../components/BotonVoz'
-import { combinarFrase, lugaresDe, terminosBusqueda } from '../../lib/busqueda-frase'
+import { cumpleMedidas, sugerirBusqueda, type Sugerencia } from '../../lib/sugerencias-busqueda'
+import { combinarFrase, etiquetaExtras, lugaresDe, terminosBusqueda, type FiltrosFrase } from '../../lib/busqueda-frase'
 
 type Propiedad = {
   id: string
@@ -169,6 +170,9 @@ function coincidePorNombre(p: Propiedad, q: string): boolean {
     // Por desarrollo/constructora: escribir "balkan" trae sus modelos.
     normalizar(p.nombre_constructora).includes(q)
 }
+
+type Medidas = Pick<FiltrosFrase, 'banos' | 'estac' | 'm2Min' | 'm2Max' | 'terrenoMin' | 'terrenoMax'>
+const SIN_MEDIDAS: Medidas = { banos: null, estac: null, m2Min: null, m2Max: null, terrenoMin: null, terrenoMax: null }
 
 function mezclar<T>(arr: T[]): T[] {
   const out = [...arr]
@@ -603,6 +607,8 @@ export default function ProspectadorPropiedades() {
   const [avisoVoz, setAvisoVoz] = useState<string | null>(null)
   // La última frase se sumó a los filtros que ya había: se ofrece empezar de nuevo.
   const [vozSumada, setVozSumada] = useState(false)
+  // La frase se aplicó: junto a lo que entendió va cuántas encontró.
+  const [vozLista, setVozLista] = useState(false)
   const textoFrase = useRef('')
   // Ver también las que solo mencionan la zona en su descripción.
   const [verMenciones, setVerMenciones] = useState(false)
@@ -619,6 +625,9 @@ export default function ProspectadorPropiedades() {
   // operación a renta (si no, filtraría ventas que nunca tienen el dato y la
   // lista saldría vacía sin explicación).
   const [filtroAmueblada, setFiltroAmueblada] = useState<boolean | null>(null)
+  // Baños, estacionamientos y metros (mínimos; los metros también con máximo).
+  const [medidas, setMedidas] = useState<Medidas>(SIN_MEDIDAS)
+  const hayMetros = medidas.m2Min != null || medidas.m2Max != null || medidas.terrenoMin != null || medidas.terrenoMax != null
   const [ordenPrecio, setOrdenPrecio] = useState<OrdenPrecio>(null)
   const [precioMin, setPrecioMin] = useState('')
   const [precioMax, setPrecioMax] = useState('')
@@ -1274,6 +1283,9 @@ export default function ProspectadorPropiedades() {
     filtroTipo,
     filtroRecamaras != null ? 'recamaras' : null,
     filtroAmueblada != null ? 'amueblada' : null,
+    medidas.banos != null ? 'banos' : null,
+    medidas.estac != null ? 'estac' : null,
+    hayMetros ? 'metros' : null,
     ordenPrecio,
     (precioMinNum != null || precioMaxNum != null) ? 'precio' : null,
     filtroPublicadas,
@@ -1370,6 +1382,7 @@ export default function ProspectadorPropiedades() {
   if (filtroOperacion) propiedadesFiltradas = propiedadesFiltradas.filter((p) => p.operacion === filtroOperacion)
   if (filtroTipo) propiedadesFiltradas = propiedadesFiltradas.filter((p) => p.tipo === filtroTipo)
   if (filtroRecamaras != null) propiedadesFiltradas = propiedadesFiltradas.filter((p) => (p.recamaras ?? 0) >= filtroRecamaras)
+  if (medidas !== SIN_MEDIDAS) propiedadesFiltradas = propiedadesFiltradas.filter(p => cumpleMedidas(p as any, medidas))
   // Las que nadie ha capturado (NULL) NO entran en ninguno de los dos lados:
   // decir que una renta está "sin amueblar" porque falta el dato sería
   // inventarlo. Hoy son 240 de 290 rentas; se van llenando al editarlas.
@@ -1436,7 +1449,7 @@ export default function ProspectadorPropiedades() {
   const destacadaPendiente = (p: Propiedad) =>
     _estaDestacada(p) && (publicaciones[p.id] ?? 0) === 0 && !saturadasMap?.[p.id]
 
-  if (esAdmin) {
+  if (esAdmin && !ordenPrecio) {
     // Admin: destacadas pendientes primero, resto en orden del servidor (fecha desc).
     propiedadesFiltradas = [...propiedadesFiltradas].sort((a, b) =>
       (destacadaPendiente(b) ? 1 : 0) - (destacadaPendiente(a) ? 1 : 0)
@@ -1469,7 +1482,8 @@ export default function ProspectadorPropiedades() {
     return h
   }
 
-  if (filtroOrden === 'normal') {
+  // Si pidió ordenar por precio, es por precio: aquí no se sube nada.
+  if (filtroOrden === 'normal' && !ordenPrecio) {
     // Modo normal: [destacadas] → [5 nunca publicadas FNV-1] → [resto]
     if (userId) {
       const destacadas = propiedadesFiltradas.filter(p => _estaDestacada(p))
@@ -1535,7 +1549,7 @@ export default function ProspectadorPropiedades() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     propiedades, busqueda, idsPorDescripcion, filtroPublicadas, publicaciones, pubData, filtroNueva,
-    filtroExclusiva, filtroDestacada, filtroDirecta, filtroMias, queryData, filtroOperacion, filtroTipo, filtroRecamaras, filtroAmueblada, precioMinNum, precioMaxNum,
+    filtroExclusiva, filtroDestacada, filtroDirecta, filtroMias, queryData, filtroOperacion, filtroTipo, filtroRecamaras, filtroAmueblada, medidas, precioMinNum, precioMaxNum,
     filtroFechaPreset, fechaDesdeCustom, fechaHastaCustom, ordenPrecio, esAdmin, puedeVerDirectas,
     viewsData, userId, filtroEstado, filtroOrden, saturadasMap,
   ])
@@ -1554,7 +1568,7 @@ export default function ProspectadorPropiedades() {
 
   // Al cambiar cualquier filtro/búsqueda, volver al primer bloque visible
   useEffect(() => { setVisibleCount(PAGE_WEB) }, [
-    busqueda, filtroOperacion, filtroTipo, filtroRecamaras, ordenPrecio,
+    busqueda, filtroOperacion, filtroTipo, filtroRecamaras, medidas, ordenPrecio,
     // Los aplicados, no los tecleados: si no, el listado se devuelve al
     // principio con cada tecla del precio.
     precioMinAplicado, precioMaxAplicado,
@@ -1590,6 +1604,9 @@ export default function ProspectadorPropiedades() {
     setFiltroTipo(null)
     setFiltroRecamaras(null)
     setFiltroAmueblada(null)
+    setMedidas(SIN_MEDIDAS)
+    setFiltroExclusiva(false)
+    setFiltroDestacada(false)
     setOrdenPrecio(null)
     setFiltroPublicadas(null)
     setFiltroNueva(null)
@@ -1604,8 +1621,8 @@ export default function ProspectadorPropiedades() {
   // Snapshot de los filtros actuales para el historial.
   const filtrosSnapshot = useMemo(() => ({
     busqueda, operacion: filtroOperacion, tipo: filtroTipo, recamaras: filtroRecamaras,
-    precioMin, precioMax, nueva: filtroNueva, exclusiva: filtroExclusiva, destacada: filtroDestacada,
-  }), [busqueda, filtroOperacion, filtroTipo, filtroRecamaras, precioMin, precioMax, filtroNueva, filtroExclusiva, filtroDestacada])
+    precioMin, precioMax, nueva: filtroNueva, exclusiva: filtroExclusiva, destacada: filtroDestacada, ...medidas,
+  }), [medidas, busqueda, filtroOperacion, filtroTipo, filtroRecamaras, precioMin, precioMax, filtroNueva, filtroExclusiva, filtroDestacada])
 
   // Quien escribe (o dicta con el teclado) la frase completa: se le ofrece
   // convertirla en filtros, sin cambiarle nada hasta que la toque.
@@ -1613,9 +1630,9 @@ export default function ProspectadorPropiedades() {
     if (!/\S\s+\S/.test(busqueda.trim()) || parsearPrecioBusqueda(busqueda)) return null
     const { f, filtros: x } = interpretar(busqueda, false)
     if (!f.filtros || /^VR-/.test(f.busqueda)) return null
-    return etiquetaBusqueda(x) + (x.amueblada === true ? ' · Amueblada' : x.amueblada === false ? ' · Sin amueblar' : '')
+    return etiquetaFiltros(x)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busqueda, filtroOperacion, filtroTipo, filtroRecamaras, precioMin, precioMax, filtroAmueblada])
+  }, [busqueda, filtroOperacion, filtroTipo, filtroRecamaras, precioMin, precioMax, filtroAmueblada, medidas, ordenPrecio, filtroNueva, filtroExclusiva, filtroDestacada, filtroPublicadas])
 
   // Auto-guardar la búsqueda cuando el usuario deja de teclear/ajustar (1.6 s).
   // Una frase sin convertir en filtros no se guarda: así como está no encuentra nada.
@@ -1636,6 +1653,30 @@ export default function ProspectadorPropiedades() {
     setFiltroNueva((b.nueva ?? null) as FiltroNueva)
     setFiltroExclusiva(!!b.exclusiva)
     setFiltroDestacada(!!b.destacada)
+    const m: Medidas = { banos: b.banos ?? null, estac: b.estac ?? null, m2Min: b.m2Min ?? null, m2Max: b.m2Max ?? null, terrenoMin: b.terrenoMin ?? null, terrenoMax: b.terrenoMax ?? null }
+    setMedidas(Object.values(m).some(v => v != null) ? m : SIN_MEDIDAS)
+  }
+  // Los filtros de la pantalla, como los entiende combinarFrase.
+  function filtrosActuales(texto: string): FiltrosFrase {
+    return {
+      busqueda: texto, operacion: filtroOperacion as any, tipo: filtroTipo as any, recamaras: filtroRecamaras, precioMin, precioMax, amueblada: filtroAmueblada,
+      ...medidas, orden: ordenPrecio, nueva: filtroNueva, exclusiva: filtroExclusiva || null, destacada: filtroDestacada || null,
+      sinPublicar: filtroPublicadas === 'sin_publicar' || null,
+    }
+  }
+  function etiquetaFiltros(x: FiltrosFrase): string {
+    const base = { ...x, exclusiva: !!x.exclusiva, destacada: !!x.destacada }
+    return [esBusquedaSignificativa(base) ? etiquetaBusqueda(base) : null, ...etiquetaExtras(x)].filter(Boolean).join(' · ') || 'Todas'
+  }
+  function aplicarFiltros(x: FiltrosFrase) {
+    const pesos = (v: string) => (v ? Number(v.replace(/[^0-9.]/g, '')).toLocaleString('en-US') : '')
+    aplicarBusqueda({ id: '', ts: 0, ...x, precioMin: pesos(x.precioMin), precioMax: pesos(x.precioMax), exclusiva: !!x.exclusiva, destacada: !!x.destacada })
+    setFiltroAmueblada(x.amueblada)
+    setOrdenPrecio(x.orden)
+    if (x.orden) setFiltroOrden('normal')
+    if (x.sinPublicar) setFiltroPublicadas('sin_publicar')
+    else if (filtroPublicadas === 'sin_publicar') setFiltroPublicadas(null)
+    textoFrase.current = x.busqueda
   }
   // Una frase (dicha o escrita) → filtros. Lo que no es filtro queda en el buscador.
   // Se suma a lo que ya estaba puesto si sigue hablando de lo mismo (combinarFrase).
@@ -1644,41 +1685,70 @@ export default function ProspectadorPropiedades() {
     // sigue ahí ("real solare" + "con presupuesto de 1 millón").
     const previo = dicha ? busqueda : textoFrase.current && texto.startsWith(textoFrase.current + ' ') ? textoFrase.current : ''
     return combinarFrase(
-      { busqueda: previo, operacion: filtroOperacion as any, tipo: filtroTipo as any, recamaras: filtroRecamaras, precioMin, precioMax, amueblada: filtroAmueblada },
+      filtrosActuales(previo),
       dicha ? texto : texto.slice(previo.length),
       q => lugares.has(q) || (q.length >= 4 && desarrollos.includes(` ${q} `)),
     )
   }
   function empezarDeNuevo() {
-    aplicarBusqueda({ id: '', ts: 0 })
-    setFiltroAmueblada(null)
+    limpiarFiltros()
+    setBusqueda('')
     textoFrase.current = ''
-    setAvisoVoz(null); setVozSumada(false)
+    setAvisoVoz(null); setVozSumada(false); setVozLista(false)
   }
   function aplicarFrase(texto: string, dicha: boolean) {
     const { f, filtros, sumada, limpiar, ignoradas } = interpretar(texto, dicha)
     if (limpiar) { empezarDeNuevo(); setAvisoVoz('Listo, empieza una búsqueda nueva.'); return }
     if (!f.filtros && !f.busqueda) {
-      setVozSumada(false)
+      setVozSumada(false); setVozLista(false)
       setAvisoVoz(f.sinFiltro.length
         ? `Todavía no se puede filtrar por ${f.sinFiltro.join(' ni ')}.`
         : `Escuché "${texto}", pero no encontré qué buscar. Prueba: "casa en Zibatá, 3 recámaras, hasta 3 millones".`)
       return
     }
-    const pesos = (v: string) => (v ? Number(v.replace(/[^0-9.]/g, '')).toLocaleString('en-US') : '')
-    const b = { ...filtros, precioMin: pesos(filtros.precioMin), precioMax: pesos(filtros.precioMax) }
-    aplicarBusqueda({ id: '', ts: 0, ...b, ...(sumada ? { nueva: filtroNueva, exclusiva: filtroExclusiva, destacada: filtroDestacada } : {}) })
-    setFiltroAmueblada(filtros.amueblada)
+    aplicarFiltros(filtros)
     if (f.estado) setFiltroEstado(f.estado)
-    textoFrase.current = filtros.busqueda
-    setVozSumada(sumada)
+    setVozSumada(sumada); setVozLista(true)
     setAvisoVoz([
       dicha ? `🎤 "${texto}"` : null,
       ignoradas.length ? `No busqué "${ignoradas.join('", "')}".` : null,
-      sumada ? `Se sumó a tu búsqueda: ${etiquetaBusqueda(b)}` : null,
+      sumada ? `Tu búsqueda: ${etiquetaFiltros(filtros)}` : null,
       f.sinFiltro.length ? `Todavía no se puede filtrar por ${f.sinFiltro.join(' ni ')}.` : null,
     ].filter(Boolean).join('  ·  ') || null)
   }
+  // Sin resultados: qué cambiar para que sí haya, contado en el inventario.
+  const sinResultados = propiedadesFiltradas.length === 0 && propiedades.length > 0 && !frase && (!!busqueda.trim() || filtrosActivos > 0)
+  const sugerencias = useMemo<Sugerencia[]>(() => {
+    if (!sinResultados || parsearPrecioBusqueda(busqueda) || /^\s*(?:vr\W*)?\d+\s*$/i.test(busqueda)) return []
+    const DIA = 86400000, ahora = Date.now()
+    const otros: { clave: string; texto: string; pasa: (p: Propiedad) => boolean }[] = []
+    if (filtroNueva != null) otros.push({ clave: 'nueva', texto: 'No solo las nuevas', pasa: p => new Date(p.created_at).getTime() > ahora - filtroNueva * DIA })
+    if (filtroExclusiva) otros.push({ clave: 'exclusiva', texto: 'No solo las exclusivas', pasa: p => esExclusiva(p) })
+    if (filtroDestacada) otros.push({ clave: 'destacada', texto: 'No solo las destacadas', pasa: p => _estaDestacada(p) })
+    if (filtroPublicadas) otros.push({ clave: 'publicadas', texto: filtroPublicadas === 'sin_publicar' ? 'También las que ya publicaste' : 'También las que no has publicado', pasa: p => ((publicaciones[p.id] ?? 0) > 0) === (filtroPublicadas === 'publicadas') })
+    if (filtroEstado !== 'todas') otros.push({ clave: 'estado', texto: filtroEstado === 'queretaro' ? 'Ver en otros estados' : 'Ver en Querétaro', pasa: p => infoEstadoPropiedad({ estado_mx: p.estado_mx, direccion: p.direccion, titulo: p.titulo }).esQueretaro === (filtroEstado === 'queretaro') })
+    // Los que no se sabe aflojar aquí se respetan: recortan el inventario.
+    const base = propiedades.filter(p => !esCerrada(p.estado)
+      && !(filtroMias && queryData?.inmobiliariaId && (p as any).inmobiliaria_id !== queryData.inmobiliariaId)
+      && !(puedeVerDirectas && filtroDirecta && p.directa !== true))
+    if (filtroFechaPreset || fechaDesdeCustom || fechaHastaCustom) return []
+    return sugerirBusqueda(base as any[], filtrosActuales(busqueda), {
+      esLugar: q => lugares.has(q), porNombre: coincidePorNombre as any,
+      porDescripcion: (p: any, q) => !!idsPorDescripcion.get(q)?.has(p.id), otros: otros as any,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sinResultados, filtrosSnapshot, filtroAmueblada, filtroPublicadas, filtroEstado, filtroMias, filtroDirecta, filtroFechaPreset, fechaDesdeCustom, fechaHastaCustom, propiedades, idsPorDescripcion, lugares, publicaciones])
+  function aplicarSugerencia(x: Sugerencia) {
+    if (x.cambio) aplicarFiltros({ ...filtrosActuales(busqueda), ...x.cambio })
+    if (x.quitar === 'nueva') setFiltroNueva(null)
+    if (x.quitar === 'exclusiva') setFiltroExclusiva(false)
+    if (x.quitar === 'destacada') setFiltroDestacada(false)
+    if (x.quitar === 'publicadas') setFiltroPublicadas(null)
+    if (x.quitar === 'estado') setFiltroEstado('todas')
+    setAvisoVoz(`Cambiado: ${x.texto}`); setVozSumada(false); setVozLista(true)
+  }
+  const encontradas = propiedadesFiltradas.filter(p => !esCerrada(p.estado)).length
+
   async function quitarReciente(id: string) {
     setRecientes(await borrarBusqueda(id))
   }
@@ -1971,6 +2041,32 @@ export default function ProspectadorPropiedades() {
               <FiltroChip key={n} label={`${n}+`} active={filtroRecamaras === n} onPress={() => setFiltroRecamaras(filtroRecamaras === n ? null : n)} color={primaryColor} />
             ))}
           </ScrollView>
+          <Text style={styles.filtroLabel}>Baños (mínimo)</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            <FiltroChip label="Todos" active={medidas.banos === null} onPress={() => setMedidas(m => ({ ...m, banos: null }))} color={primaryColor} />
+            {[...new Set([1, 2, 3, 4, medidas.banos ?? 1])].sort((a, b) => a - b).map(n => (
+              <FiltroChip key={n} label={`${n}+`} active={medidas.banos === n} onPress={() => setMedidas(m => ({ ...m, banos: m.banos === n ? null : n }))} color={primaryColor} />
+            ))}
+          </ScrollView>
+          <Text style={styles.filtroLabel}>Estacionamientos (mínimo)</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            <FiltroChip label="Todos" active={medidas.estac === null} onPress={() => setMedidas(m => ({ ...m, estac: null }))} color={primaryColor} />
+            {[...new Set([1, 2, 3, 4, medidas.estac ?? 1])].sort((a, b) => a - b).map(n => (
+              <FiltroChip key={n} label={`${n}+`} active={medidas.estac === n} onPress={() => setMedidas(m => ({ ...m, estac: m.estac === n ? null : n }))} color={primaryColor} />
+            ))}
+          </ScrollView>
+          <Text style={styles.filtroLabel}>Metros</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            <FiltroChip label="Todos" active={!hayMetros} onPress={() => setMedidas(m => ({ ...SIN_MEDIDAS, banos: m.banos, estac: m.estac }))} color={primaryColor} />
+            {/* Lo que se pidió con la voz y no es uno de los botones. */}
+            {hayMetros && !(medidas.m2Max == null && medidas.terrenoMin == null && medidas.terrenoMax == null && [100, 150, 200, 300].includes(medidas.m2Min ?? 0)) && (
+              <FiltroChip label={etiquetaBusqueda({ ...medidas, banos: null, estac: null })} active onPress={() => setMedidas(m => ({ ...SIN_MEDIDAS, banos: m.banos, estac: m.estac }))} color={primaryColor} />
+            )}
+            {[100, 150, 200, 300].map(n => {
+              const activo = medidas.m2Min === n && medidas.m2Max == null
+              return <FiltroChip key={n} label={`${n}+ m²`} active={activo} onPress={() => setMedidas(m => ({ ...SIN_MEDIDAS, banos: m.banos, estac: m.estac, m2Min: activo ? null : n }))} color={primaryColor} />
+            })}
+          </ScrollView>
           <Text style={styles.filtroLabel}>Amueblada (solo renta)</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
             <FiltroChip label="Todas" active={filtroAmueblada === null} onPress={() => setFiltroAmueblada(null)} color={primaryColor} />
@@ -2163,7 +2259,7 @@ export default function ProspectadorPropiedades() {
                 placeholder="Buscar o precio (ej. 2,5)"
                 placeholderTextColor={darkMode ? 'rgba(255,255,255,0.6)' : '#666'}
                 value={busqueda}
-                onChangeText={t => { setBusqueda(t); setAvisoVoz(null) }}
+                onChangeText={t => { setBusqueda(t); setAvisoVoz(null); setVozLista(false) }}
                 autoCapitalize="none"
                 autoCorrect={false}
                 clearButtonMode="while-editing"
@@ -2173,7 +2269,7 @@ export default function ProspectadorPropiedades() {
               <BotonVoz
                 color={darkMode ? '#fff' : '#1a6470'}
                 onTexto={t => aplicarFrase(t, true)}
-                onAviso={a => { setVozSumada(false); setAvisoVoz(a) }}
+                onAviso={a => { setVozSumada(false); setVozLista(false); setAvisoVoz(a) }}
                 onSinGrabadora={() => {
                   buscadorRef.current?.focus()
                   setAvisoVoz('Toca el micrófono de tu teclado y di, por ejemplo: "casa en Zibatá, 3 recámaras, hasta 3 millones".')
@@ -2185,7 +2281,10 @@ export default function ProspectadorPropiedades() {
                 <Text style={[styles.recienteChipTxt, { flexShrink: 1 }]} numberOfLines={1}>✨ Buscar: {frase}</Text>
               </TouchableOpacity>
             ) : null}
-            {avisoVoz ? <Text style={styles.avisoVoz} accessibilityLiveRegion="polite">{avisoVoz}</Text> : null}
+            {avisoVoz ? <Text style={styles.avisoVoz} accessibilityLiveRegion="polite">
+              {vozLista ? <Text style={{ fontWeight: '800' }}>{encontradas === 0 ? 'No encontré ninguna' : encontradas === 1 ? '1 encontrada' : `${encontradas.toLocaleString('en-US')} encontradas`}{'  ·  '}</Text> : null}
+              {avisoVoz}
+            </Text> : null}
             {avisoVoz && vozSumada ? (
               <TouchableOpacity style={[styles.recienteChip, { alignSelf: 'flex-start', marginTop: 7 }]} onPress={empezarDeNuevo} activeOpacity={0.8} accessibilityRole="button">
                 <Text style={styles.recienteChipTxt}>↺ Empezar de nuevo</Text>
@@ -2239,18 +2338,24 @@ export default function ProspectadorPropiedades() {
           // los filtros. Ahora va en un ScrollView.
           <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {filtrosHeader}
-            <View style={[styles.emptyContainer, { flex: 0 }]}>
-              <Text style={styles.emptyIcon}>🔍</Text>
+            <View style={[styles.emptyContainer, { flex: 0 }, sugerencias.length > 0 && { marginTop: 4, paddingHorizontal: 16 }]}>
+              {sugerencias.length ? null : <Text style={styles.emptyIcon}>🔍</Text>}
               <Text style={styles.emptyTitle}>
                 {busqueda.trim() || filtrosActivos > 0
-                  ? 'Sin opciones disponibles'
+                  ? (sugerencias.length ? 'No hay con todo eso' : 'Sin opciones disponibles')
                   : 'Sin propiedades por el momento'}
               </Text>
               <Text style={styles.emptyText}>
                 {busqueda.trim() || filtrosActivos > 0
-                  ? 'En este momento no hay opciones que coincidan con tus filtros de búsqueda. Intenta con otros criterios.'
+                  ? (sugerencias.length ? 'Con uno de estos cambios sí hay:' : 'En este momento no hay opciones que coincidan con tus filtros de búsqueda. Intenta con otros criterios.')
                   : 'No hay propiedades disponibles en este momento.'}
               </Text>
+              {sugerencias.map(x => (
+                <TouchableOpacity key={x.texto} style={[styles.sugerencia, { borderColor: acento }]} onPress={() => aplicarSugerencia(x)} activeOpacity={0.8} accessibilityRole="button">
+                  <Text style={[styles.sugerenciaTxt, { color: acento }]}>{x.texto}</Text>
+                  <Text style={[styles.sugerenciaN, { color: acento }]}>{x.n} {x.n === 1 ? 'opción' : 'opciones'}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
           </ScrollView>
         ) : vistaZonas ? (
@@ -2604,6 +2709,9 @@ const styles = StyleSheet.create({
   emptyContainer: { flex: 1, alignItems: 'center', marginTop: 60, paddingHorizontal: 32, gap: 8 },
   emptyIcon: { fontSize: 48, marginBottom: 4 },
   emptyTitle: { fontSize: 16, fontWeight: '700', color: '#555', textAlign: 'center' },
+  sugerencia: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%', maxWidth: 420, minHeight: 46, marginTop: 10, paddingHorizontal: 16, paddingVertical: 10, borderWidth: 1.5, borderRadius: 12 },
+  sugerenciaTxt: { fontSize: 14.5, fontWeight: '700', flexShrink: 1 },
+  sugerenciaN: { fontSize: 13, fontWeight: '600' },
   emptyText: { color: '#aaa', fontSize: 14, textAlign: 'center', lineHeight: 20 },
   // Zona view
   zonaSection: {

@@ -13,7 +13,29 @@
 import { normalizar } from './texto'
 import { detectarEstadoMexico } from './estados-mexico'
 
-export type FraseEntendida = {
+/** Lo demás que se puede filtrar u ordenar. null = no lo dijo. */
+export type ExtrasFrase = {
+  /** Mínimo; 2.5 = dos y medio. */
+  banos: number | null
+  estac: number | null
+  m2Min: number | null
+  m2Max: number | null
+  terrenoMin: number | null
+  terrenoMax: number | null
+  orden: 'asc' | 'desc' | null
+  /** Subidas en los últimos N días. */
+  nueva: 3 | 7 | 30 | number | null
+  exclusiva: boolean | null
+  destacada: boolean | null
+  sinPublicar: boolean | null
+}
+export const SIN_EXTRAS: ExtrasFrase = {
+  banos: null, estac: null, m2Min: null, m2Max: null, terrenoMin: null, terrenoMax: null,
+  orden: null, nueva: null, exclusiva: null, destacada: null, sinPublicar: null,
+}
+type Quitable = 'precio' | 'recamaras' | 'zona' | 'banos' | 'metros' | 'estac' | 'tipo' | 'operacion' | 'orden' | 'nueva' | 'exclusiva' | 'destacada' | 'sinPublicar' | 'amueblada'
+
+export type FraseEntendida = ExtrasFrase & {
   busqueda: string
   operacion: 'venta' | 'renta' | null
   tipo: 'casa' | 'departamento' | 'local' | 'terreno' | null
@@ -26,6 +48,10 @@ export type FraseEntendida = {
   /** 'todas' si nombró un lugar fuera de Querétaro; null = no dijo. */
   estado: 'queretaro' | 'todas' | null
   sinFiltro: string[]
+  /** "quita el precio", "sin importar la zona". */
+  quitar: Quitable[]
+  /** "quita Zakia": lo que queda en `busqueda` se saca, no se busca. */
+  quitaTexto: boolean
   /** Lo que queda en `busqueda` lo dijo como lugar ("en Zibatá"). */
   lugar: boolean
   /** Palabras que dijo sueltas, ni "en …" ni "con …": pueden ser plática. */
@@ -92,10 +118,11 @@ function orillas(t: string): string {
 }
 
 /** `opAntes`: lo que ya buscaba, para saber si "hasta 15" son miles o millones. */
-export function entenderFrase(texto: string, opAntes: string | null = null): FraseEntendida {
+export function entenderFrase(texto: string, opAntes: string | null = null, tipoAntes: string | null = null): FraseEntendida {
   const r: FraseEntendida = {
+    ...SIN_EXTRAS,
     busqueda: '', operacion: null, tipo: null, recamaras: null, precioMin: '', precioMax: '',
-    amueblada: null, estado: null, sinFiltro: [], ambas: false, lugar: false, sueltas: [], filtros: 0,
+    amueblada: null, estado: null, sinFiltro: [], quitar: [], quitaTexto: false, ambas: false, lugar: false, sueltas: [], filtros: 0,
   }
   // Un código manda sobre todo lo demás.
   const cod = normalizar(texto).match(/\bv\s*\.?\s*r\s*[-.]?\s*(\d{1,5})\b/)
@@ -118,7 +145,39 @@ export function entenderFrase(texto: string, opAntes: string | null = null): Fra
   }
 
   // "busca en las dos zonas": no es un lugar.
-  while (toma('\\b(?:(?:busca\\w*|en|por|de)\\s+)*(?:las\\s+|los\\s+)?(?:dos|tres|ambas|ambos|esas|esos|todas\\s+esas)\\s+(?:zonas|lugares|colonias|partes|lados|opciones)\\b', () => {}));
+  while (toma('\\b(?:(?:busca\\w*|en|por|de)\\s+)*(?:las\\s+|los\\s+)?(?:dos|tres|ambas|ambos|esas|esos|todas\\s+esas)\\s+(?:zonas|lugares|colonias|partes|lados|opciones)\\b(?!\\s+(?:de|para)\\s+(?:estac|coch|carr|aut))', () => {}));
+
+  // ── Quitar un filtro ──
+  const QUITA = '(?:quita(?:r|le|me|les)?|borra(?:r|le|me)?|elimina(?:r)?|saca(?:r|me)?|olvida(?:te)?(?:\\s+de)?|sin\\s+importar|no\\s+importan?|(?:ya\\s+)?sin\\s+(?:limite|filtro|tope)\\s+de|cualquier)'
+  const COSA: [string, Quitable][] = [
+    ['(?:precio|presupuesto|costo|limite\\s+de\\s+precio)s?', 'precio'], ['(?:recamaras?|cuartos?|habitaciones)', 'recamaras'],
+    ['(?:zonas?|ubicacion|colonia|lugar)', 'zona'], ['banos?', 'banos'], ['(?:metros|m2|tamano|superficie)', 'metros'],
+    ['(?:estacionamientos?|cajones|cocheras?)', 'estac'], ['tipo(?:\\s+de\\s+propiedad)?', 'tipo'], ['orden', 'orden'],
+    ['(?:mas\\s+)?nuevas', 'nueva'], ['exclusivas', 'exclusiva'], ['destacadas', 'destacada'], ['sin\\s+publicar', 'sinPublicar'],
+    ['amueblad[oa]s?', 'amueblada'], ['(?:ventas?|rentas?|operacion)', 'operacion'],
+  ]
+  const UNA = `(?:(?:el|la|los|las|lo|de|del|filtro)\\s+)*(?:${COSA.map(x => x[0]).join('|')})\\b`
+  while (toma(`\\b${QUITA}\\s+${UNA}(?:\\s*(?:y|ni|e|\\|)\\s*${UNA})*`, m => {
+    const dicho = m[0].replace(new RegExp(`^${QUITA}`), ' ').replace(/sin\s+publicar/, 'sin publicar')
+    for (const [re, k] of COSA) if (new RegExp(`\\b${re}\\b`).test(dicho) && !r.quitar.includes(k)) r.quitar.push(k)
+  }));
+  if (toma('\\b(?:quita(?:r|le|me)?|elimina(?:r)?|saca(?:r|me)?|borra(?:r|me)?)(?:\\s+a)?\\b', () => {})) r.quitaTexto = true
+
+  // ── Orden ──
+  const DAME = '(?:(?:ordena(?:las|los|r)?|acomoda(?:las|los)?|pon(?:me|las|los)?|muestrame|ensename|dame|quiero|ver|primero|solo|por|de|en\\s+orden)\\s+)*'
+  const PRIM = '(?:\\s+(?:primero|arriba|al\\s+principio|que\\s+(?:haya|tengas|hay|tienes)))*'
+  toma(`\\b${DAME}(?:(?:el\\s+|la\\s+|los\\s+|las\\s+|lo\\s+|algo\\s+)?mas\\s+(?:barat|economic)[oa]s?|(?:el\\s+)?(?:precio\\s+)?(?:de\\s+)?menor\\s+a\\s+mayor(?:\\s+precio)?|menor\\s+precio|precio\\s+mas\\s+bajo)${PRIM}`, () => { r.orden = 'asc' })
+    || toma(`\\b${DAME}(?:(?:el\\s+|la\\s+|los\\s+|las\\s+|lo\\s+)?mas\\s+car[oa]s?|(?:el\\s+)?(?:precio\\s+)?(?:de\\s+)?mayor\\s+a\\s+menor(?:\\s+precio)?|mayor\\s+precio|precio\\s+mas\\s+alto)${PRIM}`, () => { r.orden = 'desc' })
+
+  // ── Botones de arriba ──
+  // "casas nuevas" son casas por estrenar; "las nuevas", las recién subidas.
+  const SOLO = '(?:(?:solo|solamente|nada\\s+mas|muestrame|ensename|dame|que\\s+sean|quiero|ver)\\s+)*'
+  const RECIEN = '(?:(?:que\\s+)?(?:recien|se\\s+acaban\\s+de)\\s+(?:publica|subi|agrega|llega)[a-z]*|(?:que\\s+)?(?:llegaron|subieron|agregaron|publicaron))'
+  toma(`\\b${SOLO}(?:las\\s+|los\\s+|lo\\s+)?(?:(?:mas\\s+)?(?:nuev[oa]s?|recientes?)\\s+|ultim[oa]s\\s+|${RECIEN}\\s+)?(?:de\\s+)?(?:(hoy|ayer|esta\\s+semana|la\\s+semana|este\\s+mes|los\\s+ultimos\\s+dias))\\b`, m => { r.nueva = /hoy|ayer|dias/.test(m[1]) ? 3 : /mes/.test(m[1]) ? 30 : 7 })
+    || toma(`\\b${SOLO}(?:(?:las|los)\\s+(?:mas\\s+)?(?:nuev[oa]s|recientes|ultim[oa]s)|mas\\s+(?:nuev[oa]s|recientes)|(?:las\\s+|los\\s+)?${RECIEN})${PRIM}\\b`, () => { r.nueva = 7 })
+  toma(`\\b${SOLO}(?:las\\s+|los\\s+)?(?:que\\s+sean\\s+)?exclusiv[oa]s\\b`, () => { r.exclusiva = true })
+  toma(`\\b${SOLO}(?:las\\s+|los\\s+)?(?:que\\s+sean\\s+)?destacad[oa]s\\b`, () => { r.destacada = true })
+  toma(`\\b${SOLO}(?:las\\s+|los\\s+)?(?:que\\s+)?(?:(?:esten\\s+)?sin\\s+publicar|(?:yo\\s+)?no\\s+he\\s+publicado|me\\s+faltan?\\s+(?:de\\s+|por\\s+)?publicar)\\b`, () => { r.sinPublicar = true })
 
   // ── Recámaras ──
   const REC = '(?:recamaras?|rec\\b|cuartos?(?!\\s+de)|habitacion(?:es)?|dormitorios?|alcobas?)'
@@ -127,10 +186,36 @@ export function entenderFrase(texto: string, opAntes: string | null = null): Fra
     || toma(`\\b(?:de\\s+|con\\s+)*mas\\s+de\\s+(${N})\\s+${REC}`, m => poner(aNum(m[1]) + 1))
     || toma(`\\b(?:de\\s+|con\\s+|que\\s+tengan?\\s+|minimo\\s+|al\\s+menos\\s+|por\\s+lo\\s+menos\\s+|desde\\s+)*(${N})\\s*(?:o\\s+mas\\s+|\\+\\s*)?${REC}(?:\\s+(?:o\\s+mas|minimo|para\\s+arriba|en\\s+adelante))?`, m => poner(aNum(m[1])))
 
-  // ── Lo que la app no filtra: se avisa ──
-  if (toma(`\\b(?:de\\s+|con\\s+|y\\s+|minimo\\s+|al\\s+menos\\s+|mas\\s+de\\s+)*(?:${N}\\s+y\\s+medio\\s+|${N}\\s+)(?:banos?)(?:\\s+(?:y\\s+medio|completos?))*`, () => {})) r.sinFiltro.push('baños')
-  if (toma(`\\b(?:de\\s+|con\\s+|y\\s+|minimo\\s+|al\\s+menos\\s+|mas\\s+de\\s+|hasta\\s+)*${N}\\s*(?:m2|mts?2?|metros?)\\b(?:\\s+cuadrados?)?(?:\\s+de\\s+(?:construccion|terreno))?`, () => {})) r.sinFiltro.push('metros')
-  if (toma(`\\b(?:de\\s+|con\\s+|y\\s+|para\\s+)*${N}\\s+(?:cajon(?:es)?(?:\\s+de\\s+estacionamiento)?|estacionamientos?|coches?|carros?|autos?|cocheras?)`, () => {})) r.sinFiltro.push('estacionamientos')
+  // ── Baños, estacionamientos y metros ──
+  const PRE = '(?:(?:de|con|y|que\\s+tengan?|tengan?|minimo|al\\s+menos|por\\s+lo\\s+menos|desde|mas\\s+de)\\s+)*'
+  const MASS = '(?:\\s+(?:o\\s+mas|minimo|para\\s+arriba|en\\s+adelante))?'
+  const masDe = (m: RegExpMatchArray) => (/mas\s+de/.test(m[0]) ? 1 : 0)
+  toma(`\\b${PRE}(${N})\\s+(?:a|o|u)\\s+${N}\\s+banos?\\b`, m => { r.banos = aNum(m[1]) })
+    || toma(`\\b${PRE}(${N})(\\s+y\\s+medio)?\\s+(?:o\\s+mas\\s+)?banos?(?:\\s+completos?)?(\\s+y\\s+(?:un\\s+)?medio(?:\\s+bano)?)?(?:\\s+completos?)?${MASS}(?![a-z])`, m => {
+      const n = aNum(m[1]); if (!(n >= 1 && n <= 12)) return false
+      r.banos = m[2] || m[3] ? n + 0.5 : n + masDe(m)
+    })
+  toma(`\\b${PRE}(?:(?:cocheras?|garage|estacionamiento|lugar(?:es)?)\\s+(?:para\\s+|de\\s+))?(?:para\\s+)?(${N})\\s+(?:o\\s+mas\\s+)?(?:(?:cajon(?:es)?|lugar(?:es)?|espacios?)(?:\\s+(?:de|para)\\s+(?:estacionamiento|coches?|carros?|autos?))|cajon(?:es)?|estacionamientos?|coches?|carros?|autos?|cocheras?)${MASS}\\b`, m => {
+    const n = aNum(m[1]); if (!(n >= 1 && n <= 20)) return false
+    r.estac = n + masDe(m)
+  })
+  // Medidas de frente y distancias no son el tamaño de la casa.
+  if (toma(`\\b(?:de\\s+|con\\s+)*${N}\\s*(?:m|mts?|metros?)\\s+de\\s+(?:frente|fondo|ancho|largo)\\b`, () => {})) r.sinFiltro.push('medidas de frente o fondo')
+  while (toma(`\\ba\\s+(?:menos\\s+de\\s+|unos\\s+)?${N}\\s*(?:m|mts?|metros?|km|kilometros?|cuadras?|minutos?|min)\\s+(?=de)`, () => {}));
+  const M2 = '(?:m2|mts?2?|metros?)\\b(?:\\s+cuadrados?)?'
+  let metrosSinDecir: ['Min' | 'Max', number][] = []
+  while (toma(`\\b(?:(?:de|con|y|un|una|tenga|superficie|tamano)\\s+)*(?:(${MAX}|${MIN}|${CERCA}|entre)\\s+)?(${N})(?:\\s*${M2})?(?:\\s+(?:a|y|hasta)\\s+(${N}))?\\s*(?:${M2}(?:\\s+(?:de\\s+)?(terreno|construccion|construidos|superficie))?|(?:de\\s+)(terreno|construccion)\\b)(\\s+(?:o\\s+mas|minimo|para\\s+arriba|o\\s+menos|maximo))?`, m => {
+    const a = aNum(m[2]), b = m[3] ? aNum(m[3]) : null
+    if (!(a >= 10)) return false
+    const de = m[4] ?? m[5], pre = m[1] ?? '', fin = m[6] ?? ''
+    const v: ['Min' | 'Max', number][] = b ? [['Min', Math.min(a, b)], ['Max', Math.max(a, b)]]
+      : new RegExp(`^${MAX}$`).test(pre) || /menos|maximo/.test(fin) ? [['Max', a]]
+      : pre && !new RegExp(`^${MIN}$`).test(pre) && pre !== 'entre' ? [['Min', Math.round(a * 0.85)], ['Max', Math.round(a * 1.15)]]
+      : [['Min', a]]
+    if (de === 'terreno') for (const [k, n] of v) r[`terreno${k}`] = n
+    else if (de) for (const [k, n] of v) r[`m2${k}`] = n
+    else metrosSinDecir = v
+  }));
 
   // ── Amueblada (va antes que renta: "sin amueblar") ──
   toma('\\b(?:que\\s+)?(?:no\\s+(?:este\\s+)?amueblad[oa]s?|sin\\s+(?:amueblar|muebles?))\\b', () => { r.amueblada = false })
@@ -150,6 +235,8 @@ export function entenderFrase(texto: string, opAntes: string | null = null): Fra
   while (toma('\\b(?:(?:o|y)\\s+)?(?:un[oa]?s?\\s+|los\\s+|el\\s+)?(?:terrenos?|lotes?)\\b', () => { tipos.add('terreno') }));
   while (toma('\\b(?:(?:o|y)\\s+)?(?:un[oa]?s?\\s+|los\\s+|el\\s+)?(?:local(?:es)?(?:\\s+comercial(?:es)?)?)\\b', () => { tipos.add('local') }));
   if (tipos.size === 1) r.tipo = [...tipos][0]
+  // "terreno de 300 metros" es del terreno; "casa de 120", de construcción.
+  for (const [k, n] of metrosSinDecir) r[`${r.tipo === 'terreno' || tipoAntes === 'terreno' && !r.tipo ? 'terreno' : 'm2'}${k}`] = n
 
   // ── Precio ──
   // Sin unidad ("entre 2 y 3 millones", "hasta 3"): en venta son millones y en
@@ -221,11 +308,12 @@ export function entenderFrase(texto: string, opAntes: string | null = null): Fra
     if (!finales.includes(p)) finales.push(p)
   }
   r.busqueda = finales.join(', ')
-  r.filtros = [r.operacion, r.tipo, r.recamaras, r.precioMin || r.precioMax || null, r.amueblada, r.estado].filter(x => x != null).length
+  r.filtros = [r.operacion, r.tipo, r.recamaras, r.precioMin || r.precioMax || null, r.amueblada, r.estado, r.banos, r.estac, r.m2Min ?? r.m2Max, r.terrenoMin ?? r.terrenoMax,
+    r.orden, r.nueva, r.exclusiva, r.destacada, r.sinPublicar].filter(x => x != null).length + r.quitar.length
   return r
 }
 
-export type FiltrosFrase = Pick<FraseEntendida, 'busqueda' | 'operacion' | 'tipo' | 'recamaras' | 'precioMin' | 'precioMax' | 'amueblada'>
+export type FiltrosFrase = Pick<FraseEntendida, 'busqueda' | 'operacion' | 'tipo' | 'recamaras' | 'precioMin' | 'precioMax' | 'amueblada'> & ExtrasFrase
 
 const DE_CERO = /^(?:\W*(?:y|ahora|mejor|ok|bueno)\s+)*(?:(?:haz\s+)?(?:una\s+)?(?:nueva\s+busqueda|busqueda\s+nueva|otra\s+busqueda)|(?:empieza|empezar|empecemos|empiezo|comienza|comenzar)\s+de\s+(?:nuevo|cero)|(?:borra|limpia|quita|reinicia)(?:r|me)?\s+(?:todo|la\s+busqueda|(?:todos\s+)?los\s+filtros))\b[\s,.:]*/
 
@@ -239,11 +327,17 @@ const DE_CERO = /^(?:\W*(?:y|ahora|mejor|ok|bueno)\s+)*(?:(?:haz\s+)?(?:una\s+)?
 // Características que se dicen sin "con": "casa en Zibatá, alberca, una planta".
 const CARACTERISTICA = /\b(?:alberca|piscina|jardin|patio|terraza|roof|balcon|estudio|oficina|bodega|gimnasio|gym|casa club|elevador|vigilancia|seguridad|privada|coto|planta|piso|pisos|nivel|niveles|plantas|recamara|cuarto|vestidor|closet|cocina|sala|cisterna|panel|paneles|solares|vista|lago|golf|esquina|parque|infonavit|fovissste|credito|creditos|bancario|contado|escriturad[oa]|preventa|entrega|inmediata|nuev[oa]s?|estrenar|remodelad[oa]|remate|oportunidad|inversion|mascotas?|amplia|amplio|equipad[oa]|lujo|minimalista|moderna|escuelas?|universidad|cochera|garage|asador|cancha|jacuzzi|sotano|loft|penthouse|duplex|bardead[oa]|comercial|industrial|campestre|servicios)\b/
 
-export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (termino: string) => boolean = () => false): { f: FraseEntendida; filtros: FiltrosFrase; sumada: boolean; limpiar: boolean; ignoradas: string[] } {
+const soloExtras = (x: ExtrasFrase): ExtrasFrase => ({
+  banos: x.banos, estac: x.estac, m2Min: x.m2Min, m2Max: x.m2Max, terrenoMin: x.terrenoMin, terrenoMax: x.terrenoMax,
+  orden: x.orden, nueva: x.nueva, exclusiva: x.exclusiva, destacada: x.destacada, sinPublicar: x.sinPublicar,
+})
+
+export function combinarFrase(antesDe: Omit<FiltrosFrase, keyof ExtrasFrase> & Partial<ExtrasFrase>, texto: string, esLugar: (termino: string) => boolean = () => false): { f: FraseEntendida; filtros: FiltrosFrase; sumada: boolean; limpiar: boolean; ignoradas: string[] } {
+  const antes: FiltrosFrase = { ...SIN_EXTRAS, ...antesDe }
   const n = normalizar(texto).trim()
   const cero = n.match(DE_CERO)
   const dicho = cero ? n.slice(cero[0].length) : n
-  const f = entenderFrase(cero ? dicho : texto, cero ? null : antes.operacion)
+  const f = entenderFrase(cero ? dicho : texto, cero ? null : antes.operacion, cero ? null : antes.tipo)
   // Con "hasta 4 millones" nadie busca renta, ni compra con "hasta 20 mil". En el
   // inventario casi ninguna renta llega a 300 mil y casi ninguna venta baja de ahí.
   if (!f.operacion && !f.ambas) {
@@ -251,10 +345,11 @@ export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (term
     const op = p >= 300_000 ? 'venta' : p >= 1000 && p <= 200_000 ? 'renta' : null
     if (op) { f.operacion = op; f.filtros++ }
   }
-  const solo: FiltrosFrase = { busqueda: f.busqueda, operacion: f.operacion, tipo: f.tipo, recamaras: f.recamaras, precioMin: f.precioMin, precioMax: f.precioMax, amueblada: f.amueblada }
+  const solo: FiltrosFrase = { busqueda: f.busqueda, operacion: f.operacion, tipo: f.tipo, recamaras: f.recamaras, precioMin: f.precioMin, precioMax: f.precioMax, amueblada: f.amueblada, ...soloExtras(f) }
   // Una palabra suelta que no es zona, desarrollo ni característica ("igual",
   // "fíjate") es plática: no se busca. Si es lo ÚNICO que dijo, sí se busca.
-  const habiaAlgo = !!(antes.busqueda.trim() || antes.operacion || antes.tipo || antes.recamaras != null || antes.precioMin || antes.precioMax || antes.amueblada != null)
+  const habiaAlgo = !!(antes.busqueda.trim() || antes.operacion || antes.tipo || antes.recamaras != null || antes.precioMin || antes.precioMax || antes.amueblada != null
+    || Object.values(soloExtras(antes)).some(x => x))
   const ignoradas: string[] = []
   if (f.busqueda && !/^VR-/.test(f.busqueda)) {
     const partes = f.busqueda.split(', ')
@@ -271,7 +366,8 @@ export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (term
   // Cómo empieza, o un "mejor", "ahora", "el mismo" en medio, dice si sigue hablando de lo mismo.
   const sigue = /^\W*(?:agrega\w*|anade\w*|suma\w*|incluye\w*|y|pero|tambien|ademas|mejor|ahora|entonces|con|sin|que|de|solo|en|por)\b/.test(n)
     || /\b(?:mejor|ahora|mism[oa]s?|igual|tambien|conserv\w*|manten\w*|anterior)\b/.test(n)
-  const nueva = !habia || codigo || !algo || (f.busqueda ? !sigue : !!(f.tipo && f.operacion && !sigue))
+  // Sin nombrar otro lugar, lo que afina (baños, orden, quitar…) siempre se suma.
+  const nueva = !habia || codigo || !algo || (f.quitaTexto || f.quitar.length ? false : f.busqueda ? !sigue : !!(f.tipo && f.operacion && !sigue))
   if (nueva) return { f, filtros: solo, sumada: false, limpiar: false, ignoradas }
 
   const num = (v: string) => parseFloat(v.replace(/[^0-9.]/g, '')) || 0
@@ -287,7 +383,11 @@ export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (term
     else if (!max && num(antes.precioMax) > num(min)) max = antes.precioMax
   }
   let busqueda = antes.busqueda.trim()
-  if (f.busqueda) {
+  if (f.busqueda && f.quitaTexto) {
+    // "quita Zakia": se saca de donde esté.
+    const fuera = new Set(f.busqueda.split(/, | o /))
+    busqueda = busqueda.split(', ').map(g => g.split(' o ').filter(x => !fuera.has(x)).join(' o ')).filter(Boolean).join(', ')
+  } else if (f.busqueda) {
     const conLugar = (g: string) => g.split(' o ').some(esLugar)
     const grupos = busqueda ? busqueda.split(', ') : []
     const nuevos = f.busqueda.split(', ')
@@ -309,13 +409,30 @@ export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (term
     // "con alberca" = además del lugar.
     busqueda = [...new Set([...grupos, ...extras])].join(', ')
   }
-  return {
-    f, sumada: true, limpiar: false, ignoradas,
-    filtros: {
-      busqueda, operacion: f.ambas ? null : f.operacion ?? antes.operacion, tipo: f.tipo ?? antes.tipo, recamaras: f.recamaras ?? antes.recamaras,
-      precioMin: min, precioMax: max, amueblada: f.operacion === 'venta' ? null : f.amueblada ?? antes.amueblada,
-    },
+  const filtros: FiltrosFrase = {
+    busqueda, operacion: f.ambas ? null : f.operacion ?? antes.operacion, tipo: f.tipo ?? antes.tipo, recamaras: f.recamaras ?? antes.recamaras,
+    precioMin: min, precioMax: max, amueblada: f.operacion === 'venta' ? null : f.amueblada ?? antes.amueblada,
+    ...soloExtras(antes), ...Object.fromEntries(Object.entries(soloExtras(f)).filter(([, v]) => v != null)),
   }
+  // Si dice otro tamaño, el rango de antes no se mezcla.
+  if (f.m2Min != null || f.m2Max != null) { filtros.m2Min = f.m2Min; filtros.m2Max = f.m2Max }
+  if (f.terrenoMin != null || f.terrenoMax != null) { filtros.terrenoMin = f.terrenoMin; filtros.terrenoMax = f.terrenoMax }
+  for (const q of f.quitar) {
+    if (q === 'precio') { if (!f.precioMin && !f.precioMax) { filtros.precioMin = ''; filtros.precioMax = '' } }
+    else if (q === 'zona') { const g = filtros.busqueda.split(', '), z = g.filter(x => !x.split(' o ').some(esLugar)); filtros.busqueda = f.busqueda ? filtros.busqueda : z.length < g.length ? z.join(', ') : '' }
+    else if (q === 'metros') { filtros.m2Min = filtros.m2Max = filtros.terrenoMin = filtros.terrenoMax = null }
+    else if (f[q] == null) (filtros as any)[q] = null
+  }
+  return { f, sumada: true, limpiar: false, ignoradas, filtros }
+}
+
+/** Lo que `etiquetaBusqueda` no trae: "Más baratas primero · Nuevas". */
+export function etiquetaExtras(x: Partial<FiltrosFrase>): string[] {
+  return [
+    x.amueblada === true ? 'Amueblada' : x.amueblada === false ? 'Sin amueblar' : null,
+    x.sinPublicar ? 'Sin publicar' : null,
+    x.orden === 'asc' ? 'Más baratas primero' : x.orden === 'desc' ? 'Más caras primero' : null,
+  ].filter((y): y is string => !!y)
 }
 
 /**
