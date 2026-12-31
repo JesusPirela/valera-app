@@ -22,7 +22,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { quienLlama, noAutorizado } from '../_shared/auth.ts'
 import { siguienteDePool } from '../_shared/pool.ts'
 import { claudeDisponible, modeloClaude, llamarClaude, agenteClaude, PRECIOS_CLAUDE, type Herramienta } from '../_shared/claude.ts'
-import { buscarAvanzado, soloCentroSur, esDeElMarquesSur, verPropiedad, revisarRespuesta, ubicarLugar, pideMasBarato, precioDeReferencia, quitarDisculpa, quitarCodigos, type Filtros } from './inventario.ts'
+import { aJpg, buscarAvanzado, soloCentroSur, esDeElMarquesSur, verPropiedad, revisarRespuesta, ubicarLugar, pideMasBarato, precioDeReferencia, quitarDisculpa, quitarCodigos, type Filtros } from './inventario.ts'
 import { CONOCIMIENTO, QUIENES_SOMOS, contextoCampania, propiedadesAnuncio } from '../_shared/conocimiento-bot.ts'
 import { proveedores, llamarProveedor, type Proveedor } from '../_shared/ia.ts'
 import { enviarWA, primerContacto, avisoAsesor, lineaActiva, lineaDe, lineaDePlatica, datosLinea, type Linea } from '../_shared/twilio.ts'
@@ -65,6 +65,7 @@ type Perfil = {
   email?: string | null
   pago?: string | null          // contado, bancario, infonavit, fovissste…
   recamaras?: number | null
+  banos?: number | null         // mínimo de baños completos que pide
   tipo?: string | null          // casa, departamento, terreno…
   cuando?: string | null        // para cuándo lo necesita
 }
@@ -73,8 +74,18 @@ type Perfil = {
 function ganchoDe(pr: Prop): string | null {
   const t = String(pr.extras ?? '').replace(/Su descripci[oó]n dice:.*$/i, '').replace(/^Tiene:\s*/i, '')
   const partes = t.split(/[,.;·|•\n]/).map(x => x.trim())
-    .filter(x => x.length >= 6 && x.length <= 55 && !/rec[aá]mara|ba[ñn]o|\bm2\b|m²|\bkm\b|estacionamiento|\$|precio|venta|renta/i.test(x))
+    .filter(x => x.length >= 6 && x.length <= 55 && x.split(/\s+/).length >= 2 && !/rec[aá]mara|ba[ñn]o|\bm2\b|m²|\bkm\b|estacionamiento|\$|precio|venta|renta|quer[eé]taro|m[eé]xico|\bqro\b|colonia|fraccionamiento|zona/i.test(x))
   return partes[0] ? partes[0].charAt(0).toUpperCase() + partes[0].slice(1) : null
+}
+// Foto que WhatsApp sí acepta: la que trae (convertida a JPG si es webp) o la
+// primera de su ficha. Antes, una casa con fotos webp se mandaba sin foto.
+// deno-lint-ignore no-explicit-any
+async function fotoWA(db: any, pr: Prop): Promise<string | undefined> {
+  if (pr.foto) return aJpg(pr.foto)
+  const { data: p } = await db.from('propiedades').select('id').eq('codigo', pr.codigo).maybeSingle()
+  if (!p) return undefined
+  const { data: im } = await db.from('propiedad_imagenes').select('url').eq('propiedad_id', p.id).order('orden').limit(1)
+  return im?.[0]?.url ? aJpg(im[0].url) : undefined
 }
 function pieFoto(pr: Prop): string {
   const lugar = String(pr.ubicacion || pr.zona || '').replace(/\s*\(.*\)\s*$/, '').trim()
@@ -165,8 +176,8 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
   const r = await pedirJson(
     [/gpt-oss-20b/, /flash-lite/, /gpt-oss-120b/, /llama-3\.3-70b/],
     `Extraes datos de un cliente inmobiliario (Querétaro, México) de su mensaje de WhatsApp. Devuelve SOLO JSON con las claves que el mensaje diga o confirme; omite las demás:
-{"nombre":string,"operacion":"venta"|"renta","zona":string,"zona_no":[string],"cerca_de":string,"email":string,"presupuesto":number,"pago":"contado"|"bancario"|"infonavit"|"fovissste"|"cofinavit"|"otro","recamaras":number,"tipo":"casa"|"departamento"|"terreno"|"local"|"oficina","cuando":string}
-"zona" = colonia o zona donde quiere vivir (Centro Sur, Juriquilla…). "cerca_de" = un LUGAR de referencia que menciona ("cerca del estadio", "por la UAQ", "cerca de mi trabajo en…") — eso NO es la zona, no lo pongas en "zona". "recamaras" = el mínimo que pide ("mínimo 2" = 2). "zona_no" = zonas o municipios que dice que NO quiere ("nada en El Marqués" → ["El Marqués"]). Si da un rango de presupuesto ("de 2 a 2.9"), usa el MÁXIMO. "comprar" = venta. Presupuesto en pesos como número ("4 millones" = 4000000, "15 mil al mes" = 15000, "4.5" hablando de casas = 4500000). Si contesta una pregunta del bot con un "sí"/"no", interprétalo según la pregunta.`,
+{"nombre":string,"operacion":"venta"|"renta","zona":string,"zona_no":[string],"cerca_de":string,"email":string,"presupuesto":number,"pago":"contado"|"bancario"|"infonavit"|"fovissste"|"cofinavit"|"otro","recamaras":number,"banos":number,"tipo":"casa"|"departamento"|"terreno"|"local"|"oficina","cuando":string}
+"zona" = colonia o zona donde quiere vivir (Centro Sur, Juriquilla…). "cerca_de" = un LUGAR de referencia que menciona ("cerca del estadio", "por la UAQ", "cerca de mi trabajo en…") — eso NO es la zona, no lo pongas en "zona". "recamaras" = el mínimo que pide ("mínimo 2" = 2). "banos" = el mínimo de baños completos que pide ("3 baños completos" = 3). "zona_no" = zonas o municipios que dice que NO quiere ("nada en El Marqués" → ["El Marqués"]). Si da un rango de presupuesto ("de 2 a 2.9"), usa el MÁXIMO. "comprar" = venta. Presupuesto en pesos como número ("4 millones" = 4000000, "15 mil al mes" = 15000, "4.5" hablando de casas = 4500000). Si contesta una pregunta del bot con un "sí"/"no", interprétalo según la pregunta.`,
     `Pregunta anterior del bot: "${ultimoBot.slice(0, 400)}"\nMensaje del cliente: "${sinLigas(mensaje).slice(0, 600)}"`,
     300, 6000, uso,
   )
@@ -207,6 +218,8 @@ async function extraer(perfil: Perfil, historial: Msg[], mensaje: string, uso?: 
   if (mail) out.email = mail.toLowerCase()
   const rec = Number(d.recamaras)
   if (rec > 0 && rec < 20) out.recamaras = rec
+  const ban = Number(d.banos) || Number(m.match(/(\d)\s*ba(ñ|n)os?/)?.[1] ?? 0)
+  if (ban > 0 && ban < 10) out.banos = ban
   // El tipo lo manda lo que diga el cliente ("¿y departamentos?"), no el modelo.
   const tipoDicho = /\bdepa(s|rtamentos?)?\b/.test(m) ? 'departamento' : /\bcasas?\b/.test(m) ? 'casa'
     : /\bterrenos?\b/.test(m) ? 'terreno' : /\blocal(es)?\b/.test(m) ? 'local' : /\boficinas?\b/.test(m) ? 'oficina' : null
@@ -304,6 +317,7 @@ async function buscar(db: any, perfil: Perfil, excluir: Set<string> = new Set())
   let deQro = filas.filter(f => {
     const e: any = porCodigo.get(f.codigo) ?? {}
     if (!esQro(e.estado_mx)) return false
+    if (perfil.banos && e.banos != null && Number(e.banos) < perfil.banos) return false   // pidió N baños
     if (soloCentroSur([perfil.zona]) && esDeElMarquesSur(e)) return false   // pidió Centro Sur: Capital Sur solo se sugiere
     // Sin tipo dicho: casas y departamentos, nunca terrenos/locales/oficinas.
     if (!perfil.tipo && /terreno|local|oficina|bodega/.test(String(e.tipo ?? ''))) return false
@@ -1068,7 +1082,7 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
           const yaMandadas = new Set(ms.flatMap(m => m.props ?? []))
           const hay = (await buscarAvanzado(db, {
             zonas: [corregirZonas(String(pf0.zona))], presupuesto_max: pf0.presupuesto ? Math.round(pf0.presupuesto * 1.05) : undefined,
-            recamaras_min: pf0.recamaras ?? undefined, tipo: pf0.tipo ?? undefined, limite: 4,
+            recamaras_min: pf0.recamaras ?? undefined, banos_min: pf0.banos ?? undefined, tipo: pf0.tipo ?? undefined, limite: 4,
           })).filter(p => !yaMandadas.has(p.codigo))
           if (hay.length) probs.unshift({ tipo: 'respuesta_mala', detalle: `Dijo que no había opciones en ${corregirZonas(String(pf0.zona))}, pero sí hay: ${hay.slice(0, 3).map(p => `${p.codigo} (${dinero(p.precio)})`).join(', ')}.`, grave: true })
         }
@@ -1514,7 +1528,7 @@ serve(async (req) => {
         const enviadasCv = [...new Set(ms.flatMap(m => m.props ?? []))]
         const opciones = pf.zona ? await buscarAvanzado(db, {
           zonas: [String(pf.zona)], presupuesto_max: pf.presupuesto ?? undefined, presupuesto_min: pf.presupuesto_min ?? undefined,
-          recamaras_min: pf.recamaras ?? undefined, tipo: pf.tipo ?? undefined, excluir_codigos: enviadasCv, limite: 3,
+          recamaras_min: pf.recamaras ?? undefined, banos_min: pf.banos ?? undefined, tipo: pf.tipo ?? undefined, excluir_codigos: enviadasCv, limite: 3,
         }) : []
         const nom = String(pf.nombre || cv.nombre || '').trim().split(/\s+/)[0] || 'hola'
         const zonaTxt = pf.zona ? (resolverZona(String(pf.zona)).etiqueta || String(pf.zona)).replace(/\s*\(.*\)\s*$/, '') : 'Querétaro'
@@ -1529,7 +1543,7 @@ serve(async (req) => {
             for (const pr of opciones) {
               // Sin foto que WhatsApp acepte (webp): van sus datos y su liga de todos modos.
               const pie = pieFoto(pr)
-              const e2 = await enviarWA(String(cv.telefono), { texto: pie, media: pr.foto ?? undefined, linea })
+              const e2 = await enviarWA(String(cv.telefono), { texto: pie, media: await fotoWA(db, pr), linea })
               if (e2.ok && e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
             }
             reg.enviado = e1.ok; if (!e1.ok) reg.error = e1.error
@@ -1982,14 +1996,14 @@ serve(async (req) => {
       ? await buscarAvanzado(db, {
         zonas: perfil.zona ? [String(perfil.zona)] : [], cerca_de: perfil.cerca_de ? String(perfil.cerca_de) : undefined, mas_barato_que: masBarato ?? undefined,
         presupuesto_max: perfil.presupuesto ?? undefined, presupuesto_min: perfil.presupuesto_min ?? undefined,
-        recamaras_min: perfil.recamaras ?? undefined, tipo: perfil.tipo ?? undefined,
+        recamaras_min: perfil.recamaras ?? undefined, banos_min: perfil.banos ?? undefined, tipo: perfil.tipo ?? undefined,
         excluir_codigos: [...enviadas, ...delAnuncio], limite: 4,
       })
       : await buscar(db, perfil, new Set([...enviadas, ...delAnuncio]))
     const nuevas = [...anuncioProps, ...encontradas].slice(0, 3)
     // Pidió Centro Sur: Capital Sur no se le manda, pero si ahí hay opciones se le puede sugerir.
     const enCapital = !esCaptacion && soloCentroSur([perfil.zona])
-      ? (await buscarAvanzado(db, { zonas: ['Capital Sur'], presupuesto_max: perfil.presupuesto ?? undefined, recamaras_min: perfil.recamaras ?? undefined, tipo: perfil.tipo ?? undefined, excluir_codigos: [...enviadas], limite: 3 })).length
+      ? (await buscarAvanzado(db, { zonas: ['Capital Sur'], presupuesto_max: perfil.presupuesto ?? undefined, recamaras_min: perfil.recamaras ?? undefined, banos_min: perfil.banos ?? undefined, tipo: perfil.tipo ?? undefined, excluir_codigos: [...enviadas], limite: 3 })).length
       : 0
     const notaCapital = enCapital
       ? `CAPITAL SUR: el cliente pidió CENTRO SUR. Capital Sur está en El Marqués (al sureste) y NO es Centro Sur: nunca le mandes casas de ahí por tu cuenta. Hay ${enCapital} opción${enCapital === 1 ? '' : 'es'} en Capital Sur dentro de lo que busca: si en Centro Sur hay pocas o no le convencen, puedes SUGERIRLE Capital Sur en una frase (sin fotos ni códigos, diciendo que está en El Marqués) y solo si dice que sí, búscalas con buscar_propiedades zonas ["Capital Sur"].\n\n`
@@ -2036,6 +2050,7 @@ serve(async (req) => {
           presupuesto_max: { type: 'number', description: 'Tope en pesos.' },
           presupuesto_min: { type: 'number', description: 'Piso en pesos (si dio un rango).' },
           recamaras_min: { type: 'number' },
+          banos_min: { type: 'number', description: 'Mínimo de baños completos que pide.' },
           tipo: { type: 'string', enum: ['casa', 'departamento', 'terreno'] },
           caracteristicas: { type: 'array', items: { type: 'string' }, description: 'Lo que pide: "jardín", "recámara en planta baja", "alberca", "2 estacionamientos", "privada", "nueva".' },
           cerca_de: { type: 'string', description: 'Un lugar de Querétaro que diga el cliente: "Estadio Corregidora", "HEB El Mirador", "UAQ", "Antea", "mi trabajo en Bernardo Quintana y Zaragoza". Se ubica en el mapa y se buscan casas a menos de radio_km. Úsalo cuando diga "cerca de…", "por el…", "a un lado de…".' },
@@ -2071,6 +2086,7 @@ serve(async (req) => {
         if (!input.tipo && perfil.tipo) input = { ...input, tipo: perfil.tipo }
         if (!input.cerca_de && perfil.cerca_de && !input.parecida_a) input = { ...input, cerca_de: perfil.cerca_de }
         if (!input.recamaras_min && perfil.recamaras) input = { ...input, recamaras_min: perfil.recamaras }
+        if (!input.banos_min && perfil.banos) input = { ...input, banos_min: perfil.banos }
         if (!input.presupuesto_max && perfil.presupuesto) input = { ...input, presupuesto_max: perfil.presupuesto, presupuesto_min: perfil.presupuesto_min ?? undefined }
         if (perfil.zona_no?.length) input = { ...input, excluir_zonas: [...new Set([...((input.excluir_zonas as string[]) ?? []), ...perfil.zona_no])] }
         if (masBarato) input = { ...input, mas_barato_que: masBarato }
@@ -2276,6 +2292,15 @@ serve(async (req) => {
           const m = texto.match(/(¿[^¿]*\?)\s*$/)
           if (m && texto.slice(0, m.index).trim()) { intro = texto.slice(0, m.index).trim(); preguntaFinal = m[1].trim() }
           else if (!m) preguntaFinal = mostrar.length > 1 ? '¿Cuál te llama más la atención?' : '¿Qué te parece? ¿Te gustaría verla?'
+          // El texto antes de las fotos no repite los datos de cada casa (ya van en
+          // cada foto): si la IA los puso, se deja solo su primera frase o una corta.
+          if (/\$|millones|rec[aá]maras|ba(ñ|n)os|m²|estacionamientos/i.test(intro)) {
+            const primera = intro.split(/(?<=[.!])\s+/)[0]?.trim() ?? ''
+            const zonaTxt = perfil.zona ? ` en ${corregirZonas(String(perfil.zona)).replace(/\s*\(.*\)\s*$/, '')}` : ''
+            intro = primera && primera.length <= 140 && !/\$|millones|rec[aá]maras|ba(ñ|n)os|m²|estacionamientos/i.test(primera)
+              ? `${primera} Te comparto ${mostrar.length === 1 ? 'esta opción' : `estas ${mostrar.length} opciones`} 👇`
+              : `Te comparto ${mostrar.length === 1 ? 'esta opción' : `estas ${mostrar.length} opciones`}${zonaTxt} 👇`
+          }
         }
         const env = await enviarWA(telefono, { texto: intro, linea: lineaR })
         if (!env.ok) console.warn('[bot-campania] enviar', env.error)
@@ -2284,7 +2309,7 @@ serve(async (req) => {
           // El código va al final y chiquito: al cliente le importa la casa y el
           // precio; la referencia sirve si reenvía la foto o le pregunta al asesor.
           const pie = pieFoto(pr)
-          const e2 = await enviarWA(telefono, { texto: pie, media: pr.foto ?? undefined, linea: lineaR })
+          const e2 = await enviarWA(telefono, { texto: pie, media: await fotoWA(db, pr), linea: lineaR })
           if (!e2.ok) console.warn('[bot-campania] foto', e2.error)
           else if (e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
         }

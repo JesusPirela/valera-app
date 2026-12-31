@@ -22,7 +22,7 @@ export type PropAv = {
 export type Filtros = {
   zonas?: string[]; excluir_zonas?: string[]
   presupuesto_max?: number; presupuesto_min?: number
-  recamaras_min?: number; tipo?: string
+  recamaras_min?: number; banos_min?: number; tipo?: string
   caracteristicas?: string[]
   parecida_a?: string; radio_km?: number
   cerca_de?: string   // un lugar: "Estadio Corregidora", "HEB El Mirador", "UAQ"…
@@ -156,6 +156,9 @@ export function esDeElMarquesSur(p: { titulo?: string | null; direccion?: string
   return EL_MARQUES_SUR.test(normal(`${p.titulo ?? ''} ${p.direccion ?? ''}`))
 }
 
+// WhatsApp solo acepta JPG/PNG: el resto se convierte con el proxy gratuito que ya usa la app (wsrv.nl).
+export const aJpg = (url: string) => /\.(jpe?g|png)(\?|$)/i.test(url) ? url : `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=1200&output=jpg&q=80`
+
 export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   const limite = Math.min(Math.max(f.limite ?? 5, 1), 8)
   const excluir = new Set(f.excluir_codigos ?? [])
@@ -235,6 +238,8 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   const zonasNo = (f.excluir_zonas ?? []).map(normal).filter(Boolean)
   const carac = (f.caracteristicas ?? []).map(c => ({ c, ss: sinonimos(c) }))
   const recMin = f.recamaras_min ?? 0
+  // Baños: si pidió "3 baños completos", nada con menos (sin dato, se deja).
+  if (f.banos_min) for (let i = filas.length - 1; i >= 0; i--) if (filas[i].banos != null && Number(filas[i].banos) < f.banos_min) filas.splice(i, 1)
   const puntuadas = filas.map(p => {
     const dir = normal(`${p.titulo ?? ''} ${p.direccion ?? ''}`)
     const desc = normal(`${p.caracteristicas_texto ?? ''} ${p.descripcion_corta ?? ''} ${p.descripcion ?? ''}`)
@@ -295,6 +300,15 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
     for (let k = 0; mezcla.length < limite && colas.some(c => c.length > k); k++) for (const c of colas) if (c[k] && mezcla.length < limite) mezcla.push(c[k])
     elegidas = [...mezcla, ...resto].slice(0, limite)
   }
+  // Pidió una zona COMPLETA ("zona norte"): una de cada colonia primero (antes
+  // salían puras de Juriquilla porque ahí hay más), luego las demás.
+  else if (pidioZonaCompleta && elegidas.length > 1) {
+    const prin = [...principales].map(normal)
+    const col = (x: typeof puntuadas[number]) => prin.find(k => normal(`${x.p.titulo ?? ''} ${x.p.direccion ?? ''}`).includes(k)) ?? '_'
+    const vistos = new Set<string>(), primero: typeof puntuadas = [], despues: typeof puntuadas = []
+    for (const x of puntuadas) { const c = col(x); if (c !== '_' && !vistos.has(c)) { vistos.add(c); primero.push(x) } else despues.push(x) }
+    elegidas = [...primero, ...despues].slice(0, limite)
+  }
   if (f.mas_barato_que) elegidas = [...elegidas].sort((a, b) => Number(a.p.precio) - Number(b.p.precio))
   // Foto para WhatsApp: la primera JPG/PNG de la ficha.
   const ids = elegidas.map(x => x.p.id)
@@ -302,6 +316,8 @@ export async function buscarAvanzado(db: any, f: Filtros): Promise<PropAv[]> {
   if (ids.length) {
     const { data: im } = await db.from('propiedad_imagenes').select('propiedad_id, url, orden').in('propiedad_id', ids).order('orden')
     for (const x of (im ?? []) as { propiedad_id: string; url: string }[]) if (!fotos[x.propiedad_id] && /\.(jpe?g|png)(\?|$)/i.test(x.url)) fotos[x.propiedad_id] = x.url
+    // Sin JPG/PNG (fotos en webp, que WhatsApp no acepta): la primera, convertida a JPG.
+    for (const x of (im ?? []) as { propiedad_id: string; url: string }[]) if (!fotos[x.propiedad_id] && x.url) fotos[x.propiedad_id] = aJpg(x.url)
   }
   return elegidas.map(({ p, tiene, dist, menciona }) => ({
     codigo: p.codigo, titulo: p.titulo, precio: Number(p.precio), foto: fotos[p.id] ?? null,
