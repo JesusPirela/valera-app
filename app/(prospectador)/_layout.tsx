@@ -589,6 +589,7 @@ export default function ProspectadorLayout() {
       <Tabs.Screen name="university-leccion" options={{ href: null, title: 'Lección' }} />
       <Tabs.Screen name="reels"              options={{ href: null, title: 'Reels', headerLeft: () => <HeaderBack to="/(prospectador)/university" /> }} />
       <Tabs.Screen name="tienda"             options={{ href: null, title: 'Tienda' }} />
+      <Tabs.Screen name="mi-pagina"          options={{ href: null, title: 'Mi página de enlaces', headerLeft: () => <HeaderBack to="/(prospectador)/perfil" /> }} />
       <Tabs.Screen name="ranking"            options={{ href: null, title: 'Ranking' }} />
       <Tabs.Screen name="calendario"         options={{ href: null, title: 'Calendario', headerLeft: () => <HeaderBack to="/(prospectador)/asesor" /> }} />
       <Tabs.Screen name="citas-asesores"     options={{ href: null, title: 'Citas de asesores' }} />

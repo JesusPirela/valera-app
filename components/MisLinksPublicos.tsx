@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
+import { router } from 'expo-router'
 import { useColors } from '../lib/ThemeContext'
 
 const BASE = 'https://valeraapp.valerarealestate.com'
@@ -33,6 +34,9 @@ export default function MisLinksPublicos({ userId }: { userId: string }) {
           <Text style={[s.copiar, copiado === l.k && { color: '#2e7d32' }]}>{copiado === l.k ? '✓ Copiado' : 'Copiar'}</Text>
         </TouchableOpacity>
       ))}
+      <TouchableOpacity style={[s.editar, { borderColor: c.border }]} onPress={() => router.push('/(prospectador)/mi-pagina')} activeOpacity={0.8}>
+        <Text style={[s.nombre, { color: c.text }]}>✏️ Editar mi página de enlaces</Text>
+      </TouchableOpacity>
     </View>
   )
 }
@@ -43,5 +47,6 @@ const s = StyleSheet.create({
   fila: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
   nombre: { fontWeight: '700', fontSize: 14 },
   desc: { fontSize: 12, marginTop: 1 },
-  copiar: { color: '#1976D2', fontWeight: '800' },
+  copiar: { color: '#42A5F5', fontWeight: '800' },
+  editar: { marginTop: 6, borderWidth: 1, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
 })

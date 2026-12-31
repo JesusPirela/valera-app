@@ -1219,7 +1219,14 @@ serve(async (req) => {
       const { data: pf } = await dbp.from('profiles').select('nombre, telefono, activo, avatar_url').eq('id', asesorPub).maybeSingle()
       const tel = String(pf?.telefono ?? '').replace(/\D/g, '').slice(-10)
       if (!pf || pf.activo === false || tel.length !== 10) return json({ asesor: null })
-      return json({ asesor: { nombre: nombreParaCliente(pf.nombre), telefono: tel, avatar_url: (pf as any).avatar_url ?? null } })
+      // Con ?pagina=1 (página de enlaces) también lo que el asesor configuró.
+      let pagina = null
+      if (new URL(req.url).searchParams.get('pagina')) {
+        const { data: pg } = await dbp.from('paginas_enlaces').select('titulo, bio, links, destacadas').eq('user_id', asesorPub).maybeSingle()
+        if (pg) pagina = { titulo: pg.titulo, bio: pg.bio, destacadas: pg.destacadas ?? [],
+          links: (Array.isArray(pg.links) ? pg.links : []).filter((l: any) => /^https:\/\//i.test(String(l?.url ?? ''))).slice(0, 10) }
+      }
+      return json({ asesor: { nombre: nombreParaCliente(pf.nombre), telefono: tel, avatar_url: (pf as any).avatar_url ?? null }, pagina })
     }
     // service_role = el servidor (pruebas / otras funciones). El gateway ya
     // verificó la firma del JWT, así que basta con leer su rol.

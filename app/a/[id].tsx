@@ -1,7 +1,7 @@
 // Página de enlaces del asesor (para la bio de Instagram/TikTok): su foto, su
 // WhatsApp, el buscador con sus datos y las casas destacadas.
 import { useEffect, useState } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet, useWindowDimensions, Linking } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams, router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
@@ -10,6 +10,7 @@ import { abrirChatWhatsApp } from '../../lib/whatsapp'
 
 const TEAL = '#1a6470'
 type Asesor = { nombre: string | null; telefono: string; avatar_url: string | null }
+type Pagina = { titulo: string | null; bio: string | null; links: { texto: string; url: string }[]; destacadas: string[] }
 type Prop = { codigo: string; titulo: string; precio: number | null; propiedad_imagenes: { url: string; orden: number }[] }
 const dinero = (n: number | null) => n == null ? 'Precio a consultar' : `$${Number(n).toLocaleString('es-MX')}`
 
@@ -19,17 +20,26 @@ export default function EnlacesAsesor() {
   const [asesor, setAsesor] = useState<Asesor | null>(null)
   const [estado, setEstado] = useState<'cargando' | 'ok' | 'no'>('cargando')
   const [props, setProps] = useState<Prop[]>([])
+  const [pagina, setPagina] = useState<Pagina | null>(null)
   const { width } = useWindowDimensions()
   const w = Math.min(width - 32, 520)
 
   useEffect(() => {
     if (!valido) { setEstado('no'); return }
-    supabase.functions.invoke(`bot-campania?asesor_publico=${id}`, { method: 'GET' })
-      .then(({ data }) => { if (data?.asesor?.telefono) { setAsesor(data.asesor); setEstado('ok') } else setEstado('no') }, () => setEstado('no'))
-    supabase.from('propiedades').select('codigo, titulo, precio, propiedad_imagenes(url, orden)')
-      .eq('estado', 'disponible').eq('es_inventario', false).eq('destacada', true).eq('operacion', 'venta')
-      .order('created_at', { ascending: false }).limit(6)
-      .then(({ data }) => setProps((data ?? []) as Prop[]), () => {})
+    supabase.functions.invoke(`bot-campania?asesor_publico=${id}&pagina=1`, { method: 'GET' })
+      .then(async ({ data }) => {
+        if (!data?.asesor?.telefono) { setEstado('no'); return }
+        setAsesor(data.asesor); setPagina(data.pagina ?? null); setEstado('ok')
+        const elegidas: string[] = data.pagina?.destacadas ?? []
+        // Las casas que escogió el asesor (en su orden); si no escogió, las destacadas.
+        let q = supabase.from('propiedades').select('codigo, titulo, precio, propiedad_imagenes(url, orden)')
+          .eq('estado', 'disponible').eq('es_inventario', false)
+        q = elegidas.length ? q.in('codigo', elegidas) : q.eq('destacada', true).eq('operacion', 'venta').order('created_at', { ascending: false }).limit(6)
+        const { data: ps } = await q
+        const lista = (ps ?? []) as Prop[]
+        if (elegidas.length) lista.sort((a, b) => elegidas.indexOf(a.codigo) - elegidas.indexOf(b.codigo))
+        setProps(lista)
+      }, () => setEstado('no'))
   }, [id])
 
   if (estado === 'cargando') return <View style={s.centro}><ActivityIndicator size="large" color={TEAL} /></View>
@@ -50,17 +60,21 @@ export default function EnlacesAsesor() {
           ? <Image source={{ uri: asesor.avatar_url }} style={s.avatar} contentFit="cover" />
           : <View style={[s.avatar, s.avatarVacio]}><Text style={s.inicial}>{nom.charAt(0).toUpperCase()}</Text></View>}
         <Text style={s.nombre}>{nom}</Text>
-        <Text style={s.sub}>Asesor inmobiliario · Valera Real Estate</Text>
+        <Text style={s.sub}>{pagina?.titulo || 'Asesor inmobiliario · Valera Real Estate'}</Text>
+        {pagina?.bio ? <Text style={s.bio}>{pagina.bio}</Text> : null}
 
         <View style={{ width: '100%', gap: 10, marginTop: 20 }}>
           <Boton principal txt="💬 Escríbeme por WhatsApp" onPress={wa} />
           <Boton txt="🔎 Ver todas las casas" onPress={() => router.push(`/buscar?a=${id}`)} />
-          <Boton txt="📞 Llamarme" onPress={() => { if (typeof window !== 'undefined') window.location.href = `tel:+52${asesor.telefono}` }} />
+          <Boton txt="📞 Llamarme" onPress={() => Linking.openURL(`tel:+52${asesor.telefono}`)} />
+          {(pagina?.links ?? []).map((l, i) => (
+            <Boton key={i} txt={l.texto || l.url.replace(/^https:\/\/(www\.)?/, '')} onPress={() => Linking.openURL(l.url)} />
+          ))}
         </View>
 
         {props.length ? (
           <>
-            <Text style={s.seccion}>Casas destacadas</Text>
+            <Text style={s.seccion}>{pagina?.destacadas?.length ? 'Casas que te recomiendo' : 'Casas destacadas'}</Text>
             <View style={{ width: '100%', gap: 12 }}>
               {props.map(p => {
                 const img = [...(p.propiedad_imagenes ?? [])].sort((a, b) => a.orden - b.orden)[0]?.url
@@ -91,6 +105,7 @@ const s = StyleSheet.create({
   inicial: { color: '#fff', fontSize: 44, fontWeight: '800' },
   nombre: { fontSize: 22, fontWeight: '800', color: '#1d2a30', marginTop: 12, textAlign: 'center' },
   sub: { color: '#5b6b72', marginTop: 2, textAlign: 'center' },
+  bio: { color: '#33454c', marginTop: 10, textAlign: 'center', lineHeight: 20 },
   boton: { backgroundColor: '#fff', borderRadius: 14, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#d5dfe2' },
   botonMain: { backgroundColor: '#25a244', borderColor: '#25a244' },
   botonTxt: { fontWeight: '800', fontSize: 15, color: '#1d2a30' },
