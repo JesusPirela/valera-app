@@ -1308,6 +1308,9 @@ export default function ProspectadorPropiedades() {
 
   const lugares = useMemo(() => lugaresDe(propiedades.map(p => p.direccion)), [propiedades])
 
+  // Desarrollos y constructoras ("balkan"): también son nombres que se buscan.
+  const desarrollos = useMemo(() => ' ' + [...new Set(propiedades.map(p => normalizar(p.nombre_constructora)))].join(' | ').replace(/[^a-z0-9ñ|]+/g, ' ') + ' ', [propiedades])
+
   const todasFiltradas = useMemo(() => {
   let propiedadesFiltradas = propiedades
 
@@ -1643,7 +1646,7 @@ export default function ProspectadorPropiedades() {
     return combinarFrase(
       { busqueda: previo, operacion: filtroOperacion as any, tipo: filtroTipo as any, recamaras: filtroRecamaras, precioMin, precioMax, amueblada: filtroAmueblada },
       dicha ? texto : texto.slice(previo.length),
-      q => lugares.has(q),
+      q => lugares.has(q) || (q.length >= 4 && desarrollos.includes(` ${q} `)),
     )
   }
   function empezarDeNuevo() {
@@ -1653,7 +1656,7 @@ export default function ProspectadorPropiedades() {
     setAvisoVoz(null); setVozSumada(false)
   }
   function aplicarFrase(texto: string, dicha: boolean) {
-    const { f, filtros, sumada, limpiar } = interpretar(texto, dicha)
+    const { f, filtros, sumada, limpiar, ignoradas } = interpretar(texto, dicha)
     if (limpiar) { empezarDeNuevo(); setAvisoVoz('Listo, empieza una búsqueda nueva.'); return }
     if (!f.filtros && !f.busqueda) {
       setVozSumada(false)
@@ -1671,6 +1674,7 @@ export default function ProspectadorPropiedades() {
     setVozSumada(sumada)
     setAvisoVoz([
       dicha ? `🎤 "${texto}"` : null,
+      ignoradas.length ? `No busqué "${ignoradas.join('", "')}".` : null,
       sumada ? `Se sumó a tu búsqueda: ${etiquetaBusqueda(b)}` : null,
       f.sinFiltro.length ? `Todavía no se puede filtrar por ${f.sinFiltro.join(' ni ')}.` : null,
     ].filter(Boolean).join('  ·  ') || null)
