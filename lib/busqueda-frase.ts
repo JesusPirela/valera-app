@@ -21,6 +21,8 @@ export type FraseEntendida = {
   precioMin: string
   precioMax: string
   amueblada: boolean | null
+  /** Dijo las dos: "en venta o en renta". */
+  ambas: boolean
   /** 'todas' si nombró un lugar fuera de Querétaro; null = no dijo. */
   estado: 'queretaro' | 'todas' | null
   sinFiltro: string[]
@@ -78,7 +80,7 @@ const RELLENO = new Set(('a al algo alguna alguno algun algunas algunos aqui ahi
   + 'dame damelas muestrame muestra ensename enseñame encuentra encuentrame hay tienes tienen tengo ver hola oye valeria por favor porfa gracias pues este eh em mmm bueno '
   + 'me te le les lo la las el los un una unos unas de del en con sin que y e o para por su sus mi mis se es sea sean este esta esten tenga tengan tiene cuente cuenten incluya '
   + 'propiedad propiedades inmueble inmuebles opcion opciones cliente clienta persona familia pareja senor senora presupuesto precio costo valor cueste cuesten valga pesos mxn '
-  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles haya hayan habra existe existen exista existan tengas manejan manejen ensename busques busquen buscas busca encuentres muestres pongas pon agrega agregame agregale agregues anade anadele suma sumale incluye incluyeme incluyas mejor ahora pero mismo misma mismos mismas esos esas ese esa ellos ellas entonces bien ok igual igualmente dije dicho pedi pido digo fijate checa checame revisa revisame vamos ir misma sigue').split(' '))
+  + 'zona colonia lado cerca cercana cercano ubicada ubicado ubicadas fraccionamiento rumbo area maximo minimo tope mas menos tambien ademas porque solo disponible disponibles haya hayan habra existe existen exista existan tengas manejan manejen ensename busques busquen buscas busca encuentres muestres pongas pon agrega agregame agregale agregues anade anadele suma sumale incluye incluyeme incluyas mejor ahora pero mismo misma mismos mismas esos esas ese esa ellos ellas entonces bien ok igual igualmente dije dicho pedi pido digo fijate manten mantener manteniendo mantenme conserva conservar conservando deja dejame dejalo dejando respeta respetando anterior todo checa checame revisa revisame vamos ir misma sigue').split(' '))
 // Estas sí significan algo aunque empiecen con relleno.
 const COMPLETAS = /^(una planta|un piso|un nivel|una sola planta|un solo piso|un solo nivel|la vista|la pradera|la vida|la loma|la joya|la espiga|el refugio|el mirador|el pueblito|el campanario|el marques|el roble|los olvera|los heroes|las trojes|la piedad)\b/
 
@@ -89,10 +91,11 @@ function orillas(t: string): string {
   return w.join(' ')
 }
 
-export function entenderFrase(texto: string): FraseEntendida {
+/** `opAntes`: lo que ya buscaba, para saber si "hasta 15" son miles o millones. */
+export function entenderFrase(texto: string, opAntes: string | null = null): FraseEntendida {
   const r: FraseEntendida = {
     busqueda: '', operacion: null, tipo: null, recamaras: null, precioMin: '', precioMax: '',
-    amueblada: null, estado: null, sinFiltro: [], lugar: false, sueltas: [], filtros: 0,
+    amueblada: null, estado: null, sinFiltro: [], ambas: false, lugar: false, sueltas: [], filtros: 0,
   }
   // Un código manda sobre todo lo demás.
   const cod = normalizar(texto).match(/\bv\s*\.?\s*r\s*[-.]?\s*(\d{1,5})\b/)
@@ -137,6 +140,7 @@ export function entenderFrase(texto: string): FraseEntendida {
   const renta = toma('\\b(?:(?:en|de|para|a|quiere|busca)\\s+)*(?:rentar(?:la|lo)?|rentas?|rentad[oa]s?|alquiler|alquilar|arrendar)\\b', () => {})
   const venta = toma('\\b(?:(?:en|de|para|a|la|quiere|busca)\\s+)*(?:comprar(?:la|lo)?|compra|ventas?)\\b', () => {})
   r.operacion = renta && !venta ? 'renta' : venta && !renta ? 'venta' : null
+  r.ambas = renta && venta
   if (r.amueblada != null) r.operacion = 'renta'
 
   // ── Tipo ──
@@ -150,11 +154,12 @@ export function entenderFrase(texto: string): FraseEntendida {
   // ── Precio ──
   // Sin unidad ("entre 2 y 3 millones", "hasta 3"): en venta son millones y en
   // renta miles, que es como se habla.
+  const enRenta = (r.operacion ?? opAntes) === 'renta'
   const suelto = (x: string) => montoDe(x) ?? (() => {
     const n = aNum(x)
     if (!(n > 0)) return null
     if (n >= 1000) return n
-    return r.operacion === 'renta' || n >= 100 ? n * 1000 : n <= 60 ? n * 1e6 : null
+    return enRenta || n >= 100 ? n * 1000 : n <= 60 ? n * 1e6 : null
   })()
   const unidad = (x: string) => /millon|mdp|melon|\dm|\sm\b/.test(x) ? 1e6 : /mil|k/.test(x) ? 1000 : 0
   const FIN = '(?:\\s*(?:de\\s+)?pesos|\\s*mxn)?(?:\\s+(?:al\\s+mes|mensuales|por\\s+mes))?'
@@ -167,7 +172,7 @@ export function entenderFrase(texto: string): FraseEntendida {
     let a = montoDe(m[1]); const b = suelto(m[2])
     if (b == null) return false
     // "entre 2 y 3 millones": el primero toma la unidad del segundo.
-    if (a == null) { const n = aNum(m[1]); a = n >= 1000 ? n : n * (unidad(' ' + m[2]) || (r.operacion === 'renta' ? 1000 : 1e6)) }
+    if (a == null) { const n = aNum(m[1]); a = n >= 1000 ? n : n * (unidad(' ' + m[2]) || (enRenta ? 1000 : 1e6)) }
     pon(Math.min(a, b), Math.max(a, b))
   }) || (() => {
     const NUMP = `(?:los\\s+|un\\s+presupuesto\\s+de\\s+)?(${MONTO}|${N}\\b${NOREC})`
@@ -238,7 +243,14 @@ export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (term
   const n = normalizar(texto).trim()
   const cero = n.match(DE_CERO)
   const dicho = cero ? n.slice(cero[0].length) : n
-  const f = entenderFrase(cero ? dicho : texto)
+  const f = entenderFrase(cero ? dicho : texto, cero ? null : antes.operacion)
+  // Con "hasta 4 millones" nadie busca renta, ni compra con "hasta 20 mil". En el
+  // inventario casi ninguna renta llega a 300 mil y casi ninguna venta baja de ahí.
+  if (!f.operacion && !f.ambas) {
+    const p = parseFloat(f.precioMax || f.precioMin) || 0
+    const op = p >= 300_000 ? 'venta' : p >= 1000 && p <= 200_000 ? 'renta' : null
+    if (op) { f.operacion = op; f.filtros++ }
+  }
   const solo: FiltrosFrase = { busqueda: f.busqueda, operacion: f.operacion, tipo: f.tipo, recamaras: f.recamaras, precioMin: f.precioMin, precioMax: f.precioMax, amueblada: f.amueblada }
   // Una palabra suelta que no es zona, desarrollo ni característica ("igual",
   // "fíjate") es plática: no se busca. Si es lo ÚNICO que dijo, sí se busca.
@@ -300,7 +312,7 @@ export function combinarFrase(antes: FiltrosFrase, texto: string, esLugar: (term
   return {
     f, sumada: true, limpiar: false, ignoradas,
     filtros: {
-      busqueda, operacion: f.operacion ?? antes.operacion, tipo: f.tipo ?? antes.tipo, recamaras: f.recamaras ?? antes.recamaras,
+      busqueda, operacion: f.ambas ? null : f.operacion ?? antes.operacion, tipo: f.tipo ?? antes.tipo, recamaras: f.recamaras ?? antes.recamaras,
       precioMin: min, precioMax: max, amueblada: f.operacion === 'venta' ? null : f.amueblada ?? antes.amueblada,
     },
   }
