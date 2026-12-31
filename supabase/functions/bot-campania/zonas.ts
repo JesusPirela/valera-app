@@ -31,6 +31,26 @@ export type Zona = {
 }
 
 export const ZONAS: Zona[] = [
+  // ── El Marqués se divide en subzonas (así le dicen en Valera) ──
+  {
+    // Zona Mirador: Fraccionamiento El Mirador (con Santaluz) y Zen Life, pegadas.
+    // Para el cliente también es "zona sur"; Capital Sur queda a ~3 km (respaldo).
+    clave: 'mirador', nombre: 'zona Mirador (El Mirador, Zen Life)', corto: 'zona Mirador, El Marqués',
+    macro: /\bzona (del |el )?mirador\b/,
+    colonias: {
+      'El Mirador': ['fraccionamiento el mirador', 'fracc el mirador', ' el mirador'], 'Zen Life': ['zen life'],
+    },
+    alias: { 'El Mirador': ['santaluz', 'santa luz'] },
+    secundarias: { 'Capital Sur': ['capital sur'] },
+  },
+  {
+    // Zona Zibatá: Zibatá y sus fraccionamientos (Zakia, Zarú, Ziré). El Refugio
+    // (municipio de Querétaro) queda pegado: de respaldo.
+    clave: 'zibata', nombre: 'zona Zibatá (Zibatá, Zakia)', corto: 'zona Zibatá, El Marqués',
+    macro: /\bzona (de )?zibata\b/,
+    colonias: { 'Zibatá': ['zibata'], 'Zakia': ['zakia'], 'Zarú': ['zaru'], 'Ziré': ['zire'] },
+    secundarias: { 'El Refugio': ['refugio'], 'Vidara': ['vidara'], 'Misión San Jerónimo': ['mision san jeronimo'] },
+  },
   {
     clave: 'norte', nombre: 'zona norte (Juriquilla, Jurica, Sonterra)', corto: 'zona norte',
     macro: /\bnorte\b/,
@@ -159,7 +179,7 @@ export const ZONAS: Zona[] = [
     // El MUNICIPIO de El Marqués completo (según las fichas: Zibatá, Zakia, El
     // Mirador, Capital Sur, Ciudad Maderas, Real Solare, Zen Life…). "Lomas del
     // Marqués" y "Altos del Marqués" son de Querétaro: no activan esta zona.
-    clave: 'marques', nombre: 'El Marqués (Zibatá, Zakia, El Mirador, Capital Sur, Ciudad Maderas)', corto: 'El Marqués',
+    clave: 'marques', nombre: 'El Marqués (zona Mirador, zona Zibatá, Capital Sur y rumbo al aeropuerto)', corto: 'El Marqués',
     macro: /(?<!(lomas|altos|rincones|paseos|balcones|villas) del )\bel marques\b(?! queretano)/,
     colonias: {
       'Zibatá': ['zibata'], 'Zakia': ['zakia'], 'Zarú': ['zaru'], 'Ziré': ['zire'],

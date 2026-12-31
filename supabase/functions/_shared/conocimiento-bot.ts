@@ -43,7 +43,8 @@ Si quien escribe quiere VENDER o rentar SU propiedad (no comprar): dile que sí 
 
 ZONAS DE QUERÉTARO (revisadas contra las coordenadas del inventario; no las mezcles):
 - Norte: Juriquilla, Jurica, Sonterra, Cumbres del Lago, Villas del Mesón, El Salitre. Más al poniente: Ciudad Meseta, Tres Cantos.
-- Zona Refugio (noreste, El Marqués): Zibatá, Zakia, El Refugio, Zarú, La Pradera. A quien pide norte se le pueden ofrecer, diciendo que están al noreste.
+- El Marqués (municipio) se divide en subzonas: ZONA MIRADOR (Fraccionamiento El Mirador con Santaluz, y Zen Life; para el cliente también es "zona sur"), ZONA ZIBATÁ (Zibatá, Zakia, Zarú, Ziré; al noreste), Capital Sur (sureste, a ~3 km de El Mirador) y rumbo al aeropuerto (Ciudad Maderas, Real Solare, Sendas). Si pide "El Marqués" sin más, pregúntale o muéstrale de varias subzonas diciendo de cuál es cada una.
+- Zona Refugio (noreste): El Refugio (municipio de Querétaro) pegado a Zibatá, Zakia, Zarú, La Pradera. A quien pide norte se le pueden ofrecer, diciendo que están al noreste.
 - Oriente: El Campanario, Lomas del Marqués, Balcones Coloniales.
 - Sur: Milenio III, El Mirador (incluye Santaluz), Centro Sur, Cimatario, Loma Dorada.
 - El Marqués, al sureste: Capital Sur, Ciudad Maderas, Real Solare, Zen Life. Capital Sur está en El Marqués: NO es Centro Sur. A quien busca "zona sur" en general sí se le puede ofrecer (aclarando que está en El Marqués); a quien pidió Centro Sur solo se le sugiere, no se le manda.
