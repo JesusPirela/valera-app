@@ -887,6 +887,7 @@ Capital Sur (El Marqués) está bien para quien pidió "zona sur" en general; so
 Compara lo que dijo el bot con "CASAS QUE SE LE MANDARON" (precio, recámaras y zona reales) y con el perfil. Si el bot dio un dato que coincide con esa lista, NO es invento.
 Sé exigente con lo que cuenta como error: solo lo que de verdad afecta al cliente. NO marques detalles de estilo (largo del mensaje, cómo saludó, una palabra), ni cosas que no puedes comprobar. "tono" solo si usó "usted" o modismos claros. Si dudas, no lo marques. Máximo 3 problemas, los más importantes. Si todo está bien, problemas vacío (es lo normal).
 Devuelve SOLO JSON: {"problemas":[{"tipo":"respuesta_mala|en_el_aire|invento|insistente|presupuesto|tono|debio_pasar","detalle":"qué pasó, en una frase","grave":true|false}]}
+REGLA DE PRESUPUESTO: por política se pueden mandar casas hasta 5 % arriba de su tope (p. ej. $3M con tope de $2.9M); mandarlas NO es error. Solo es error si el bot dice que están "dentro de su presupuesto" o si se pasan más de 5 %.
 "grave" SOLO si: le dio información falsa (precio, recámaras o zona que no coinciden; "dentro de tu presupuesto" cuando se pasa), lo dejó sin respuesta cuando quería avanzar, o debía pasarlo con un asesor y no lo hizo.`
 
 // deno-lint-ignore no-explicit-any
@@ -2052,7 +2053,11 @@ serve(async (req) => {
         ultimaTanda: ultima.map(c => precios.get(c) ?? 0).filter(Boolean),
       })
     }
-    const anuncioProps = (delAnuncio.length ? await propsDelAnuncio(db, delAnuncio) : []).filter(p => !masBarato || p.precio < masBarato)
+    // Las del anuncio también respetan su tope (+5 %, igual que la búsqueda): a quien
+    // pidió hasta $1.9M no se le abre con casas de $2.5M solo por ser del anuncio.
+    const anuncioProps = (delAnuncio.length ? await propsDelAnuncio(db, delAnuncio) : [])
+      .filter(p => !masBarato || p.precio < masBarato)
+      .filter(p => !perfil.presupuesto || p.precio <= perfil.presupuesto * 1.05)
     // Si dio un lugar ("cerca del Estadio Corregidora"), la búsqueda avanzada:
     // mide distancia en el mapa y lee la descripción de cada ficha.
     const encontradas: Prop[] = esCaptacion ? [] : perfil.cerca_de || (masBarato && perfil.zona)
@@ -2232,13 +2237,13 @@ serve(async (req) => {
     // Fotos solo si el mensaje de verdad comparte opciones (menciona códigos o
     // dice "te comparto/te mando…"): la IA a veces manda casas sin decir nada.
     // (ya no lleva códigos: cuenta si dice precio/"millones" o "te comparto…")
-    const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro|paso)\b|aqu[ií] (te )?(tienes|dejo|van|comparto|mando)|te van las|\$\s?\d|millones|\bmil\b|👇\s*$)/i.test(texto)
+    const compartiendo = /VR-\d+/i.test(texto) || /(te (comparto|compartimos|env[ií]o|mando|muestro|paso)\b|aqu[ií] (te )?(tienes|dejo|van|comparto|mando)|te van las|\$\s?\d|millones|\bmil\b|👇|te encontr[eé]|encontr[eé] \d+ (casas|opciones)|tengo \d+ (casas|opciones))/i.test(texto)
     // Pidió la ficha/detalles de una casa: no se le mandan fotos de OTRAS (pasó con Sandra).
     const pideFicha = /ficha|detalle|m[aá]s informaci[oó]n de (esa|esta)|cu[aá]ntos? (metros|ba[ñn]os|rec[aá]maras|estacionamientos)|de (esa|esta) casa/i.test(mensaje)
     // Máximo 3 fotos por mensaje (más se vuelve una avalancha en WhatsApp), en el orden que eligió la IA.
     const mostrar = compartiendo && !(pideFicha && !buscoEnEstaVuelta) ? codigos.map(cod => props.find(p => p.codigo === cod)).filter((p): p is Prop => !!p && !enviadas.has(p.codigo)).slice(0, 3) : []
     // Dice "te comparto / te enviamos opciones" pero no mandó ninguna: se mandan.
-    if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro|paso)\b|aqu[ií] (te )?(tienes|dejo|van|comparto|mando) (las |unas |algunas |estas )?(opciones|casas|fotos)|te van las (opciones|casas)|👇\s*$)/i.test(String(r?.data?.mensaje ?? '')))
+    if (!mostrar.length && /(te (comparto|env[ií]o|mando|muestro|paso)\b|aqu[ií] (te )?(tienes|dejo|van|comparto|mando) (las |unas |algunas |estas )?(opciones|casas|fotos)|te van las (opciones|casas)|👇|te encontr[eé] \d+ (casas|opciones)|tengo \d+ (casas|opciones))/i.test(String(r?.data?.mensaje ?? '')))
       mostrar.push(...props.filter(p => !enviadas.has(p.codigo)).slice(0, 3))
     // La primera foto es la que mejor encaja: primero las de la zona que pidió
     // (antes salía primero una de otra zona aunque el texto hablara de la suya).
@@ -2390,7 +2395,11 @@ serve(async (req) => {
           // cada foto): si la IA los puso, se deja solo su primera frase o una corta.
           if (/\$|millones|rec[aá]maras|ba(ñ|n)os|m²|estacionamientos/i.test(intro)) {
             const primera = intro.split(/(?<=[.!])\s+/)[0]?.trim() ?? ''
-            const zonaTxt = perfil.zona ? ` en ${corregirZonas(String(perfil.zona)).replace(/\s*\(.*\)\s*$/, '')}` : ''
+            // La zona solo se nombra si TODAS las casas son de ahí (si no, casas de
+            // Real Solare salían como "opciones en Zona sur (Milenio, El Mirador)").
+            const ksZ = perfil.zona ? resolverZona(String(perfil.zona)).principales.map(normal) : []
+            const todasEnZona = ksZ.length > 0 && mostrar.every(p => ksZ.some(k => normal(`${p.titulo} ${p.zona ?? ''} ${p.ubicacion ?? ''}`).includes(k)))
+            const zonaTxt = perfil.zona && todasEnZona ? ` en ${corregirZonas(String(perfil.zona)).replace(/\s*\(.*\)\s*$/, '')}` : ''
             intro = primera && primera.length <= 140 && !/\$|millones|rec[aá]maras|ba(ñ|n)os|m²|estacionamientos/i.test(primera)
               ? `${primera} Te comparto ${mostrar.length === 1 ? 'esta opción' : `estas ${mostrar.length} opciones`} 👇`
               : `Te comparto ${mostrar.length === 1 ? 'esta opción' : `estas ${mostrar.length} opciones`}${zonaTxt} 👇`
