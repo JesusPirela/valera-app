@@ -1116,6 +1116,14 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
             zonas: [corregirZonas(String(pf0.zona))], presupuesto_max: pf0.presupuesto ?? undefined, excluir_zonas: pf0.zona_no ?? undefined,
             recamaras_min: pf0.recamaras ?? undefined, banos_min: pf0.banos ?? undefined, tipo: pf0.tipo ?? undefined, limite: 4,
           })).filter(p => !yaMandadas.has(p.codigo))
+            // Solo cuentan las que de verdad están en la zona que pidió (la búsqueda
+            // también trae de respaldo las que la MENCIONAN en su descripción, p. ej.
+            // una de Real Solare que dice "zona El Mirador–Real Solare").
+            .filter(p => {
+              const claves = normal(corregirZonas(String(pf0.zona))).split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !['zona', 'queretaro', 'cerca', 'casa', 'casas'].includes(w))
+              const donde = normal(String((p as any).zona ?? (p as any).ubicacion ?? ''))
+              return !claves.length || claves.some(w => new RegExp(`\\b${w}\\b`).test(donde))
+            })
           if (hay.length) probs.unshift({ tipo: 'respuesta_mala', detalle: `Dijo que no había opciones en ${corregirZonas(String(pf0.zona))}, pero sí hay: ${hay.slice(0, 3).map(p => `${p.codigo} (${dinero(p.precio)})`).join(', ')}.`, grave: true })
         }
         // Zona mal escrita en lo que se le dijo al cliente ("Sibatá").
