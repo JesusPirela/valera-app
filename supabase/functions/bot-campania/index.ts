@@ -631,6 +631,7 @@ const POR_QUE: Record<string, string> = {
   perfilado: 'el bot ya lo perfiló y le mandó opciones',
   'perfilado por el bot': 'el bot ya lo perfiló y le mandó opciones',
   'dejó de contestar al bot': 'platicó con el bot y dejó de contestar; ya tiene datos para que le escribas',
+  'quiere visitar, falta agendar': '⚠️ YA ELIGIÓ CASA Y QUIERE VISITARLA: solo falta agendar día y hora (el bot le preguntó y no contestó). Márcale hoy',
 }
 async function avisarAsesorWA(db: any, asesorId: string | null, conv: { nombre?: string | null; telefono?: string | null; perfil?: any; cita?: any; campanias?: { nombre?: string | null } | null; mensajes?: Msg[] | null }, citaTxt?: string | null, porque?: string | null) {
   try {
@@ -874,6 +875,8 @@ async function pasarConvAlCrm(db: any, cv: any, detalle: string, nota?: string, 
 //      plática (rev). Lo grave te llega en una notificación.
 // ejecutar:false = solo dice qué haría (no manda nada ni mueve a nadie).
 const HORAS_MUERTA = 20
+const HORAS_CASI_CITA = 3
+const RE_CASI_CITA = /(qu[eé] d[ií]a|a qu[eé] hora|cu[aá]ndo te (acomoda|queda)|agendar (la|tu) visita|para visitarla|ir a verla)/i
 const AVISAR_SUPERVISION = ['6735dd82-3c79-4fd3-86cd-870c45fbda94']   // Alexis (admin)
 const SISTEMA_SUPERVISOR = `Eres el supervisor de calidad de un bot de WhatsApp de una inmobiliaria en Querétaro (Valera Real Estate) que platica con personas que dejaron sus datos en un anuncio de casas en venta. Revisa SOLO los mensajes del bot marcados [NUEVO] y detecta errores reales (los mensajes del bot SIN [NUEVO] ya se revisaron antes: úsalos solo como contexto y NO vuelvas a reportar sus errores; si ningún [NUEVO] tiene error, responde sin problemas):
 - respuesta_mala: no contestó lo que el cliente preguntó, contestó otra cosa o se contradijo.
@@ -1040,14 +1043,20 @@ async function correrSupervisor(db: any, ejecutar: boolean) {
     // Las respuestas nuevas del bot pasan a la revisión de calidad.
     // 3) Plática muerta: ya platicó y dejó de contestar.
     const ultCli = Math.max(0, ...ms.filter(esRespuestaReal).map(m => Date.parse(m.at ?? '') || 0))
-    if (ult?.rol === 'bot' && ultCli && ahora - ultCli > HORAS_MUERTA * 3600_000) {
+    // Casi cita: el bot ya le preguntó qué día/hora para visitar y no contestó →
+    // al asesor a las 3 h (no a las 20) y con el aviso de que solo falta agendar.
+    const casiCita = ult?.rol === 'bot' && !cv.cita && RE_CASI_CITA.test(String(ult?.texto ?? ''))
+    if (ult?.rol === 'bot' && ultCli && ahora - ultCli > (casiCita ? HORAS_CASI_CITA : HORAS_MUERTA) * 3600_000) {
       const pf = (cv.perfil ?? {}) as Perfil
       const conDatos = !!(pf.zona || pf.presupuesto || pf.recamaras || pf.pago || pf.cerca_de || ms.some(m => m.props?.length))
       const yaRetomo = ms.some(m => m.reeng)
       if (conDatos || (yaRetomo && ahora - tUlt > HORAS_MUERTA * 3600_000)) {
         inf.alCrm.push(`${nom} (dejó de contestar${conDatos ? '' : ', sin datos'})`)
         if (ejecutar) {
-          const r = await pasarConvAlCrm(db, cv, 'dejó de contestar al bot',
+          const eligio = [...ms].reverse().find(esRespuestaReal)?.texto
+          const r = casiCita
+            ? await pasarConvAlCrm(db, cv, 'quiere visitar, falta agendar', `Ya eligió casa${eligio ? ` ("${String(eligio).slice(0, 80)}")` : ''} y quiere visitarla: solo falta agendar día y hora. Márcale hoy.`)
+            : await pasarConvAlCrm(db, cv, 'dejó de contestar al bot',
             conDatos ? 'Platicó con el bot pero dejó de contestar: ya tienes su perfil, escríbele o márcale.' : 'Platicó poco con el bot y dejó de contestar: márcale.')
           if (r.r === 'error') inf.errores.push(`${nom}: ${r.error}`)
         }
@@ -1645,6 +1654,16 @@ serve(async (req) => {
       const cuenta: Record<string, number> = {}
       for (const x of plan) cuenta[x.que] = (cuenta[x.que] ?? 0) + 1
       return json({ ejecutado: ejecutarYa, cuenta, plan })
+    }
+
+    // ── Volver a avisar por WhatsApp al asesor de una plática (admin/supervisor) ──
+    if (body.reavisar_asesor && typeof body.reavisar_asesor === 'object') {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const ra = body.reavisar_asesor as { conversacion_id?: string; porque?: string }
+      const { data: cv } = await db.from('bot_conversaciones').select('id, nombre, telefono, perfil, cita, mensajes, asignado_a, simulacion, campanias(nombre)').eq('id', String(ra.conversacion_id ?? '')).maybeSingle()
+      if (!cv || cv.simulacion !== false || !cv.asignado_a) return json({ error: 'plática sin asesor' }, 404)
+      await avisarAsesorWA(db, cv.asignado_a, cv as any, cv.cita?.texto ?? null, String(ra.porque ?? 'perfilado'))
+      return json({ ok: true })
     }
 
     // ── Mandar casas a mano a una plática (admin/supervisor) ──
