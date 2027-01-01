@@ -1647,6 +1647,42 @@ serve(async (req) => {
       return json({ ejecutado: ejecutarYa, cuenta, plan })
     }
 
+    // ── Mandar casas a mano a una plática (admin/supervisor) ──
+    // Para reponer fotos que el bot prometió y no salieron: texto → una foto por
+    // casa (mismo pie que el bot) → pregunta. Queda guardado en la plática.
+    if (body.mandar_casas && typeof body.mandar_casas === 'object') {
+      if (!staff) return json({ error: 'Solo admin o supervisor.' }, 403)
+      const mc = body.mandar_casas as { conversacion_id?: string; codigos?: string[]; texto?: string; pregunta?: string }
+      const { data: cv } = await db.from('bot_conversaciones').select('id, telefono, mensajes, simulacion').eq('id', String(mc.conversacion_id ?? '')).maybeSingle()
+      if (!cv || cv.simulacion !== false) return json({ error: 'plática no encontrada' }, 404)
+      const cods = (Array.isArray(mc.codigos) ? mc.codigos : []).map(String).slice(0, 5)
+      const casas = (await datosDe(db, cods, true)).sort((a, b) => cods.indexOf(a.codigo) - cods.indexOf(b.codigo))
+      if (!casas.length) return json({ error: 'sin casas' }, 400)
+      const ms = (cv.mensajes ?? []) as Msg[]
+      const linea = lineaDePlatica(ms)
+      const desde = datosLinea(linea).from
+      const tel = String(cv.telefono)
+      const nuevos: Msg[] = []
+      if (mc.texto) {
+        const e = await enviarWA(tel, { texto: String(mc.texto), linea })
+        if (!e.ok) return json({ error: e.error }, 502)
+      }
+      const fotos: { sid: string; codigo: string }[] = []
+      for (const pr of casas) {
+        const e2 = await enviarWA(tel, { texto: pieFoto(pr), media: await fotoWA(db, pr), linea })
+        if (e2.ok && e2.sid) fotos.push({ sid: e2.sid, codigo: pr.codigo })
+      }
+      nuevos.push({ rol: 'bot', texto: String(mc.texto ?? ''), at: new Date().toISOString(), desde, props: casas.map(c => c.codigo), fotos, rev: 'ok' } as Msg)
+      if (mc.pregunta) {
+        await new Promise(r => setTimeout(r, 3000))
+        const e3 = await enviarWA(tel, { texto: String(mc.pregunta), linea })
+        if (e3.ok) nuevos.push({ rol: 'bot', texto: String(mc.pregunta), at: new Date().toISOString(), desde, rev: 'ok', ...(e3.sid ? { sid: e3.sid } : {}) } as Msg)
+      }
+      const { data: fresca } = await db.from('bot_conversaciones').select('mensajes').eq('id', cv.id).maybeSingle()
+      await db.from('bot_conversaciones').update({ mensajes: [...((fresca?.mensajes ?? ms) as Msg[]), ...nuevos], updated_at: new Date().toISOString() }).eq('id', cv.id)
+      return json({ ok: true, fotos: fotos.length, casas: casas.map(c => c.codigo) })
+    }
+
     // ── Probar la búsqueda avanzada (solo servidor / pruebas) ──
     if (body.probar_busqueda && typeof body.probar_busqueda === 'object') {
       if (!quien.servidor) return json({ error: 'Solo el servidor.' }, 403)
