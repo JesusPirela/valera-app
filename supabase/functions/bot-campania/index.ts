@@ -784,10 +784,13 @@ async function alCrmDeLeads(db: any, clienteId: string, asesorId: string, detall
 
 // Nombre del asesor como lo ve el CLIENTE: sin "Asesor", sin emojis, y con su
 // nombre real si en la app usa un apodo (Rubén usa la cuenta "Rayo⚡").
-const NOMBRE_REAL: [RegExp, string][] = [[/^rayo\b/i, 'Ruben Lopez']]
+const NOMBRE_REAL: [RegExp, string][] = [[/^rayo\b/i, 'Ruben Lopez'], [/^andr[eé]s\s+(asesor|admin|gerente|supervisor)$/i, 'Andrés Valera']]
 function nombreParaCliente(n: unknown): string {
-  const limpio = String(n ?? '').replace(/^Asesor\s+/i, '').replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, '').trim()
-  return NOMBRE_REAL.find(([re]) => re.test(limpio))?.[1] ?? limpio
+  const sinEmoji = String(n ?? '').replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, '').replace(/\s+/g, ' ').trim()
+  const real = NOMBRE_REAL.find(([re]) => re.test(sinEmoji))?.[1]
+  if (real) return real
+  // Sin palabras de rol ("Asesor", "Admin", "Supervisor"…) en ningún lado del nombre.
+  return sinEmoji.replace(/\b(asesor(a)?|admin|administrador(a)?|gerente|supervisor(a)?|prospectador(a)?)\b/gi, '').replace(/\s+/g, ' ').trim()
 }
 
 async function mandarContactoAsesor(db: any, convId: string, asesorId: string | null, telCliente: string, linea: Linea) {
@@ -2529,7 +2532,7 @@ serve(async (req) => {
                 `${conv.nombre ?? 'Un lead'} de ${conv.campanias?.nombre ?? 'campaña'} ya está perfilado. Escríbele.`)
             }
             const { data: pd } = await db.from('profiles').select('nombre').eq('id', destino).maybeSingle()
-            estado = 'asignado'; asignadoA = pd?.nombre ? String(pd.nombre).replace(/^Asesor\s+/i, '') : asesor
+            estado = 'asignado'; asignadoA = pd?.nombre ? nombreParaCliente(pd.nombre) : asesor
             await avisarAsesorWA(db, destino, { nombre: conv.nombre, telefono: conv.telefono, perfil, campanias: conv.campanias, mensajes: nuevosMsgs }, cita?.texto ?? conv.cita?.texto, sinOpciones ? 'sin_opciones' : motivo)
             asesorFinal = destino
             if (conv.simulacion === false) await mandarContactoAsesor(db, conv.id, destino, telefono, lineaR)
