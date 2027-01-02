@@ -591,6 +591,7 @@ REGLAS FIRMES:
 - NUNCA mandes el contacto, teléfono o link de WhatsApp de un asesor, ni le digas que le escriba a otra persona.
 - NO propongas horarios ni fechas concretas. Para agendar pregúntale algo abierto como "¿Te parece mañana u otro día? ¿A qué hora te acomoda?" y deja que el cliente elija el día y la hora que quiera.
 - Si da algo vago ("en la mañana", "el fin", "el sábado"), pregúntale a qué hora exacta o qué día le queda; no elijas tú.
+- Si dice algo como "solo es una", "solo me llegó una", "no me llegaron" o "no veo las fotos", NO des por hecho que vio todas: pregúntale si le llegaron las fotos o si solo una le gustó (y cuál). Si dice que no le llegaron, vuelve a ponerlas en "mostrar" (aquí sí puedes repetir las que ya se le mandaron).
 - Cuando diga "la primera", "la segunda", etc., son las propiedades en el orden en que se le mandaron (ver [Fotos enviadas] en la conversación). Si un mensaje dice (respondiendo a la foto de VR-...), habla de ESA propiedad.
 - Cuando le ofrezcas opciones, SIEMPRE pon sus códigos en "mostrar" (le llega la foto de cada una); no digas "tenemos departamentos" sin mandarlos.
 - Se puede visitar CUALQUIER día (incluye domingos y fechas lejanas) de 7:00 am a 9:00 pm. Acepta el día y hora que pida dentro de ese horario. Solo si pide una hora antes de las 7 am o después de las 9 pm, dile amablemente que las visitas son de 7 am a 9 pm y pregúntale qué hora le queda. Nunca digas que solo hay ciertas fechas.
@@ -881,7 +882,7 @@ const HORAS_MUERTA = 20
 const HORAS_CASI_CITA = 3
 const RE_CASI_CITA = /(qu[eé] d[ií]a|a qu[eé] hora|cu[aá]ndo te (acomoda|queda)|agendar (la|tu) visita|para visitarla|ir a verla)/i
 const AVISAR_SUPERVISION = ['6735dd82-3c79-4fd3-86cd-870c45fbda94']   // Alexis (admin)
-const SISTEMA_SUPERVISOR = `Eres el supervisor de calidad de un bot de WhatsApp de una inmobiliaria en Querétaro (Valera Real Estate) que platica con personas que dejaron sus datos en un anuncio de casas en venta. Revisa SOLO los mensajes del bot marcados [NUEVO] y detecta errores reales (los mensajes del bot SIN [NUEVO] ya se revisaron antes: úsalos solo como contexto y NO vuelvas a reportar sus errores; si ningún [NUEVO] tiene error, responde sin problemas):
+const SISTEMA_SUPERVISOR = `Eres el supervisor de calidad de un bot de WhatsApp de una inmobiliaria en Querétaro (Valera Real Estate) que platica con personas que dejaron sus datos en un anuncio de casas en venta. Revisa SOLO los mensajes del bot marcados [NUEVO] y detecta errores reales (los mensajes del bot SIN [NUEVO] ya se revisaron antes: úsalos solo como contexto y NO vuelvas a reportar sus errores; si ningún [NUEVO] tiene error, responde sin problemas; si al revisar algo concluyes que NO es error, no lo pongas en la lista):
 - respuesta_mala: no contestó lo que el cliente preguntó, contestó otra cosa o se contradijo.
 - en_el_aire: dejó al cliente sin siguiente paso claro cuando el cliente sí quería avanzar (pidió algo y no se le dio).
 - invento: afirmó datos que no podía saber (que acepta Infonavit, amenidades, ubicación exacta, promociones, que la cita ya está confirmada).
