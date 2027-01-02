@@ -14,8 +14,9 @@ import { useColors } from '../../lib/ThemeContext'
 
 const TEAL = '#1a6470'
 
-type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null }
-type Burbuja = { rol: 'bot' | 'cliente' | 'asesor'; texto: string; props?: Prop[]; nota?: string; por?: string; at?: string }
+type Prop = { id?: string; codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null }
+// resp: el mensaje al que el cliente respondió en WhatsApp (una foto de casa o un texto).
+type Burbuja = { rol: 'bot' | 'cliente' | 'asesor'; texto: string; props?: Prop[]; nota?: string; por?: string; at?: string; resp?: { prop?: Prop; texto?: string } }
 
 // Así llega un lead de Facebook (mismo formato que leads_campania.extra).
 const LEAD_EJEMPLO = {
@@ -45,6 +46,16 @@ const dinero = (n: number) => `$${Math.round(n).toLocaleString('es-MX')}`
 export default function SimuladorBot() {
   const c = useColors()
   const [chat, setChat] = useState<Burbuja[]>([])
+  // Tocar una casa del chat abre su ficha en la app.
+  const abrirFicha = async (p: Prop) => {
+    let id = p.id
+    if (!id) {
+      const { data } = await supabase.from('propiedades').select('id').eq('codigo', p.codigo).maybeSingle()
+      id = data?.id
+    }
+    if (id) router.push({ pathname: '/(prospectador)/detalle-propiedad', params: { id } })
+    else Alert.alert('No encontré la ficha', `${p.codigo} ya no está en el inventario.`)
+  }
   const [perfil, setPerfil] = useState<Record<string, unknown>>({})
   const [texto, setTexto] = useState('')
   const [cargando, setCargando] = useState(false)
@@ -90,9 +101,17 @@ export default function SimuladorBot() {
         // Sin mensajes nuevos no se vuelve a pintar el chat (así no brinca).
         if (primera || llegaron !== 0) {
           cuantosRef.current = n
+          const ficha = (cod: string): Prop => fichas[cod] ?? { codigo: cod, titulo: '', precio: 0, foto: null, recamaras: null, banos: null, m2: null }
+          // Cada mensaje de WhatsApp tiene su sid: así se sabe a cuál respondió el cliente.
+          const porSid: Record<string, { prop?: Prop; texto?: string }> = {}
+          for (const m of (v.mensajes ?? []) as any[]) {
+            if (m.sid && m.texto) porSid[m.sid] = { texto: String(m.texto) }
+            for (const f of (m.fotos ?? []) as { sid?: string; codigo: string }[]) if (f.sid) porSid[f.sid] = { prop: ficha(f.codigo) }
+          }
           setChat((v.mensajes ?? []).map((m: any) => ({
             rol: m.rol, texto: m.texto, por: m.por, at: m.at,
-            props: (m.props ?? []).map((cod: string) => fichas[cod] ?? { codigo: cod, titulo: '', precio: 0, foto: null, recamaras: null, banos: null, m2: null }),
+            props: (m.props ?? []).map(ficha),
+            resp: m.rol !== 'cliente' ? undefined : m.ref ? { prop: ficha(m.ref) } : m.resp ? porSid[m.resp] : undefined,
           })))
           if (primera) bajar(false)
           else if (llegaron > 0) { if (abajoRef.current) bajar(); else setNuevos(x => x + llegaron) }
@@ -304,6 +323,16 @@ export default function SimuladorBot() {
                   primeroDelGrupo && (nuestro ? { borderTopRightRadius: 4 } : { borderTopLeftRadius: 4 })]}>
                   {b.rol === 'asesor' && <Text style={s.autor}>{b.por ?? 'Equipo'}</Text>}
                   {b.rol === 'bot' && primeroDelGrupo && <Text style={[s.autor, { color: '#53bdeb' }]}>🤖 Bot Valera</Text>}
+                  {/* Como en WhatsApp: el mensaje al que está respondiendo */}
+                  {!!b.resp && (b.resp.prop || b.resp.texto) && (
+                    <TouchableOpacity activeOpacity={b.resp.prop ? 0.7 : 1} onPress={() => b.resp?.prop && abrirFicha(b.resp.prop)} style={s.cita}>
+                      {b.resp.prop?.foto ? <Image source={{ uri: b.resp.prop.foto }} style={s.citaFoto} /> : null}
+                      <View style={{ flexShrink: 1 }}>
+                        <Text style={s.citaAutor}>↩ Respondiendo a</Text>
+                        <Text style={s.citaTxt} numberOfLines={2}>{b.resp.prop ? `${b.resp.prop.codigo}${b.resp.prop.titulo ? ` · ${b.resp.prop.titulo}` : ''}${b.resp.prop.precio ? ` · ${dinero(b.resp.prop.precio)}` : ''}` : b.resp.texto}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  )}
                   <Text style={s.texto}>{b.texto}</Text>
                   <View style={s.meta}>
                     <Text style={s.hora}>{hora(b.at)}</Text>
@@ -312,7 +341,7 @@ export default function SimuladorBot() {
                 </View>
                 {/* Cada propiedad le llega como foto con su pie */}
                 {b.props?.map(p => (
-                  <View key={p.codigo} style={[s.burbuja, s.nuestra, { padding: 4, width: 260, maxWidth: '86%', marginTop: 3 }]}>
+                  <TouchableOpacity key={p.codigo} activeOpacity={0.8} onPress={() => abrirFicha(p)} style={[s.burbuja, s.nuestra, { padding: 4, width: 260, maxWidth: '86%', marginTop: 3 }]}>
                     {p.foto ? <Image source={{ uri: p.foto }} style={s.foto} /> : <View style={[s.foto, { alignItems: 'center', justifyContent: 'center' }]}><Text style={{ fontSize: 30 }}>🏠</Text></View>}
                     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
                       <Text style={[s.texto, { fontWeight: '700' }]} numberOfLines={2}>{p.codigo}{p.titulo ? ` · ${p.titulo}` : ''}</Text>
@@ -322,7 +351,7 @@ export default function SimuladorBot() {
                       <Text style={{ color: '#53bdeb', fontSize: 13 }} numberOfLines={1}>🔗 valeraapp.valerarealestate.com/ficha/{p.codigo}</Text>
                       <View style={s.meta}><Text style={s.hora}>{hora(b.at)}</Text><Text style={[s.hora, { color: '#53bdeb' }]}>✓✓</Text></View>
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 ))}
                 {!!b.nota && <Text style={s.nota}>{b.nota}</Text>}
               </View>
@@ -412,6 +441,10 @@ const s = StyleSheet.create({
   nuestra: { backgroundColor: WA.nuestra },
   suya: { backgroundColor: WA.suya },
   autor: { color: '#f5a623', fontSize: 12.5, fontWeight: '700', marginBottom: 2 },
+  cita: { flexDirection: 'row', gap: 8, alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.22)', borderLeftWidth: 4, borderLeftColor: '#06cf9c', borderRadius: 6, padding: 6, marginBottom: 5, minWidth: 220 },
+  citaFoto: { width: 44, height: 44, borderRadius: 4 },
+  citaAutor: { color: '#06cf9c', fontSize: 12, fontWeight: '700' },
+  citaTxt: { color: '#d1d7db', fontSize: 12.5 },
   texto: { color: WA.texto, fontSize: 14.5, lineHeight: 20 },
   meta: { flexDirection: 'row', alignSelf: 'flex-end', gap: 4, marginTop: 2 },
   hora: { color: 'rgba(233,237,239,0.6)', fontSize: 11 },

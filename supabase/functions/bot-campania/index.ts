@@ -35,7 +35,7 @@ const cors = {
 const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string; desde?: string; sid?: string; espera?: boolean; seg?: number; rev?: string; reeng?: boolean; sinInv?: boolean }
+type Msg = { rol: 'bot' | 'cliente' | 'asesor'; por?: string; texto: string; at?: string; ia?: { modelo: string; entrada: number; salida: number }; props?: string[]; fotos?: { sid: string; codigo: string }[]; ref?: string; resp?: string; desde?: string; sid?: string; espera?: boolean; seg?: number; rev?: string; reeng?: boolean; sinInv?: boolean }
 // El texto que Facebook escribe solo cuando el cliente le pica "Enviar mensaje"
 // en el anuncio ("¡Hola! Completé el formulario…") NO es que haya contestado:
 // sigue "esperando respuesta" y le tocan los recordatorios.
@@ -95,7 +95,7 @@ function pieFoto(pr: Prop): string {
     `👉 Ver fotos y ubicación: https://valeraapp.valerarealestate.com/ficha/${pr.codigo}`, pr.codigo].filter(Boolean).join('\n')
 }
 
-type Prop = { codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null; extras?: string | null; ubicacion?: string | null }
+type Prop = { id?: string; codigo: string; titulo: string; precio: number; foto: string | null; recamaras: number | null; banos: number | null; m2: number | null; zona: string | null; extras?: string | null; ubicacion?: string | null }
 
 const tel10 = (t: string) => (t ?? '').replace(/\D/g, '').slice(-10)
 const dinero = (n: number) =>
@@ -403,7 +403,7 @@ async function datosDe(db: any, codigos: string[], conFoto = false): Promise<Pro
     const { data: im } = await db.from('propiedad_imagenes').select('propiedad_id, url, thumb_url, orden').in('propiedad_id', data.map((e: any) => e.id)).order('orden')
     for (const x of (im ?? []) as any[]) fotos[x.propiedad_id] ??= x.thumb_url || x.url
   }
-  return ((data ?? []) as any[]).map(e => ({ codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: fotos[e.id] ?? null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: zonaCon(e), ubicacion: ubicar(e.direccion, e.titulo), extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
+  return ((data ?? []) as any[]).map(e => ({ id: e.id, codigo: e.codigo, titulo: e.titulo, precio: Number(e.precio), foto: fotos[e.id] ?? null, recamaras: e.recamaras, banos: e.banos, m2: e.m2, zona: zonaCon(e), ubicacion: ubicar(e.direccion, e.titulo), extras: String(e.caracteristicas_texto || e.descripcion_corta || '').replace(/\s+/g, ' ').slice(0, 220) || null }))
 }
 
 // "¿cuál_es_tu_presupuesto_para_tu_nuevo_hogar?" → "¿Cuál es tu presupuesto para tu nuevo hogar?"
@@ -2413,7 +2413,7 @@ serve(async (req) => {
       const lineaR: Linea = lineaDe(typeof body.a === 'string' ? body.a : null) ?? lineaDePlatica(historial)
       const desdeR = datosLinea(lineaR).from
       // Se guarda la plática COMPLETA (antes solo los últimos 30 y se perdían los viejos).
-      const nuevosMsgs: Msg[] = [...previos, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}), ...(sidEntrada ? { sid: sidEntrada } : {}), desde: desdeR }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString(), ia: { modelo: r?.modelo ?? 'respaldo', entrada: uso.entrada, salida: uso.salida }, desde: desdeR }]
+      const nuevosMsgs: Msg[] = [...previos, { rol: 'cliente', texto: mensaje, at: new Date(Date.now() - 1500).toISOString(), ...(ref ? { ref } : {}), ...(typeof body.respondio_a === 'string' && body.respondio_a ? { resp: body.respondio_a } : {}), ...(sidEntrada ? { sid: sidEntrada } : {}), desde: desdeR }, { rol: 'bot', texto, props: mostrar.map(p => p.codigo), at: new Date().toISOString(), ia: { modelo: r?.modelo ?? 'respaldo', entrada: uso.entrada, salida: uso.salida }, desde: desdeR }]
       const fotos: { sid: string; codigo: string }[] = []
       await db.from('bot_conversaciones').update({
         mensajes: nuevosMsgs,

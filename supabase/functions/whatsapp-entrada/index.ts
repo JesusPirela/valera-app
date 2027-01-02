@@ -257,7 +257,7 @@ serve(async (req) => {
     // contesta (ni Make). Se guarda el mensaje y se le avisa a esa persona.
     if (conv.bot_pausado || conv.estado === 'asignado') {
       await db.from('bot_conversaciones').update({
-        mensajes: [...(conv.mensajes ?? []), { rol: 'cliente', texto, sid: params.MessageSid, at: new Date().toISOString() }], updated_at: new Date().toISOString(),
+        mensajes: [...(conv.mensajes ?? []), { rol: 'cliente', texto, sid: params.MessageSid, at: new Date().toISOString(), ...(params.OriginalRepliedMessageSid ? { resp: params.OriginalRepliedMessageSid } : {}) }], updated_at: new Date().toISOString(),
       }).eq('id', conv.id)
       const aQuien = conv.pausado_por ?? conv.asignado_a
       if (aQuien) {
@@ -276,7 +276,7 @@ serve(async (req) => {
     // supervisor lo ve y reintenta. El bot lo reemplaza al guardar su respuesta.
     if (params.MessageSid) {
       await db.from('bot_conversaciones').update({
-        mensajes: [...(conv.mensajes ?? []), { rol: 'cliente', texto, sid: params.MessageSid, espera: true, at: new Date().toISOString() }], updated_at: new Date().toISOString(),
+        mensajes: [...(conv.mensajes ?? []), { rol: 'cliente', texto, sid: params.MessageSid, espera: true, at: new Date().toISOString(), ...(params.OriginalRepliedMessageSid ? { resp: params.OriginalRepliedMessageSid } : {}) }], updated_at: new Date().toISOString(),
       }).eq('id', conv.id)
     }
     // Se le contesta a Twilio YA y el bot trabaja en segundo plano: si Twilio
